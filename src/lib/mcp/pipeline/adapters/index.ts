@@ -6,6 +6,8 @@ import { ToolsRegistryAdapter } from './ToolsRegistryAdapter';
 import { ContributionAdapter } from './ContributionAdapter';
 import type { ToolAdapter } from '../ToolAdapter';
 import { ToolResultAdapter } from './ToolResultAdapter';
+import { AndroidCountdownAdapter } from './AndroidCountdownAdapter';
+import { AndroidCountdownAdapter } from './AndroidCountdownAdapter';
 
 /**
  * 默认 adapters
@@ -30,6 +32,7 @@ export function createDefaultAdapters(): ToolAdapter[] {
     new FilesystemAdapter(),
     new ShellExecutorAdapter(),
     new ContributionAdapter(),
+    new AndroidCountdownAdapter(),
     new McpAdapter(),
   ];
 }
