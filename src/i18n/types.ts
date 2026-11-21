@@ -2092,6 +2092,13 @@ export type TranslationKey =
   | 'androidDocument.oversized'
   | 'androidDocument.scanned'
   | 'androidDocument.unsupported'
+  | 'androidDirectory.label'
+  | 'androidDirectory.choose'
+  | 'androidDirectory.reselect'
+  | 'androidDirectory.forget'
+  | 'androidDirectory.disclosure'
+  | 'androidDirectory.revoked'
+  | 'androidDirectory.unavailable'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

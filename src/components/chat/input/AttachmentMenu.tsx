@@ -56,7 +56,7 @@ export function AttachmentMenu({
   onCapturePhoto,
   photoActionsDisabled,
   onPickDocument,
-  documentLabel = "附加文档",
+  documentLabel,
   documentDescription,
   onSelectKnowledgeBase,
 }: AttachmentMenuProps) {

@@ -2123,6 +2123,16 @@ const enUS: TranslationDict = {
   'androidDocument.scanned':
     'This PDF has no extractable text. Scanned pages need OCR, which is not supported here.',
   'androidDocument.unsupported':
+  'androidDirectory.label': 'Android folder for this chat',
+  'androidDirectory.choose': 'Choose folder',
+  'androidDirectory.reselect': 'Reselect folder',
+  'androidDirectory.forget': 'Forget folder',
+  'androidDirectory.disclosure':
+    'Picking a folder doesn’t upload anything. Folder requests use a tool-capable model and share names and metadata with its provider, not file contents.',
+  'androidDirectory.revoked':
+    'Folder access was lost. Reselect it or forget it to continue.',
+  'androidDirectory.unavailable':
+    'Could not access or update the folder selection. Try again.',
     'Choose a readable text PDF or UTF-8 plain text file.',
 };
 

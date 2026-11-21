@@ -8,6 +8,9 @@ mod android_countdown;
 mod android_photo;
 
 #[cfg(target_os = "android")]
+mod android_directory;
+
+#[cfg(target_os = "android")]
 mod android_document;
 
 pub fn run() {
@@ -17,6 +20,7 @@ pub fn run() {
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_photo::init());
   let builder = builder.plugin(android_document::init());
+  let builder = builder.plugin(android_directory::init());
 
   builder
     .plugin(tauri_plugin_os::init())
@@ -37,6 +41,14 @@ pub fn run() {
       #[cfg(target_os = "android")]
       android_photo::acquire_android_photo,
       android_document::pick_android_document,
+      #[cfg(target_os = "android")]
+      android_directory::pick_android_directory,
+      #[cfg(target_os = "android")]
+      android_directory::android_directory_selection,
+      #[cfg(target_os = "android")]
+      android_directory::forget_android_directory,
+      #[cfg(target_os = "android")]
+      android_directory::inventory_android_directory,
       sse::start_sse,
       sse::stop_sse,
       http_client::get_http_client_info,
