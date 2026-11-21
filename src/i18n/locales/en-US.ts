@@ -2074,6 +2074,15 @@ const enUS: TranslationDict = {
   'chatUi.markdownTheme.github.description': 'GitHub Markdown styling',
   'conversation.approxPrefix': '',
   'app.about.tagline': 'A focused AI chat client with multi-model support and a knowledge base.',
+  'androidChat.conversationActions': 'Conversation actions',
+  'androidChat.conversations': 'Conversations',
+  'androidChat.searchConversations': 'Search conversations',
+  'androidChat.back': 'Back',
+  'androidChat.providers': 'Providers',
+  'androidChat.searchModels': 'Search models or providers',
+  'androidChat.availableModels': 'Available models',
+  'androidChat.recentModels': 'Recently used',
+  'androidChat.noModels': 'No matching models',
 };
 
 export default enUS;

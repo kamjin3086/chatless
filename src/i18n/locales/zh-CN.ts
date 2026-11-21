@@ -1959,6 +1959,15 @@ const zhCN: TranslationDict = {
   'chatUi.markdownTheme.github.description': 'GitHub Markdown样式',
   'conversation.approxPrefix': '约 ',
   'app.about.tagline': '一个简洁实用的 AI 对话客户端，支持多模型与知识库。',
+  'androidChat.conversationActions': '会话操作',
+  'androidChat.conversations': '会话',
+  'androidChat.searchConversations': '搜索会话',
+  'androidChat.back': '返回',
+  'androidChat.providers': '模型服务',
+  'androidChat.searchModels': '搜索模型或提供商',
+  'androidChat.availableModels': '可用模型',
+  'androidChat.recentModels': '最近使用',
+  'androidChat.noModels': '无匹配模型',
 };
 
 export default zhCN;

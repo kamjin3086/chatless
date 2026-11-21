@@ -2056,6 +2056,15 @@ export type TranslationKey =
   | 'chatUi.markdownTheme.github.description'
   | 'conversation.approxPrefix'
   | 'app.about.tagline'
+  | 'androidChat.conversationActions'
+  | 'androidChat.conversations'
+  | 'androidChat.searchConversations'
+  | 'androidChat.back'
+  | 'androidChat.providers'
+  | 'androidChat.searchModels'
+  | 'androidChat.availableModels'
+  | 'androidChat.recentModels'
+  | 'androidChat.noModels'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

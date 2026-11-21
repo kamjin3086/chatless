@@ -111,7 +111,7 @@ export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSel
     const handleKey = (e: KeyboardEvent) => {
       // Composing text is the user's, not a command: Enter belongs to the input method.
       if (e.target !== anchorRef.current || isImeComposition(e)) return;
-      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose(); return; }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         const item = items[activeIndex];
