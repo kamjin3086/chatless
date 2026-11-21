@@ -38,7 +38,9 @@ interface AttachmentMenuProps {
   onPickImage: () => void;
   onCapturePhoto?: () => void;
   photoActionsDisabled?: boolean;
-  onPickDocument: () => void;
+  onPickDocument?: () => void;
+  documentLabel?: string;
+  documentDescription?: string;
   onSelectKnowledgeBase: (kb: KnowledgeBase | null) => void;
 }
 
@@ -54,6 +56,8 @@ export function AttachmentMenu({
   onCapturePhoto,
   photoActionsDisabled,
   onPickDocument,
+  documentLabel = "附加文档",
+  documentDescription,
   onSelectKnowledgeBase,
 }: AttachmentMenuProps) {
   const t = useTranslation();
@@ -139,14 +143,16 @@ export function AttachmentMenu({
         />
 
         {/* 文档 - 橙色系 */}
-        <ActionPanelItem
-          icon={<FileText className={cn("w-4 h-4", hasDocument ? "text-amber-500" : "text-amber-400")} />}
-          title={t('chatAttachment.attachDocument')}
-          description={t(hasDocument ? 'chatAttachment.documentAttached' : 'chatAttachment.documentFormats')}
-          disabled={hasDocument}
-          selected={hasDocument}
-          onClick={() => handleAction(onPickDocument)}
-        />
+        {onPickDocument && (
+          <ActionPanelItem
+            icon={<FileText className={cn("w-4 h-4", hasDocument ? "text-amber-500" : "text-amber-400")} />}
+            title={documentLabel ?? t('chatAttachment.attachDocument')}
+            description={documentDescription ?? t(hasDocument ? 'chatAttachment.documentAttached' : 'chatAttachment.documentFormats')}
+            disabled={hasDocument}
+            selected={hasDocument}
+            onClick={() => handleAction(onPickDocument)}
+          />
+        )}
 
         <ActionPanelDivider />
 

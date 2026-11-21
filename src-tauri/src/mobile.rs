@@ -7,12 +7,16 @@ mod android_countdown;
 #[cfg(target_os = "android")]
 mod android_photo;
 
+#[cfg(target_os = "android")]
+mod android_document;
+
 pub fn run() {
   let builder = tauri::Builder::default();
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_countdown::init());
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_photo::init());
+  let builder = builder.plugin(android_document::init());
 
   builder
     .plugin(tauri_plugin_os::init())
@@ -32,6 +36,7 @@ pub fn run() {
       android_countdown::start_android_countdown,
       #[cfg(target_os = "android")]
       android_photo::acquire_android_photo,
+      android_document::pick_android_document,
       sse::start_sse,
       sse::stop_sse,
       http_client::get_http_client_info,

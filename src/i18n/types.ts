@@ -2082,6 +2082,16 @@ export type TranslationKey =
   | 'androidPhoto.recipient_changed'
   | 'androidPhoto.not_accepted'
   | 'androidPhoto.message'
+  | 'androidDocument.attach'
+  | 'androidDocument.formats'
+  | 'androidDocument.remove'
+  | 'androidDocument.working'
+  | 'androidDocument.disclosure'
+  | 'androidDocument.empty'
+  | 'androidDocument.inaccessible'
+  | 'androidDocument.oversized'
+  | 'androidDocument.scanned'
+  | 'androidDocument.unsupported'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;
