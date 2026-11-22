@@ -2112,6 +2112,7 @@ export type TranslationKey =
   | 'androidPhotos.countUnitMany'
   | 'androidAttachments.label'
   | 'androidDirectory.chipPrefix'
+  | 'androidAttachmentSheet.title'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

@@ -2146,6 +2146,7 @@ const enUS: TranslationDict = {
   'androidPhotos.countUnitMany': 'photos',
   'androidAttachments.label': 'Attachments for this chat',
   'androidDirectory.chipPrefix': 'Folder: ',
+  'androidAttachmentSheet.title': 'Attachments',
     'Could not access the selected photos. Choose them again.',
     'Could not access or update the folder selection. Try again.',
     'Choose a readable text PDF or UTF-8 plain text file.',

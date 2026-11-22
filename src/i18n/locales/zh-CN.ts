@@ -2027,6 +2027,7 @@ const zhCN: TranslationDict = {
   'androidPhotos.countUnitMany': '张照片',
   'androidAttachments.label': '此对话的附件',
   'androidDirectory.chipPrefix': '文件夹：',
+  'androidAttachmentSheet.title': '附加内容',
 };
 
 export default zhCN;
