@@ -2141,6 +2141,11 @@ const enUS: TranslationDict = {
   'androidPhotos.disclosure':
     'Choosing photos doesn’t upload them. Photo organization needs a tool-capable model and shares file names, sizes and grouping with its provider, never photo contents.',
   'androidPhotos.unavailable':
+  'androidPhotos.batchPick': 'Organize photos',
+  'androidPhotos.countUnitOne': 'photo',
+  'androidPhotos.countUnitMany': 'photos',
+  'androidAttachments.label': 'Attachments for this chat',
+  'androidDirectory.chipPrefix': 'Folder: ',
     'Could not access the selected photos. Choose them again.',
     'Could not access or update the folder selection. Try again.',
     'Choose a readable text PDF or UTF-8 plain text file.',

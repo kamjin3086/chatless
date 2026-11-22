@@ -2022,6 +2022,11 @@ const zhCN: TranslationDict = {
   'androidPhotos.disclosure':
     '选择照片不会上传任何内容。整理照片需使用支持工具的模型，只会向其服务商发送文件名、大小和分组结果，不会发送照片内容。',
   'androidPhotos.unavailable': '无法访问所选照片，请重新选择。',
+  'androidPhotos.batchPick': '批量整理照片',
+  'androidPhotos.countUnitOne': '张照片',
+  'androidPhotos.countUnitMany': '张照片',
+  'androidAttachments.label': '此对话的附件',
+  'androidDirectory.chipPrefix': '文件夹：',
 };
 
 export default zhCN;

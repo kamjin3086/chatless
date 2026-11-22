@@ -2107,6 +2107,11 @@ export type TranslationKey =
   | 'androidPhotos.preparing'
   | 'androidPhotos.disclosure'
   | 'androidPhotos.unavailable'
+  | 'androidPhotos.batchPick'
+  | 'androidPhotos.countUnitOne'
+  | 'androidPhotos.countUnitMany'
+  | 'androidAttachments.label'
+  | 'androidDirectory.chipPrefix'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;
