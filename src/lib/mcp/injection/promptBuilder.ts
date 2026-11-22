@@ -13,6 +13,7 @@
  * 4. **外部化提示词**: 追问提示词从 txt 文件加载，便于维护
  */
 
+import { hasAndroidPhotoBatchSelection } from '@/lib/android/androidPhotoBatch';
 import { hasAndroidDirectorySelection } from '@/lib/documents/android/androidDirectorySelection';
 import { hasAndroidDocumentAttachment } from '@/lib/documents/android/androidDocumentAttachment';
 import type { InjectionContext, InjectionResult, InjectionSignals, NativeToolDefinition } from './types';
@@ -429,9 +430,10 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
   
   type ToolEntry = { server: string; tool: { name: string; description?: string | null } };
 
-  const [androidDocumentAvailable, androidDirectoryAvailable] = await Promise.all([
+  const [androidDocumentAvailable, androidDirectoryAvailable, androidPhotosAvailable] = await Promise.all([
     hasAndroidDocumentAttachment(params.conversationId),
     hasAndroidDirectorySelection(params.conversationId),
+    hasAndroidPhotoBatchSelection(params.conversationId),
   ]);
   const addToolEntries = async (entries: ToolEntry[]) => {
     for (const { server, tool } of entries) {
@@ -462,7 +464,7 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
       );
       return;
     }
-    await addToolEntries(getToolsForGroup(groupId, { androidDocumentAvailable, androidDirectoryAvailable }));
+    await addToolEntries(getToolsForGroup(groupId, { androidDocumentAvailable, androidDirectoryAvailable, androidPhotosAvailable }));
   };
 
   // ========== 1. 核心层：始终加载 ==========

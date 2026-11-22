@@ -13,12 +13,17 @@ mod android_directory;
 #[cfg(target_os = "android")]
 mod android_document;
 
+#[cfg(target_os = "android")]
+mod android_photo_batch;
+
 pub fn run() {
   let builder = tauri::Builder::default();
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_countdown::init());
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_photo::init());
+  #[cfg(target_os = "android")]
+  let builder = builder.plugin(android_photo_batch::init());
   let builder = builder.plugin(android_document::init());
   let builder = builder.plugin(android_directory::init());
 
@@ -49,6 +54,14 @@ pub fn run() {
       android_directory::forget_android_directory,
       #[cfg(target_os = "android")]
       android_directory::inventory_android_directory,
+      #[cfg(target_os = "android")]
+      android_photo_batch::pick_android_photo_batch,
+      #[cfg(target_os = "android")]
+      android_photo_batch::android_photo_batch_selection,
+      #[cfg(target_os = "android")]
+      android_photo_batch::forget_android_photo_batch,
+      #[cfg(target_os = "android")]
+      android_photo_batch::inventory_android_photo_batch,
       sse::start_sse,
       sse::stop_sse,
       http_client::get_http_client_info,

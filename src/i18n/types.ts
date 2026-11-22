@@ -2099,6 +2099,14 @@ export type TranslationKey =
   | 'androidDirectory.disclosure'
   | 'androidDirectory.revoked'
   | 'androidDirectory.unavailable'
+  | 'androidPhotos.label'
+  | 'androidPhotos.choose'
+  | 'androidPhotos.reselect'
+  | 'androidPhotos.forget'
+  | 'androidPhotos.selected'
+  | 'androidPhotos.preparing'
+  | 'androidPhotos.disclosure'
+  | 'androidPhotos.unavailable'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

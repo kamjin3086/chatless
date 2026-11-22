@@ -2132,6 +2132,16 @@ const enUS: TranslationDict = {
   'androidDirectory.revoked':
     'Folder access was lost. Reselect it or forget it to continue.',
   'androidDirectory.unavailable':
+  'androidPhotos.label': 'Android photos for this chat',
+  'androidPhotos.choose': 'Choose photos',
+  'androidPhotos.reselect': 'Reselect photos',
+  'androidPhotos.forget': 'Forget photos',
+  'androidPhotos.selected': 'Photos selected',
+  'androidPhotos.preparing': 'Preparing selected photos…',
+  'androidPhotos.disclosure':
+    'Choosing photos doesn’t upload them. Photo organization needs a tool-capable model and shares file names, sizes and grouping with its provider, never photo contents.',
+  'androidPhotos.unavailable':
+    'Could not access the selected photos. Choose them again.',
     'Could not access or update the folder selection. Try again.',
     'Choose a readable text PDF or UTF-8 plain text file.',
 };

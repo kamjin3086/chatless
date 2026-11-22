@@ -2013,6 +2013,15 @@ const zhCN: TranslationDict = {
   'androidDirectory.revoked':
     '已无法访问此文件夹。请重新选择文件夹，或取消授权。',
   'androidDirectory.unavailable': '无法访问或更新文件夹选择，请重试。',
+  'androidPhotos.label': '此对话使用的 Android 照片',
+  'androidPhotos.choose': '选择照片',
+  'androidPhotos.reselect': '重新选择照片',
+  'androidPhotos.forget': '取消照片选择',
+  'androidPhotos.selected': '已选照片',
+  'androidPhotos.preparing': '正在读取所选照片…',
+  'androidPhotos.disclosure':
+    '选择照片不会上传任何内容。整理照片需使用支持工具的模型，只会向其服务商发送文件名、大小和分组结果，不会发送照片内容。',
+  'androidPhotos.unavailable': '无法访问所选照片，请重新选择。',
 };
 
 export default zhCN;
