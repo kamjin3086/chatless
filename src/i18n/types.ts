@@ -2065,6 +2065,23 @@ export type TranslationKey =
   | 'androidChat.availableModels'
   | 'androidChat.recentModels'
   | 'androidChat.noModels'
+  | 'androidPhoto.capture'
+  | 'androidPhoto.pick'
+  | 'androidPhoto.preview'
+  | 'androidPhoto.remove'
+  | 'androidPhoto.recipient'
+  | 'androidPhoto.checking'
+  | 'androidPhoto.supported'
+  | 'androidPhoto.unsupported'
+  | 'androidPhoto.busy'
+  | 'androidPhoto.other_attachment'
+  | 'androidPhoto.acquiring'
+  | 'androidPhoto.unavailable'
+  | 'androidPhoto.unreadable'
+  | 'androidPhoto.too_large'
+  | 'androidPhoto.recipient_changed'
+  | 'androidPhoto.not_accepted'
+  | 'androidPhoto.message'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;
