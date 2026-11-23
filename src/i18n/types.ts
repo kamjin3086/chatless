@@ -2113,6 +2113,13 @@ export type TranslationKey =
   | 'androidAttachments.label'
   | 'androidDirectory.chipPrefix'
   | 'androidAttachmentSheet.title'
+  | 'androidLogs.export'
+  | 'androidLogs.exporting'
+  | 'androidLogs.shared'
+  | 'androidLogs.saved'
+  | 'androidLogs.copied'
+  | 'androidLogs.empty'
+  | 'androidLogs.failed'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

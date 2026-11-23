@@ -2028,6 +2028,13 @@ const zhCN: TranslationDict = {
   'androidAttachments.label': '此对话的附件',
   'androidDirectory.chipPrefix': '文件夹：',
   'androidAttachmentSheet.title': '附加内容',
+  'androidLogs.export': '日志导出',
+  'androidLogs.exporting': '导出中…',
+  'androidLogs.shared': '日志已交给分享面板，选个应用发出去',
+  'androidLogs.saved': '日志已保存：{0}',
+  'androidLogs.copied': '日志已复制到剪贴板',
+  'androidLogs.empty': '还没有日志，先复现一次再导出',
+  'androidLogs.failed': '日志导出失败',
 };
 
 export default zhCN;
