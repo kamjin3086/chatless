@@ -165,12 +165,13 @@ export const UserMessageBlock = ({
       </div>
       
       {/* 操作按钮 - 轻量设计 */}
-      <div className="absolute top-1/2 -translate-y-1/2 -left-2 transform -translate-x-full flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      <div className="absolute top-1/2 -translate-y-1/2 -left-2 transform -translate-x-full flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150" data-user-msg-tools>
         {onEdit && id && (
           <button
             onClick={() => onEdit(id)}
             className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-md transition-colors"
             title={t('chatUi.userMessage.edit')}
+            aria-label={t('chatUi.userMessage.edit')}
           >
             <Pencil className="w-3 h-3" />
           </button>
@@ -185,6 +186,7 @@ export const UserMessageBlock = ({
                 : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
             )}
             title={isCopied ? t('chatUi.userMessage.copied') : t('chatUi.userMessage.copy')}
+            aria-label={isCopied ? t('chatUi.userMessage.copied') : t('chatUi.userMessage.copy')}
           >
             {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
           </button>
@@ -194,6 +196,7 @@ export const UserMessageBlock = ({
             onClick={() => onDelete()}
             className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded-md transition-colors"
             title={t('chatUi.userMessage.delete')}
+            aria-label={t('chatUi.userMessage.delete')}
           >
             <Trash2 className="w-3 h-3" />
           </button>
