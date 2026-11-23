@@ -2042,6 +2042,11 @@ const zhCN: TranslationDict = {
   'androidLogs.copied': '日志已复制到剪贴板',
   'androidLogs.empty': '还没有日志，先复现一次再导出',
   'androidLogs.failed': '日志导出失败',
+  'androidDirectory.rootsTitle': '已授权文件夹',
+  'androidDirectory.agentUse': 'Agent 使用',
+  'androidDirectory.revokeRoot': '撤销授权',
+  'androidDirectory.rootsHint':
+    '这些文件夹已授权给本应用。关闭「Agent 使用」只是不再让模型读取，不会撤销系统授权。',
 };
 
 export default zhCN;

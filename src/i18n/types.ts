@@ -2127,6 +2127,10 @@ export type TranslationKey =
   | 'androidLogs.copied'
   | 'androidLogs.empty'
   | 'androidLogs.failed'
+  | 'androidDirectory.rootsTitle'
+  | 'androidDirectory.agentUse'
+  | 'androidDirectory.revokeRoot'
+  | 'androidDirectory.rootsHint'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

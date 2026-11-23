@@ -2162,6 +2162,11 @@ const enUS: TranslationDict = {
   'androidLogs.copied': 'Logs copied to the clipboard',
   'androidLogs.empty': 'No logs yet — reproduce the problem first',
   'androidLogs.failed': 'Could not export logs',
+  'androidDirectory.rootsTitle': 'Authorized folders',
+  'androidDirectory.agentUse': 'Agent access',
+  'androidDirectory.revokeRoot': 'Revoke',
+  'androidDirectory.rootsHint':
+    'These folders stay authorized for the app. Turning Agent access off only stops the model reading them; it does not revoke the system grant.',
     'Could not access the selected photos. Choose them again.',
     'Could not access or update the folder selection. Try again.',
     'Choose a readable text PDF or UTF-8 plain text file.',
