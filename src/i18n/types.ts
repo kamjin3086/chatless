@@ -2147,6 +2147,8 @@ export type TranslationKey =
   | 'toolCall.androidFileWrite'
   | 'toolCall.androidFileOverwrite'
   | 'toolCall.androidFileAppend'
+  | 'toolCall.androidFileRename'
+  | 'toolCall.androidFileMove'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

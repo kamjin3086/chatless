@@ -2185,6 +2185,8 @@ const enUS: TranslationDict = {
   'toolCall.androidFileWrite': 'Write the file',
   'toolCall.androidFileOverwrite': 'Replace the file',
   'toolCall.androidFileAppend': 'Add to the file',
+  'toolCall.androidFileRename': 'Rename',
+  'toolCall.androidFileMove': 'Move a file',
     'These folders stay authorized for the app. Turning Agent access off only stops the model reading them; it does not revoke the system grant.',
     'Could not access the selected photos. Choose them again.',
     'Could not access or update the folder selection. Try again.',

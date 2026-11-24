@@ -2063,6 +2063,8 @@ const zhCN: TranslationDict = {
   'toolCall.androidFileWrite': '写入文件',
   'toolCall.androidFileOverwrite': '覆盖文件',
   'toolCall.androidFileAppend': '追加到文件',
+  'toolCall.androidFileRename': '重命名',
+  'toolCall.androidFileMove': '移动文件',
     '这些文件夹已授权给本应用。关闭「Agent 使用」只是不再让模型读取，不会撤销系统授权。',
 };
 
