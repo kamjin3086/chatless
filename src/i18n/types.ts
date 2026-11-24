@@ -2138,6 +2138,15 @@ export type TranslationKey =
   | 'androidDirectory.agentUse'
   | 'androidDirectory.revokeRoot'
   | 'androidDirectory.rootsHint'
+  | 'androidDirectory.readOnly'
+  | 'androidDirectory.authorizeWrite'
+  | 'androidDirectory.writeDifferent'
+  | 'androidDirectory.writeRefused'
+  | 'androidDirectory.writeFailed'
+  | 'toolCall.androidFileRead'
+  | 'toolCall.androidFileWrite'
+  | 'toolCall.androidFileOverwrite'
+  | 'toolCall.androidFileAppend'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;
