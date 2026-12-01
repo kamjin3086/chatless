@@ -2074,6 +2074,119 @@ const enUS: TranslationDict = {
   'chatUi.markdownTheme.github.description': 'GitHub Markdown styling',
   'conversation.approxPrefix': '',
   'app.about.tagline': 'A focused AI chat client with multi-model support and a knowledge base.',
+  'androidAttachmentSheet.title': 'Attachments',
+  'androidAttachments.label': 'Attachments for this chat',
+  'androidChat.availableModels': 'Available models',
+  'androidChat.back': 'Back',
+  'androidChat.conversationActions': 'Conversation actions',
+  'androidChat.conversations': 'Conversations',
+  'androidChat.noModels': 'No matching models',
+  'androidChat.providers': 'Providers',
+  'androidChat.recentModels': 'Recently used',
+  'androidChat.searchConversations': 'Search conversations',
+  'androidChat.searchModels': 'Search models or providers',
+  'androidDirectory.agentUse': 'Agent access',
+  'androidDirectory.authorizeWrite': 'Allow writing',
+  'androidDirectory.chipPrefix': 'Folder: ',
+  'androidDirectory.choose': 'Choose folder',
+  'androidDirectory.disclosure':
+    'Picking a folder doesn’t upload anything. Folder requests use a tool-capable model and share names and metadata with its provider, not file contents.',
+  'androidDirectory.forget': 'Forget folder',
+  'androidDirectory.readOnly': 'read-only',
+  'androidDirectory.revokeRoot': 'Revoke',
+  'androidDirectory.revoked':
+    'Folder access was lost. Reselect it or forget it to continue.',
+  'androidDirectory.rootsHint':
+    'These folders stay authorized for the app. Turning Agent access off only stops the model reading them; it does not revoke the system grant.',
+  'androidDirectory.rootsTitle': 'Authorized folders',
+  'androidDirectory.unavailable':
+    'Could not access or update the folder selection. Try again.',
+  'androidDirectory.writeDifferent':
+    'That was a different folder, so this one is still read-only.',
+  'androidDocument.attach': 'Attach document',
+  'androidDocument.disclosure':
+    'Chatless does not upload the file when you pick it. Document questions require a tool-capable model; relevant excerpts go to the selected provider.',
+  'androidDocument.empty': 'This text file is empty. Choose another file.',
+  'androidDocument.formats': 'Text PDF or plain text (UTF-8)',
+  'androidDocument.inaccessible':
+    'Could not access the document. Try choosing it again.',
+  'androidDocument.oversized':
+    'This document is too large. Limits: 8 MB per file, 200 PDF pages, and 1 MB of extracted text.',
+  'androidDocument.remove': 'Remove document',
+  'androidDocument.scanned':
+    'This PDF has no extractable text. Scanned pages need OCR, which is not supported here.',
+  'androidDocument.unsupported':
+    'Choose a readable text PDF or UTF-8 plain text file.',
+  'androidDocument.working': 'Preparing document…',
+  'androidLogs.copied': 'Logs copied to the clipboard',
+  'androidLogs.empty': 'No logs yet — reproduce the problem first',
+  'androidLogs.export': 'Export logs',
+  'androidLogs.exporting': 'Exporting…',
+  'androidLogs.failed': 'Could not export logs',
+  'androidLogs.saved': 'Logs saved: {0}',
+  'androidLogs.shared':
+    'Logs handed to the share sheet — pick an app to send them',
+  'androidPhoto.capture': 'Take a photo',
+  'androidPhoto.message': '[Photo]',
+  'androidPhoto.pick': 'Choose a photo',
+  'androidPhoto.preview': 'Selected photo preview',
+  'androidPhoto.recipient': 'Photo recipient',
+  'androidPhoto.remove': 'Remove photo',
+  'androidPhoto.unavailable':
+    'Android could not open the camera or photo picker. Try the other option.',
+  'androidPhotos.batchPick': 'Organize photos',
+  'androidPhotos.countUnitOne': 'photo',
+  'androidPhotos.disclosure':
+    'Choosing photos doesn’t upload them. Photo organization needs a tool-capable model and shares file names, sizes and grouping with its provider, never photo contents.',
+  'androidPhotos.forget': 'Forget photos',
+  'androidPhotos.preparing': 'Preparing selected photos…',
+  'androidPhotos.unavailable':
+    'Could not access the selected photos. Choose them again.',
+  'chatComposer.send': 'Send',
+  'chatStarter.mobileHint': 'Say what you need, or start from one of these.',
+  'chatStarter.starterFolders': 'See what is in my authorized folders',
+  'chatStarter.starterSearch': 'Search today’s tech news',
+  'chatStarter.starterTimer': 'Set a 10-minute timer',
+  'provider.models.visionManualOn': 'Supports vision (set manually)',
+  'toolCall.androidDocumentExcerpt': 'Read document excerpt',
+  'toolCall.androidDocumentSearch': 'Search attached document',
+  'toolCall.androidFileAppend': 'Add to the file',
+  'toolCall.androidFileMove': 'Move a file',
+  'toolCall.androidFileOverwrite': 'Replace the file',
+  'toolCall.androidFileRead': 'Read the file',
+  'toolCall.androidFileRename': 'Rename',
+  'toolCall.androidFileWrite': 'Write the file',
+  'toolCall.androidFolderExport': 'Write the file list to a file',
+  'toolCall.androidFolderInventory': 'Read attached folder',
+  'toolCall.androidFolderSummarize': 'Summarize the folder',
+  'toolCall.androidPhotoGroups': 'Review selected photos',
+  'toolCall.androidTimer': 'Set a timer',
+  'toolCall.detail.duration': 'Duration',
+  'toolCall.detail.mime': 'Type',
+  'toolCall.readSavedResult': 'Read the saved tool result',
+  'androidDirectory.writeRefused':
+    'This location does not allow writing (common for cloud folders).',
+  'androidPhoto.unsupported':
+    'Photo sending is unavailable for this model or request strategy. Try a vision model on OpenAI-compatible Chat Completions (not strict OpenAI), Gemini, or Ollama, or remove the photo.',
+  'androidPhotos.countUnitMany': 'photos',
+  'provider.models.visionManualOff': 'No vision support (set manually)',
+  'androidDirectory.writeFailed': 'Writing could not be turned on. Try again.',
+  'androidPhoto.checking': 'Checking whether this model accepts photos…',
+  'androidPhoto.busy':
+    'Wait for the current reply to finish or stop it before sending the photo.',
+  'androidPhoto.recipient_changed':
+    'The photo recipient or its image support changed. Reselect the model and try again.',
+  'androidPhoto.not_accepted':
+    'The photo is still in your draft. Retry, choose a smaller image, or try a photo-capable model with a larger context window.',
+  'androidPhoto.supported':
+    'Accepts photos. The photo is shared with this provider only when you tap Send.',
+  'androidPhoto.other_attachment':
+    'Remove the document or finish editing before sending the photo.',
+  'androidPhoto.too_large':
+    'That photo is larger than 32 MB. Choose a smaller one.',
+  'androidPhoto.acquiring': 'Opening photo…',
+  'androidPhoto.unreadable':
+    'Could not prepare this photo. Try taking or choosing a different or smaller image.',
 };
 
 export default enUS;

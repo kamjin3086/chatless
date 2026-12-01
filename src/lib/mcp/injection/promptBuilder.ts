@@ -13,6 +13,7 @@
  * 4. **外部化提示词**: 追问提示词从 txt 文件加载，便于维护
  */
 
+import { androidCapabilities } from '@/lib/android/androidCapabilities';
 import type { InjectionContext, InjectionResult, InjectionSignals, NativeToolDefinition } from './types';
 import { getExtensionRegistry } from '@/lib/extensions/assembly';
 import { MCPPrompts } from '@/lib/prompts/SystemPrompts';
@@ -31,7 +32,7 @@ import { resolveToolTrack, shouldUseNativeToolCalls, getToolCallStrategy } from 
 import { getSkillManager } from '@/lib/skills';
 import { skillIndexBlocks, skillIndexUsable } from '@/lib/skills/skillIndex';
 import { SKILL_SERVER_NAME, SKILL_USAGE_TOOLS } from '@/lib/mcp/nativeTools/skillUnifiedTools';
-import { RESERVED_MCP_SERVER_NAMES } from '@/lib/mcp/serverNamePolicy';
+import { isReservedMcpServerName } from '@/lib/mcp/serverNamePolicy';
 import { getRuntimePlatform, getShellGuidance } from '@/lib/utils/runtimePlatform';
 import { buildAgentContractBlock } from '@/lib/mcp/prompt/agentContract';
 import type { PromptBlock } from '@/lib/mcp/prompt/composition';
@@ -128,20 +129,18 @@ export async function buildInitialPrompt(
       .map(([op, cmd]) => `  ${op}: ${cmd}`)
       .join('\n');
     
+    // 手机没有 shell 可说，也没有 fs__mkdir 可用，所以那两行只在桌面端出现。
+    const pieces = [`[Runtime environment - ${g.platformLabel} (binding)]`, ''];
+    if (g.preferredShell) pieces.push(`Shell: ${g.preferredShell}`, '');
+    pieces.push('Rules:', ...g.rules.map((r) => `- ${r}`), '');
+    pieces.push(cmdExamples ? `Common commands:\n${cmdExamples}` : '', '');
+    if (g.toolNote) pieces.push(g.toolNote);
+
     blocks.push({
       id: 'runtime-environment',
       layer: 'conversation',
       order: 10,
-      content: `[Runtime environment - ${g.platformLabel} (binding)]
-
-Shell: ${g.preferredShell}
-
-Rules:
-${g.rules.map((r) => `- ${r}`).join('\n')}
-
-${cmdExamples ? `Common commands:\n${cmdExamples}` : ''}
-
-Prefer fs__mkdir over a shell command when creating a directory.`,
+      content: pieces.join('\n').replace(/\s+$/, ''),
     });
   } catch {
     // ignore
@@ -212,8 +211,7 @@ Prefer fs__mkdir over a shell command when creating a directory.`,
       .map((n) => serverMap.get(n.toLowerCase()))
       .filter((n): n is string => Boolean(n))
       .filter((n) => globalEnabled.includes(n))
-      // 内置保留 server（filesystem/skills/web_search/shell_executor）不走外部 mcp 连接列表
-      .filter((n) => !RESERVED_MCP_SERVER_NAMES.has(String(n || '').toLowerCase()));
+      .filter((name) => !isReservedMcpServerName(name));
 
     enabled = mentionedEnabled;
   }
@@ -428,6 +426,7 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
   
   type ToolEntry = { server: string; tool: { name: string; description?: string | null } };
 
+  const android = await androidCapabilities(params.conversationId);
   const addToolEntries = async (entries: ToolEntry[]) => {
     for (const { server, tool } of entries) {
       const fullName = `${server}__${tool.name}`;
@@ -457,7 +456,7 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
       );
       return;
     }
-    await addToolEntries(getToolsForGroup(groupId));
+    await addToolEntries(getToolsForGroup(groupId, android));
   };
 
   // ========== 1. 核心层：始终加载 ==========
@@ -554,7 +553,7 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
   // ========== 4. MCP 服务器工具（外部服务） ==========
   
   for (const server of params.servers) {
-    if (RESERVED_MCP_SERVER_NAMES.has(String(server || '').toLowerCase())) {
+    if (isReservedMcpServerName(server)) {
       continue;
     }
     try {

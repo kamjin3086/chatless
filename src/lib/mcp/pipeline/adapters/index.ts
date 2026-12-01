@@ -6,6 +6,10 @@ import { ToolsRegistryAdapter } from './ToolsRegistryAdapter';
 import { ContributionAdapter } from './ContributionAdapter';
 import type { ToolAdapter } from '../ToolAdapter';
 import { ToolResultAdapter } from './ToolResultAdapter';
+import { AndroidCountdownAdapter } from './AndroidCountdownAdapter';
+import { AndroidDirectoryAdapter } from './AndroidDirectoryAdapter';
+import { AndroidDocumentAdapter } from './AndroidDocumentAdapter';
+import { AndroidPhotosAdapter } from './AndroidPhotosAdapter';
 
 /**
  * 默认 adapters
@@ -30,6 +34,10 @@ export function createDefaultAdapters(): ToolAdapter[] {
     new FilesystemAdapter(),
     new ShellExecutorAdapter(),
     new ContributionAdapter(),
+    new AndroidCountdownAdapter(),
+    new AndroidDocumentAdapter(),
+    new AndroidDirectoryAdapter(),
+    new AndroidPhotosAdapter(),
     new McpAdapter(),
   ];
 }

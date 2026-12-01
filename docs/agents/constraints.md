@@ -24,8 +24,7 @@ Agent。
 **表达方式**：正确说法是“轻量、本地优先、兼容多种模型的通用 Agent，也能处理代码相关
 任务”；错误说法是“Chatless 要替代 Cursor、Claude Code 或 Codex”。
 
-**当前明确不做**：移动端正式支持（Android 只在 `feat/android-212*` 分支族与 open PR #220
-上，未进 `main`）；自研代码编辑器、补全、LSP、IDE 深度集成；默认依赖
+**当前明确不做**：自研代码编辑器、补全、LSP、IDE 深度集成；默认依赖
 Docker、Qdrant、常驻 sidecar；强制云后端或云账号；企业级多 Agent 编排 / swarm / A2A
 作为核心能力。
 
@@ -33,6 +32,13 @@ Docker、Qdrant、常驻 sidecar；强制云后端或云账号；企业级多 Ag
 `*_portable.zip`，数据仍写现有用户数据目录；免安装版应用内更新仍走安装程序，想继续
 免安装就得手动下载下一版 ZIP（`docs/windows-portable.md`）。加一项「不做」或收回一项，
 都改这一节，不要在功能文档里另写一份。
+
+**移动端（已批准的实验）**：Android 是正式批准的实验方向，不是正式发布承诺——在
+PR #220 合入前它只存在于 `feat/android-212*` 分支族，`main` 上仍按「未支持」发布。
+范围、取舍和验收见 [#212](https://github.com/kamjin3086/chatless/issues/212)；本决定取代
+2026-09-30 那次 triage 记录里「无 Android/iOS 承诺」的结论，也取代 #72 当时
+「暂时没有移动端计划」的表述。iOS 仍不在范围内。移动端默认权限边界单独记在
+`docs/default-permissions.md`。
 
 ## 功能准入
 

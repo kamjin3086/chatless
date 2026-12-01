@@ -1,7 +1,7 @@
 import { McpClient } from "./McpClient";
 import { MCP_CONNECT_TIMEOUT_MS, MCP_STDIO_CONNECT_TIMEOUT_MS, MCP_STARTUP_CONNECT_TIMEOUT_MS, MCP_INIT_TIMEOUT_MS } from "./constants";
 import { useMcpStore } from "@/store/mcpStore";
-import { RESERVED_MCP_SERVER_NAMES } from "./serverNamePolicy";
+import { isReservedMcpServerName } from "./serverNamePolicy";
 import { getExtensionRegistry } from "@/lib/extensions/assembly";
 
 interface StartServerOptions {
@@ -26,8 +26,7 @@ class ServerManager {
 
   async startServer(name: string, config: any, options: StartServerOptions = {}): Promise<void> {
     const { isStartup = this.isStartupPhase, silent = false } = options;
-    const lowerName = String(name || '').toLowerCase();
-    if (RESERVED_MCP_SERVER_NAMES.has(lowerName)) {
+    if (isReservedMcpServerName(name)) {
       throw new Error(`MCP server name "${name}" is reserved by built-in tools. Please rename it (e.g. "${name}_external").`);
     }
     // Contributed extension namespaces are claimed too (external review

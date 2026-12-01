@@ -89,7 +89,7 @@ export function SkillMentionPanel({
     
     const onKey = (e: KeyboardEvent) => {
       if (!open || isImeComposition(e) || e.target !== anchorRef.current) return;
-      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose(); return; }
       if (filteredSkills.length === 0) return;
       
       if (e.key === 'ArrowDown') {
