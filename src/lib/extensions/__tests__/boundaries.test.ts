@@ -42,6 +42,11 @@ export const ASSEMBLY_ALLOWLIST = new Set<string>([
   'lib/mcp/chatIntegration.ts',
   // Settings UI: save and JSON-import rename guidance uses the claimed view.
   'components/settings/McpServersSettings.tsx',
+  // The tool card is the display consumer §5.2 allows: it reads the presentation metadata a
+  // contribution declares instead of growing a branch per extension, which is how the phone's
+  // cards left this component (#269 step 2). Registered view, not the enabled one, so a
+  // conversation keeps the card its tool had.
+  'components/chat/toolCardPresentation.ts',
   // The pipeline asks which calls belong to the phone's own tools before it reaches the
   // approval gate - one read of the enabled view for identity; the rule that those calls
   // ask no card stays in the policy function, which takes the answer as an argument (#269).

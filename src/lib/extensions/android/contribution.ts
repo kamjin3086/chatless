@@ -39,7 +39,11 @@ import {
   ANDROID_PHOTOS_SERVER,
   ANDROID_PHOTOS_TOOL,
 } from '@/lib/mcp/nativeTools/androidPhotos';
-import type { BuiltinExtension, ToolGroupContribution } from '../contracts';
+import type {
+  BuiltinExtension,
+  ExtensionToolContribution,
+  ToolGroupContribution,
+} from '../contracts';
 
 export const ANDROID_EXTENSION_ID = 'android';
 
@@ -57,6 +61,52 @@ export interface AndroidExtensionDeps {
   hasAttachedDocument(conversationId?: string): boolean | Promise<boolean>;
   /** A photo batch this conversation picked and still holds. */
   hasSelectedPhotos(conversationId?: string): boolean | Promise<boolean>;
+}
+
+/** What each folder tool's card says. See `ExtensionToolPresentation` for why it is data. */
+function folderCard(name: string): ExtensionToolContribution['presentation'] {
+  if (name === 'summarize')
+    return { titleKey: 'toolCall.androidFolderSummarize', kind: 'path' };
+  if (name === 'export')
+    return { titleKey: 'toolCall.androidFolderExport', kind: 'path' };
+  if (name === 'read_file')
+    return {
+      titleKey: 'toolCall.androidFileRead',
+      kind: 'path',
+      detailArg: 'under',
+      detailFormat: 'path',
+    };
+  if (name === 'write_file')
+    return {
+      titleKey: 'toolCall.androidFileWrite',
+      titleKeysByArg: {
+        arg: 'mode',
+        keys: {
+          create: 'toolCall.androidFileWrite',
+          overwrite: 'toolCall.androidFileOverwrite',
+          append: 'toolCall.androidFileAppend',
+        },
+      },
+      kind: 'path',
+      detailArg: 'under',
+      detailFormat: 'path',
+    };
+  if (name === 'rename' || name === 'move')
+    return {
+      titleKey:
+        name === 'rename'
+          ? 'toolCall.androidFileRename'
+          : 'toolCall.androidFileMove',
+      kind: 'path',
+      detailArgs: ['under', name === 'rename' ? 'name' : 'to'],
+      detailFormat: 'path',
+    };
+  return {
+    titleKey: 'toolCall.androidFolderInventory',
+    kind: 'path',
+    detailArg: 'mimeType',
+    detailFormat: 'mime',
+  };
 }
 
 /**
@@ -92,6 +142,12 @@ export function createAndroidExtension(
         {
           definition: ANDROID_COUNTDOWN_TOOL,
           risk: riskFor([], ANDROID_COUNTDOWN_TOOL.name),
+          presentation: {
+            titleKey: 'toolCall.androidTimer',
+            kind: 'generic',
+            detailArg: 'durationSeconds',
+            detailFormat: 'duration',
+          },
         },
       ],
       loadAdapter: async () => {
@@ -111,6 +167,19 @@ export function createAndroidExtension(
       tools: ANDROID_DOCUMENT_TOOLS.map((definition) => ({
         definition,
         risk: riskFor(['search', 'excerpt'], definition.name),
+        // Searching is about a question; quoting a page back is about the file.
+        presentation:
+          definition.name === 'search'
+            ? {
+                titleKey: 'toolCall.androidDocumentSearch',
+                kind: 'query',
+                detailArg: 'query',
+                detailFormat: 'query',
+              }
+            : {
+                titleKey: 'toolCall.androidDocumentExcerpt',
+                kind: 'path',
+              },
       })),
       loadAdapter: async () => {
         const mod = await import(
@@ -130,6 +199,10 @@ export function createAndroidExtension(
         {
           definition: ANDROID_PHOTOS_TOOL,
           risk: riskFor([ANDROID_PHOTOS_TOOL.name], ANDROID_PHOTOS_TOOL.name),
+          presentation: {
+            titleKey: 'toolCall.androidPhotoGroups',
+            kind: 'path',
+          },
         },
       ],
       loadAdapter: async () => {
@@ -154,6 +227,11 @@ export function createAndroidExtension(
       tools: ANDROID_DIRECTORY_TOOLS.map((definition) => ({
         definition,
         risk: riskFor(FOLDER_READS, definition.name),
+        // A reader on a phone screen did not ask to decode `android_directory · write_file`:
+        // the name path the model passed is the thing worth showing, and a write that
+        // appends has to say so. Keys are named here rather than in the card layer so the
+        // card layer stays free of per-extension branches (§5.2).
+        presentation: folderCard(definition.name),
       })),
       loadAdapter: async () => {
         const mod = await import(
