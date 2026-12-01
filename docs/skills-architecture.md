@@ -19,6 +19,7 @@ Skills 是用户装在本机的 `SKILL.md` 资产。运行期只有一条接线�
 
 | 环节 | 在哪 |
 |---|---|
+| 取资产（内置技能） | `src/lib/skills/builtin/`：`sources.ts` 是清单（id、适用平台、`SKILL.md` 原文），`index.ts` 把它变成与磁盘技能同一种 `Skill` 记录，`SkillManager` 在 `loadAllSkills()` 里并进来。随包走的东西没有磁盘目录，所以没有 path、没有更新通道、没有卸载 |
 | 取资产 | `src/lib/skills/SkillManager.ts`：本机技能目录（`getSkillsBasePath`，`appDataDir()` 下的 `skills/`）、zip 导入（`importFromZip`）、git clone / 更新（`cloneFromGit`、`updateSkillFromGit`）、远程下载（`RemoteSkillLoader.ts`、`LocalSkillLoader.ts`） |
 | 记账，不是门禁 | `integrity.ts` 记来源种类（official / third_party / local / unknown）与内容哈希；`SkillValidator.ts` 校验 SKILL.md 格式，但**今天没有安装路径调用它**；`dependencyChecker.ts` 只在界面里给安装建议（`src/components/skills/DependencyInstallGuide.tsx`）。别把这一列当成"装之前都会过一遍"——它不是 |
 | 解析 | `SkillMdParser.ts` 读 frontmatter。它真正读的键是固定的（`READ_KEYS`：`name`、`description`、`version`、`author`、`dependencies`、`tags`、`category`、`hooks`、`triggers`、`actions` 加三个触发键），**大小写敏感**（`Allowed-Tools` 不认），而 `types.ts` 里的 `parameters` 根本不在读取名单里。`triggers` / `actions` 虽在名单里被读出来，但**路由不读它们**（`skill__list` 的输出也不带），它们存在的意义是那份拼写告警名单。告警本身也只认**近似键**：与已知键编辑距离 ≤ 2 或形状匹配 invocation / allowed-tools 才报，`foo: bar` 静默忽略。`allowed-tools` 既吃空格分隔字符串也吃 YAML 列表 |
@@ -32,6 +33,24 @@ Skills 是用户装在本机的 `SKILL.md` 资产。运行期只有一条接线�
 的进程、输入框预热它的可用性——不是技能执行，技能那一半已经没了。策略层还有第二组同名：内置的 `skill`（查风险
 表）、外部 MCP 的 `skills`（自带审批名单）、已退役但名字仍留在 `src/lib/mcp/toolNaming.ts` 与 `policy.ts` 里的
 `skills_fs`。三者互不归一，改判定前先确认改的是哪一个。
+
+## 内置技能（#269）
+
+应用自己的操作知识也是 skill，但它的来源是 bundle，不是磁盘：`src/lib/skills/builtin/sources.ts`
+列出 `id` + 适用平台 + `SKILL.md` 原文，`builtin/index.ts` 用同一个 `SkillMdParser` 把它变成普通
+`Skill` 记录，`SkillManager` 负责并进列表。三条规则是这一节的全部内容：
+
+1. **适用性只问平台**。`platforms` 省略就是所有平台；`builtinSkillsForPlatform(platform, sources)`
+   是纯函数，平台由调用方给（`SkillManager` 用 `getRuntimePlatform()`），所以能被表驱动测试。
+   不在本平台适用的技能**不进列表**，而不是进列表后算禁用——用户不该看见一条自己用不了的技能。
+2. **没有开关**。`SkillManager.enableSkill/disableSkill/toggleSkill` 对内置 id 直接不干活，
+   `skill__enable` / `skill__disable` / `skill__uninstall` / `skill__update` 明确回答"它内置在应用
+   里"，`skill__list_resources` / `skill__edit_resource` 说它没有自己的文件（正文由
+   `skill__guide` 读）。界面上是一条只读说明加"内置"标记，不是灰掉的开关。
+3. **同名时内置赢**。被盖住的安装技能仍在磁盘上，但那个 id 在别处也指向内置记录，所以列表里
+   只留一条并打一行 warning；把名字占住是为了让模型在每台设备上读到同一份知识。
+
+给内置技能写 `SKILL.md` 有个坑：解析器只认 YAML 块列表，`tags: [a, b]` 会被静悄悄丢掉。
 
 ## 那条缝：渐进式披露
 
@@ -91,9 +110,12 @@ grep -rn "list_available_skills" src   # 只剩展示表、测试与历史注释
 
 ## 测试在哪
 
-`src/lib/skills/__tests__/`：`skillIndex.test.ts`（阶梯与预算）、`skillIndexPurity.test.ts`
+`src/lib/skills/__tests__/`：`builtinSkills.test.ts`（内置清单如何变成记录：平台过滤、
+frontmatter、写操作一律拒绝）、`skillManagerBuiltins.test.ts`（并进列表、同名遮蔽、陈旧
+`enabled` 不改内置、装到内置名字上被拒）、`skillIndex.test.ts`（阶梯与预算）、`skillIndexPurity.test.ts`
 （那条缝的纯函数约束）、`skillMdParser.test.ts`（frontmatter 边界，含 `allowed-tools` 的两种写法）、
-`invocation.test.ts`（谁能启动）、`skillFileOperations.test.ts`（工具名与边界）。策略侧在
+`invocation.test.ts`（谁能启动）、`skillFileOperations.test.ts`（工具名与边界）。`src/lib/mcp/pipeline/__tests__/skillBuiltinReadOnly.test.ts` 钉四个写工具对内置技能的说法。
+策略侧在
 `src/lib/mcp/pipeline/policy/__tests__/`；退役工具名不再被路由、也不进风险表，由
 `src/lib/mcp/pipeline/__tests__/retiredSkillToolRouting.test.ts` 钉，展示层由
 `src/components/chat/__tests__/toolCardPresentation.test.ts` 钉。跑法就是 `pnpm test`。

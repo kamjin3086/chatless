@@ -502,6 +502,8 @@ export type TranslationKey =
   | 'skills.allStatuses'
   | 'skills.local'
   | 'skills.online'
+  | 'skills.builtin'
+  | 'skills.builtinHint'
   | 'skills.invocation'
   | 'skills.invocation.modelAndUser'
   | 'skills.invocation.userOnly'

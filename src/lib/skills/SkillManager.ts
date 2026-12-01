@@ -11,6 +11,9 @@ import { useSkillStore } from '@/store/skillStore';
 import { inferOriginKind } from './integrity';
 import { buildSkillIndex, type SkillIndexFacts, type SkillIndexView } from './skillIndex';
 import { ensureAllowlistedDirectory } from '@/lib/filesystemAllowlist';
+import { BUILTIN_SKILL_SOURCES, builtinSkillIds, builtinSkillsForPlatform } from './builtin';
+import type { BuiltinSkillSource } from './types';
+import { getRuntimePlatform } from '@/lib/utils/runtimePlatform';
 
 /**
  * 技能管理器
@@ -19,6 +22,8 @@ export class SkillManager {
   private config: SkillManagerConfig;
   private localLoader: LocalSkillLoader;
   private remoteLoader: RemoteSkillLoader | null;
+  // 内置技能清单，默认为随包那份；测试注入另一份才能把同名与无开关的规则写成表。
+  private builtinSources: readonly BuiltinSkillSource[];
   private initialized = false;
   // 防重复：同一 skill 同一时间只允许一个更新/导入任务
   private _opLocks = new Map<string, Promise<unknown>>();
@@ -30,8 +35,10 @@ export class SkillManager {
       remoteRepoUrl: config.remoteRepoUrl || 'https://github.com/anthropics/skills',
       cachePath: config.cachePath || 'skills-cache',
       autoCheckUpdates: config.autoCheckUpdates ?? true,
+      builtinSources: config.builtinSources,
     };
 
+    this.builtinSources = this.config.builtinSources ?? BUILTIN_SKILL_SOURCES;
     this.localLoader = createLocalSkillLoader({
       skillsPath: this.config.localSkillsPath,
     });
@@ -82,12 +89,16 @@ export class SkillManager {
 
       // 合并技能列表，本地技能优先
       const mergedSkills = this.mergeSkills(localSkills, remoteSkills);
+      // 内置技能随 bundle 走，先于磁盘结果放进来（同名时它赢）。
+      const withBuiltins = this.mergeBuiltins(await this.builtinsHere(), mergedSkills);
 
       // 恢复启用状态（从持久化的 store 中）
       const persistedSkills = store.skills;
-      const finalSkills = mergedSkills.map(skill => {
+      const finalSkills = withBuiltins.map(skill => {
         const persisted = persistedSkills.find(p => p.id === skill.id);
-        if (persisted) {
+        // 内置技能的启用状态由平台决定，不是用户开关的持久化结果：升级后一条陈旧的
+        // enabled:false 不能把应用自己的知识关掉。
+        if (persisted && skill.source !== 'builtin') {
           return {
             ...skill,
             enabled: (persisted as any).enabled ?? skill.enabled,
@@ -147,6 +158,40 @@ export class SkillManager {
   }
 
   /**
+   * 内置技能与磁盘技能同名时，内置的那条胜出：它是应用自己的文字，也让模型在每台设备上都
+   * 读到同一份知识；反过来的话，一个装进去的目录就能把应用自带的知识藏起来。
+   * 被盖住的安装技能仍在磁盘上，只是这个名字不再指向它——所以要留一句话，否则没人知道
+   * 自己装的那份去哪了。
+   */
+  private mergeBuiltins(builtins: Skill[], installed: Skill[]): Skill[] {
+    if (builtins.length === 0) return installed;
+    const taken = new Set(builtins.map((skill) => skill.id));
+    const merged = [...builtins];
+    for (const skill of installed) {
+      if (taken.has(skill.id)) {
+        console.warn(
+          `[SkillManager] Installed skill "${skill.id}" is shadowed by the built-in skill of the same name`,
+        );
+        continue;
+      }
+      merged.push(skill);
+    }
+    return merged;
+  }
+
+  /** The skills this runtime can use, from this manager's manifest. */
+  private async builtinsHere(): Promise<Skill[]> {
+    return builtinSkillsForPlatform(await getRuntimePlatform(), this.builtinSources);
+  }
+
+  /**
+   * 这个名字属于应用自带的技能：不能装到它头上，也不用启用/停用。
+   */
+  private isBuiltinId(id: string): boolean {
+    return builtinSkillIds(this.builtinSources).has(id);
+  }
+
+  /**
    * 刷新技能列表
    */
   async refresh(): Promise<Skill[]> {
@@ -180,6 +225,11 @@ export class SkillManager {
     if (cached) {
       return cached;
     }
+
+    // 内置技能不依赖磁盘：store 还没刷新（或文件系统读失败）时也要能读到它，
+    // 而且它排在本地加载器之前，与 mergeBuiltins 的优先级一致。
+    const builtin = (await this.builtinsHere()).find((s) => s.id === id);
+    if (builtin) return builtin;
 
     // 尝试从加载器获取
     const localSkill = await this.localLoader.load(id);
@@ -227,6 +277,10 @@ export class SkillManager {
     // 远程 catalog 安装是可选能力；默认关闭，避免引入网络不确定性与“未安装技能列表”的复杂性。
     if (!this.remoteLoader) {
       console.warn('[SkillManager] Remote catalog disabled; installSkill is not available. Use importFromZip/cloneFromGit.');
+      return false;
+    }
+    if (this.isBuiltinId(id)) {
+      console.warn(`[SkillManager] "${id}" is a built-in skill; nothing to install over it.`);
       return false;
     }
     const store = useSkillStore.getState();
@@ -373,6 +427,13 @@ export class SkillManager {
         ? skillRoot.split('/')[0] 
         : zipFileName.replace(/\.zip$/i, '');
       const finalDirName = String(options?.targetSkillId || '').trim() || skillDirName;
+      // Installing over a built-in name would put a folder the user cannot reach under a
+      // name they cannot free, because that id resolves to the built-in record everywhere else.
+      if (this.isBuiltinId(finalDirName)) {
+        throw new Error(
+          `"${finalDirName}" is a built-in skill name. Choose another name for the imported skill.`,
+        );
+      }
       
       // 获取技能基础路径
       const basePath = await this.getSkillsBasePath();
@@ -466,6 +527,12 @@ export class SkillManager {
         throw new Error('无法从 URL 提取仓库名称');
       }
       
+      if (this.isBuiltinId(repoName)) {
+        throw new Error(
+          `"${repoName}" is a built-in skill name. Rename the repository or install it under another name.`,
+        );
+      }
+
       // 获取目标路径
       const basePath = await this.getSkillsBasePath();
       const targetDir = await join(basePath, repoName);
@@ -748,7 +815,10 @@ export class SkillManager {
   /**
    * 启用技能
    */
+  // 内置技能没有开关：它在支持的平台上一直开着（`builtin/index.ts`）。这里不接受写入，
+  // 界面上的开关与 `skill__enable` 才不会被接出一条没有人能解释的路径。
   enableSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().enableSkill(id);
   }
 
@@ -756,6 +826,7 @@ export class SkillManager {
    * 禁用技能
    */
   disableSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().disableSkill(id);
   }
 
@@ -763,6 +834,7 @@ export class SkillManager {
    * 切换技能启用状态
    */
   toggleSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().toggleSkill(id);
   }
 

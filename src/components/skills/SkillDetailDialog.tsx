@@ -242,7 +242,13 @@ export function SkillDetailDialog({
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">{t('skills.source')}</span>
                 <span className="text-slate-600 dark:text-slate-300">
-                  {t(skill.source === 'local' ? 'skills.local' : 'skills.online')}
+                  {t(
+                    skill.source === 'builtin'
+                      ? 'skills.builtin'
+                      : skill.source === 'local'
+                        ? 'skills.local'
+                        : 'skills.online',
+                  )}
                 </span>
               </div>
             )}

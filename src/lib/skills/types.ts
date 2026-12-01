@@ -1,3 +1,5 @@
+import type { RuntimePlatform } from '@/lib/utils/runtimePlatform';
+
 /**
  * Skills 模块类型定义
  * 
@@ -118,8 +120,11 @@ export interface Skill {
   description: string;
   /** 版本号 */
   version: string;
-  /** 来源 */
-  source: 'local' | 'remote';
+  /**
+   * 来源。`builtin` 表示随应用打包的技能（#269）：正文在 JS bundle 里，
+   * 不在磁盘上，因此没有 path、没有更新通道，也不接受启用/卸载。
+   */
+  source: 'local' | 'remote' | 'builtin';
   /** 状态 */
   status: SkillStatus;
   /** 本地路径 */
@@ -157,6 +162,27 @@ export interface Skill {
   triggers?: string[];
   /** Who may start this Skill (derived from frontmatter; absent = `model-and-user`). */
   invocation?: SkillInvocationPolicy;
+}
+
+/**
+ * 随应用打包的技能（内置技能，#269）在 bundle 里的那份声明。
+ *
+ * 一条内置技能就是一个 `SKILL.md` 文本，加上它属于哪些运行平台：随包走的东西没有磁盘目录，
+ * 也就没有安装、更新与卸载，平台适用性是它唯一会被问到的问题。
+ */
+export interface BuiltinSkillSource {
+  /** 技能 id，与安装目录名同一个命名空间 */
+  id: string;
+  /** 这条技能写给哪些运行时；省略表示所有运行时 */
+  platforms?: RuntimePlatform[];
+  /**
+   * `SKILL.md` 原文，含 frontmatter。
+   *
+   * 它走的是与安装技能同一个解析器，因此解析器的限制也算在这里：frontmatter 里的列表必须写成
+   * YAML 块列表（`tags:` 换行 `  - files`），写成一行 `[files, android]` 对它不是列表，
+   * 结果就是静悄悄地没有。
+   */
+  markdown: string;
 }
 
 /**
@@ -223,6 +249,13 @@ export interface ISkillLoader {
 export interface SkillManagerConfig {
   /** 本地技能目录 */
   localSkillsPath?: string;
+  /**
+   * 随应用打包的技能清单（默认 `builtin/sources.ts` 那份）。
+   *
+   * 做成可注入不是为了配置，而是为了让「同名时内置赢、内置没有开关」这些规则能被表驱动地
+   * 测试（`skillManagerBuiltins.test.ts`）——一份写死在模块里的常量是测不了的。
+   */
+  builtinSources?: readonly BuiltinSkillSource[];
   /**
    * 是否启用“远程技能目录/市场（catalog）”功能（默认关闭）。
    *

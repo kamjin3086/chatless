@@ -523,6 +523,8 @@ const zhCN: TranslationDict = {
   'skills.allStatuses': '全部状态',
   'skills.local': '本地',
   'skills.online': '在线',
+  'skills.builtin': '内置',
+  'skills.builtinHint': '随应用一起安装，这一平台支持它就一直在，不能停用也不能卸载。',
   'skills.invocation': '触发方式',
   'skills.invocation.modelAndUser': '可自动 · 可点名',
   'skills.invocation.userOnly': '仅点名',

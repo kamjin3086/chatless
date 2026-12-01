@@ -37,3 +37,34 @@ describe('a wrong skill id', () => {
     expect(message).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
+
+/**
+ * A built-in skill is a valid id that happens to have no directory (#269). Telling the model
+ * the id is invalid would send it back to `skill__list` to pick the same id again, so the
+ * message says what the skill has instead of files.
+ */
+describe('a built-in skill has no files', () => {
+  beforeEach(() => {
+    getSkill.mockResolvedValue({
+      id: 'folder-work',
+      name: 'Work through a folder',
+      source: 'builtin',
+      enabled: true,
+    });
+  });
+
+  it('names the tool that does read it', async () => {
+    await expect(listSkillResources('folder-work')).rejects.toThrow(
+      /skill__guide/,
+    );
+  });
+
+  it('says it is built into the application rather than broken', async () => {
+    const message = await listSkillResources('folder-work').catch(
+      (error: Error) => error.message,
+    );
+    expect(message).toMatch(/built into the application/);
+    expect(message).toMatch(/no files of its own/);
+    expect(message).not.toMatch(/Invalid skillId/);
+  });
+});

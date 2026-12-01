@@ -107,7 +107,15 @@ export function SkillCard({
         ) : (
           <div />
         )}
-        <SkillStatusBadge status={skill.status} />
+        <div className="flex items-center gap-1.5">
+          {/* 内置技能随应用安装，看得见但动不了：状态旁边先说清它是哪来的。 */}
+          {skill.source === 'builtin' && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md border border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              {t('skills.builtin')}
+            </span>
+          )}
+          <SkillStatusBadge status={skill.status} />
+        </div>
       </div>
 
       {/* 启用状态指示器 */}
