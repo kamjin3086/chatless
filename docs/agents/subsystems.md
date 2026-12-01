@@ -41,24 +41,28 @@ conversation answer is executed as the narrow grants above, so a change that rea
 would mute approvals it should not.
 ### Android tools
 
-Four native tools exist only on Android, and the platform gate is the seam that matters:
+Four native capabilities exist only on Android, and they are a builtin extension: one
+`android` extension with one tool group each (#269). The seam that matters is still the gate,
+but it is now the registry's, not a parallel table's.
 
 | Piece | Where |
 |---|---|
-| The capability table and the per-chat resolver | `src/lib/android/androidCapabilities.ts` - `ANDROID_CAPABILITIES`, `androidCapabilities(conversationId)`, `androidPlatformCapabilities()`, `androidTools`, `androidAllowsCall` |
-| What is advertised | `src/lib/mcp/nativeTools/toolRegistry.ts` (`getToolsForGroup`) reads the resolved object; `src/lib/mcp/injection/promptBuilder.ts` and `src/lib/mcp/pipeline/adapters/ToolsRegistryAdapter.ts` are the only callers |
-| What is allowed without approval | `src/lib/mcp/pipeline/policy/policy.ts` (`decideServerCall`) reads the same entries through `androidAllowsCall`; `ToolExecutionPipeline.serverGate` passes `androidPlatformCapabilities()` |
-| The tools themselves | adapters `AndroidCountdownAdapter`, `AndroidDocumentAdapter`, `AndroidDirectoryAdapter`, `AndroidPhotosAdapter` in `src/lib/mcp/pipeline/adapters/`, each `canHandle` gated on `isAndroidTauri()` (`src/lib/utils/runtimePlatform.ts`) plus its own name rule |
+| The capability descriptions | `src/lib/extensions/android/contribution.ts` - four groups (`android_countdown`, `android_document`, `android_photos`, `android_directory`), each with its tools, a declared risk, an `availability` predicate and a lazy `loadAdapter` |
+| What the platform can run | `assembly.isExtensionEnabled` answers the platform question live, so the extension is registered on every platform and enabled only where the Kotlin commands exist; the presence questions (`hasAndroidAuthorizedFolders`, `hasAndroidDocumentAttachment`, `hasAndroidPhotoBatchSelection`) arrive as closures injected in `src/lib/extensions/assembly.ts`, because a contribution may not import a native entry point itself |
+| What is advertised | injection reads `availableGroups` in `src/lib/mcp/injection/promptBuilder.ts`; `src/lib/mcp/pipeline/adapters/ToolsRegistryAdapter.ts` lists the enabled view, so a capability the chat does not hold is still discoverable (the model can ask for it) but is not injected, and a load record cannot revive it (`stickyWhenLoaded: false`) |
+| What is allowed without approval | `ToolExecutionPipeline.serverGate` asks `androidNativeCall` - the manifest's answer to "is this one of the phone's own calls?" - and hands that to `decideServerCall` as `nativeAuthorized`, so the rule (these ask no card, because the user authorized the folder, batch or document outside the chat) stays one line in the policy function and the name list lives in exactly one place (ADR 0001, ADR 0003) |
+| The tools themselves | the same four adapters in `src/lib/mcp/pipeline/adapters/`, reached through the contribution's factory on first execution and never during discovery; `adapters/index.ts` no longer names them, so routing order is not a hand-maintained list |
+| The server names | claimed by the registry: `serverClaim` for the executor guard, `assembly.claimedExternalServerNames()` for config-time renaming and the external-server filter in the catalog. Claim is about the application, not the platform, so a desktop refuses the names too and a synchronized configuration cannot hand one to an unrelated provider |
 
-The gate has two levels on purpose. Advertising is per chat: a document attachment, a folder
-selection or a photo batch is what turns its tool on, and `androidCapabilities` is the one place
-that asks. The approval decision is per platform: a call outside the current chat's scope is
-refused by the adapter's executor with a named error (`DOCUMENT_UNAVAILABLE`,
-`DIRECTORY_NOT_SELECTED`, `PHOTOS_NOT_SELECTED`, `PHOTOS_UNAVAILABLE`) instead of raising an
-approval card the user cannot act on. Adding a capability means adding one entry to
-`ANDROID_CAPABILITIES`; the advertised set and the allowed set both iterate it, so they cannot
-drift apart. Membership there is security-relevant the same way it is in
-`policy/toolRisk.ts` (ADR 0003): an unregistered name is asked about, not allowed.
+The gate keeps its two levels. Availability is per chat (a document attachment, a photo batch),
+per app (an authorized folder, which is what #227/#228 decided) or per platform (the clock).
+Authorization is per platform: a call outside the current chat's scope is refused by the
+executor with a named error (`DOCUMENT_UNAVAILABLE`, `DIRECTORY_NOT_SELECTED`,
+`PHOTOS_NOT_SELECTED`, `PHOTOS_UNAVAILABLE`) rather than raising an approval card the user
+cannot act on. Adding a capability means adding one group to the extension; the registry
+cross-checks every declared risk against `policy/toolRisk.ts` at build time, so a claim that
+drifts from the one risk table fails the build instead of quietly widening what runs
+unapproved (ADR 0003).
 
 The phone also loses two desktop servers. `fs` and `shell` are absent from its `core` group,
 because `mobile.rs` registers neither the `filesystem_*` commands nor the process ones - and

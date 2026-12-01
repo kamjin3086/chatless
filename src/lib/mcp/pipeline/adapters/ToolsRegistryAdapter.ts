@@ -2,7 +2,6 @@
  * Capability directory. It intentionally has one operation: search the whole
  * enabled directory, then expose the selected capability on the next turn.
  */
-import { androidCapabilities } from '@/lib/android/androidCapabilities';
 import type { ToolAdapter } from '../ToolAdapter';
 import type { ToolInvocation } from '../ToolInvocation';
 import { getToolsForGroup, TOOLS_DISCOVER_SERVER_NAME, TOOL_GROUPS } from '@/lib/mcp/nativeTools/toolRegistry';
@@ -48,8 +47,7 @@ export class ToolsRegistryAdapter implements ToolAdapter {
     const limit = Math.max(1, Math.min(50, Number(args.limit || 20)));
     if (!query) return { ok: false, error: 'query is required' };
 
-    const android = await androidCapabilities(conversationId);
-    const builtin: CatalogItem[] = TOOL_GROUPS.flatMap((group) => getToolsForGroup(group.id, android).map(({ server, tool }) => ({
+    const builtin: CatalogItem[] = TOOL_GROUPS.flatMap((group) => getToolsForGroup(group.id).map(({ server, tool }) => ({
       source: 'builtin' as const,
       group: group.id,
       server,
@@ -77,7 +75,14 @@ export class ToolsRegistryAdapter implements ToolAdapter {
     // A failing remote server only omits its own entries. Local discovery must
     // remain usable when a configured MCP endpoint is unavailable.
     const enabledServers = (await getEnabledConfiguredServers())
-      .filter((server) => !isReservedMcpServerName(server));
+      // A contributed name is the application's own even where the capability is switched
+      // off, so a stale configuration that still carries it lists nothing here: the same
+      // claim the executor honors (A05) and the config-time check rename by (#269).
+      .filter(
+        (server) =>
+          !isReservedMcpServerName(server) &&
+          !this.registry().serverClaim(server),
+      );
     const external = await Promise.all(enabledServers.map(async (server): Promise<CatalogItem[]> => {
       try {
         const tools = await persistentCache.getToolsWithCache(server);
@@ -111,7 +116,7 @@ export class ToolsRegistryAdapter implements ToolAdapter {
       total: matches.length,
       hint: page.length
         ? 'The matching capability becomes available in the next model step.'
-        : androidHint(android),
+        : androidHint(await folderCapability(conversationId)),
     };
   }
 }
@@ -121,7 +126,19 @@ export class ToolsRegistryAdapter implements ToolAdapter {
  * differently" and costs two more rounds. On Android the honest answer is that whole families do
  * not exist here, and that files arrive only when the user hands them over.
  */
-function androidHint(android: { directory?: boolean }): string {
+/**
+ * Is there a folder to read? The hint says "attach one" or "they are already here", and the
+ * one answer to that question is the folder group's own predicate (#269), not a second read
+ * of the authorization list.
+ */
+async function folderCapability(conversationId?: string): Promise<boolean> {
+  return (await getExtensionRegistry().availableGroup('android_directory', {
+    conversationId: conversationId || undefined,
+  })) !== undefined;
+}
+
+function androidHint(android: { directory?: boolean } | boolean): string {
+  const folder = typeof android === 'boolean' ? android : !!android.directory;
   if (!isAndroidRuntime())
     return 'No tools matched.';
   return (
@@ -129,7 +146,7 @@ function androidHint(android: { directory?: boolean }): string {
     + 'searching for one will keep returning nothing. Files come from a folder the user attaches '
     + '(android_directory__inventory, or __summarize to count a big one), from photos they pick '
     + '(android_photos__group), and from documents this chat already holds (android_document__search). '
-    + (android.directory
+    + (folder
       ? 'Folders are already authorized: android_directory__inventory for entries, android_directory__summarize for what a folder holds as a set, android_directory__export to write a long list out as a file.'
       : 'Ask the user to attach the folder from the attachment menu.')
   );

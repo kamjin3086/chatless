@@ -3,6 +3,7 @@ import { buildInitialPrompt } from '@/lib/mcp/injection/promptBuilder';
 import { createDefaultAdapters } from '../adapters';
 import { ToolExecutionPipeline } from '../ToolExecutionPipeline';
 import { ToolInvocation } from '../ToolInvocation';
+import { resetExtensionRegistry } from '@/lib/extensions/assembly';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -119,6 +120,9 @@ function buildCatalog(conversationId: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.platform.mockReturnValue('android');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   mocks.invoke.mockImplementation(async (command, args) => {
     if (command === 'android_photo_batch_selection') {
       return args?.conversationId === selectedChat
@@ -156,8 +160,15 @@ describe('Android photo organization tool scope', () => {
     expect((await buildCatalog('other')).nativeTools).not.toContainEqual(
       expect.objectContaining({ name: 'android_photos__group' }),
     );
-    expect(await search('other')).toMatchObject({ results: [] });
+    // Discovery tells a chat the capability exists, so the model can ask for photos instead
+    // of guessing (#269, four states); what the chat holds decides injection and execution.
+    expect(await search('other')).toMatchObject({
+      results: [{ server: 'android_photos', name: 'group', source: 'builtin' }],
+    });
     mocks.platform.mockReturnValue('linux');
+    // The extension manifest describes what this build contains: changing the
+    // platform means building it again, not patching a live registry (#269).
+    resetExtensionRegistry();
     mocks.invoke.mockClear();
     expect(await search(selectedChat)).toMatchObject({ results: [] });
     expect(await run()).toMatchObject({ error: 'NO_ADAPTER' });

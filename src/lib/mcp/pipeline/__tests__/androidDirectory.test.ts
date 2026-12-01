@@ -3,6 +3,7 @@ import { buildInitialPrompt } from '@/lib/mcp/injection/promptBuilder';
 import { createDefaultAdapters } from '../adapters';
 import { ToolExecutionPipeline } from '../ToolExecutionPipeline';
 import { ToolInvocation } from '../ToolInvocation';
+import { resetExtensionRegistry } from '@/lib/extensions/assembly';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -133,6 +134,9 @@ function buildCatalog(conversationId: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.platform.mockReturnValue('android');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   mocks.invoke.mockImplementation(async (command, args) => {
     if (command === 'android_directory_selection') {
       return args?.conversationId === selectedChat
@@ -206,6 +210,9 @@ describe('Android directory tool scope', () => {
       ]),
     );
     mocks.platform.mockReturnValue('linux');
+    // The extension manifest describes what this build contains: changing the
+    // platform means building it again, not patching a live registry (#269).
+    resetExtensionRegistry();
     mocks.invoke.mockClear();
     expect(await search(selectedChat)).toMatchObject({ results: [] });
     expect(await run()).toMatchObject({ error: 'NO_ADAPTER' });

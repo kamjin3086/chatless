@@ -31,6 +31,12 @@ const registry = buildExtensionRegistry(
   assembleBuiltinExtensions({
     knowledge: { hasConversationKnowledge: async () => true },
     web: { isWebSearchEnabled: () => true },
+    android: {
+      isAndroidPlatform: () => true,
+      hasAuthorizedFolders: async () => false,
+      hasAttachedDocument: async () => false,
+      hasSelectedPhotos: async () => false,
+    },
   }),
 );
 
@@ -52,6 +58,14 @@ describe('registration consistency patrol (PR C)', () => {
         assembleBuiltinExtensions({
           knowledge: { hasConversationKnowledge: async () => true },
           web: { isWebSearchEnabled: () => true },
+          android: {
+            // The phone build is the heavier manifest, and it is the one whose tools the
+            // patrol must cover, so these tests assemble that one (#269).
+            isAndroidPlatform: () => true,
+            hasAuthorizedFolders: async () => false,
+            hasAttachedDocument: async () => false,
+            hasSelectedPhotos: async () => false,
+          },
         }),
       ),
     ).not.toThrow();

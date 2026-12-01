@@ -42,6 +42,10 @@ export const ASSEMBLY_ALLOWLIST = new Set<string>([
   'lib/mcp/chatIntegration.ts',
   // Settings UI: save and JSON-import rename guidance uses the claimed view.
   'components/settings/McpServersSettings.tsx',
+  // The pipeline asks which calls belong to the phone's own tools before it reaches the
+  // approval gate - one read of the enabled view for identity; the rule that those calls
+  // ask no card stays in the policy function, which takes the answer as an argument (#269).
+  'lib/mcp/pipeline/ToolExecutionPipeline.ts',
 ]);
 
 /** Inside the tree, assembly.ts is the wiring point: §4.2 lets it inject the
@@ -58,6 +62,11 @@ const FORBIDDEN_FILES = [
   join(ROOT, 'lib', 'mcp', 'pipeline', 'ToolExecutionPipeline'),
   join(ROOT, 'lib', 'mcp', 'ServerManager'),
 ];
+// §4.2 forbids a concrete extension reaching for a native invoke entry point of its own,
+// and a bare package specifier resolves to no path, so the resolved-path rule above cannot
+// see it: named here instead. A contribution gets native questions through the closures
+// `assembly.ts` injects, and the executor it loads lazily.
+const FORBIDDEN_SPECIFIERS = ['@tauri-apps/api/core', '@tauri-apps/api/event'];
 
 function collectSourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -167,6 +176,8 @@ describe('extension import boundaries (A01)', () => {
       for (const spec of importSpecifiers(readFileSync(file, 'utf-8'))) {
         if (hits(file, spec, FORBIDDEN_DIRS, FORBIDDEN_FILES))
           offenders.push(`${rel}: imports ${spec}`);
+        if (FORBIDDEN_SPECIFIERS.includes(spec))
+          offenders.push(`${rel}: imports ${spec} (native entry point)`);
       }
     }
     expect(offenders).toEqual([]);

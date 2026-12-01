@@ -4,7 +4,6 @@ import { EVERYDAY_DIRECTORY_PERMISSIONS } from '@/lib/filesystemAllowlist/permis
 import { resolveAccess } from '@/lib/mcp/accessPolicy';
 import { conversationToolKey, hasConversationToolGrant, getConversationDirectoryGrant, isConversationAutomatic, useConversationAccessStore } from '@/store/conversationAccessStore';
 import { shouldAutoAuthorize } from '@/lib/mcp/authorizationConfig';
-import { androidPlatformCapabilities } from '@/lib/android/androidCapabilities';
 import { mobileUnsupportedReason } from '@/lib/mcp/nativeTools/mobileUnsupported';
 import { getAgentExperienceConfig } from '@/lib/mcp/experience/agentExperienceConfig';
 import { findUnresolvedAliasInValues, resolveAllowlistPath } from '@/lib/filesystemAllowlist';
@@ -21,6 +20,7 @@ import { appendWorkspaceToolStep } from '@/lib/agentWorkspace/manifestService';
 import { buildFatalErrorHints, buildHelpfulNonOkMessage, detectFatalFailure, isNonFatalNonOkResult, markKnownFailure } from './toolResultDiagnostics';
 import { isDirectorySemanticFsTool, isFilesystemServer, isShellServer, normalizeServerName } from '@/lib/mcp/toolNaming';
 import { filesystemOp, isPlanOnlyAllowed, isReplayableRead } from './policy/toolRisk';
+import { androidNativeCall } from '@/lib/extensions/assembly';
 import { dirnameOf, hasFilesystemPaths, resolveFilesystemCall } from './policy/resolveCall';
 import { buildAuthDeniedResult } from './present';
 import { waitForCallApproval } from './approvalWait';
@@ -372,7 +372,11 @@ export class ToolExecutionPipeline {
     const conversationApproved = temporaryEligible && (isConversationAutomatic(invocation.conversationId)
       || hasConversationToolGrant(invocation.conversationId, server, tool));
     if (!conversationApproved && decideServerCall({
-      server, tool, autoAuthorize: autoAuth, android: androidPlatformCapabilities(),
+      server, tool, autoAuthorize: autoAuth,
+      // Whether this call belongs to the phone's own tools is the manifest's answer, read
+      // here so the policy function stays a function of its arguments (ADR 0001). The phone
+      // authorized these outside the chat, so they ask no card.
+      nativeAuthorized: androidNativeCall(server, tool),
     }) === 'ask') {
       const approval = await this.requestApproval({
         assistantMessageId, conversationId: invocation.conversationId,

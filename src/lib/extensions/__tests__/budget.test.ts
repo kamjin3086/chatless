@@ -61,6 +61,14 @@ describe('extension performance budgets (PR C / plan §11.2)', () => {
         assembleBuiltinExtensions({
           knowledge: { hasConversationKnowledge: async () => false },
           web: { isWebSearchEnabled: () => false },
+          android: {
+            // The phone build is the heavier manifest, and it is the one whose tools the
+            // patrol must cover, so these tests assemble that one (#269).
+            isAndroidPlatform: () => true,
+            hasAuthorizedFolders: async () => false,
+            hasAttachedDocument: async () => false,
+            hasSelectedPhotos: async () => false,
+          },
         }),
       );
     build(); // warm up module init
@@ -97,6 +105,14 @@ describe('extension performance budgets (PR C / plan §11.2)', () => {
             await sleep(2);
             return true;
           },
+        },
+        android: {
+          // The phone build is the heavier manifest, and it is the one whose tools the
+          // patrol must cover, so these tests assemble that one (#269).
+          isAndroidPlatform: () => true,
+          hasAuthorizedFolders: async () => false,
+          hasAttachedDocument: async () => false,
+          hasSelectedPhotos: async () => false,
         },
         web: { isWebSearchEnabled: () => true },
       }),

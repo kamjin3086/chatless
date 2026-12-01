@@ -13,7 +13,6 @@
  * 4. **外部化提示词**: 追问提示词从 txt 文件加载，便于维护
  */
 
-import { androidCapabilities } from '@/lib/android/androidCapabilities';
 import type { InjectionContext, InjectionResult, InjectionSignals, NativeToolDefinition } from './types';
 import { getExtensionRegistry } from '@/lib/extensions/assembly';
 import { MCPPrompts } from '@/lib/prompts/SystemPrompts';
@@ -426,7 +425,9 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
   
   type ToolEntry = { server: string; tool: { name: string; description?: string | null } };
 
-  const android = await androidCapabilities(params.conversationId);
+  // The phone's own capabilities arrive as contributed groups, through their own
+  // availability predicates below (`android` extension, #269); the hand-written groups carry
+  // no platform additions any more.
   const addToolEntries = async (entries: ToolEntry[]) => {
     for (const { server, tool } of entries) {
       const fullName = `${server}__${tool.name}`;
@@ -456,7 +457,7 @@ export async function buildNativeToolDefinitions(params: NativeToolBuildOptions)
       );
       return;
     }
-    await addToolEntries(getToolsForGroup(groupId, android));
+    await addToolEntries(getToolsForGroup(groupId));
   };
 
   // ========== 1. 核心层：始终加载 ==========
