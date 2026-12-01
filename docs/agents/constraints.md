@@ -36,7 +36,7 @@ Docker、Qdrant、常驻 sidecar；强制云后端或云账号；企业级多 Ag
 **移动端（已批准的实验）**：Android 是正式批准的实验方向，不是正式发布承诺——在
 PR #220 合入前它只存在于 `feat/android-212*` 分支族，`main` 上仍按「未支持」发布。
 范围、取舍和验收见 [#212](https://github.com/kamjin3086/chatless/issues/212)；本决定取代
-`docs/issue-triage-2026-09-30.md` 中「无 Android/iOS 承诺」的记录，也取代 #72 当时
+2026-09-30 那次 triage 记录里「无 Android/iOS 承诺」的结论，也取代 #72 当时
 「暂时没有移动端计划」的表述。iOS 仍不在范围内。移动端默认权限边界单独记在
 `docs/default-permissions.md`。
 

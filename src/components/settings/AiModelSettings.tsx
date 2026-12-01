@@ -45,9 +45,7 @@ import { useLocaleStore } from '@/store/localeStore';
 import { useSearchParams } from "next/navigation";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
-import { useLocaleStore } from '@/store/localeStore';
 // 头部过滤器已内化到表头，无需 Select 组件
-// duplicate import removed
 
 function formatLastChecked(locale: Locale, timestamp?: number) {
   if (!timestamp) return translate(locale, 'provider.list.notCheckedYet');
@@ -198,6 +196,7 @@ export const MobileProviderRow = React.memo(function MobileProviderRow({
   const { iconSrc } = useStableProviderIcon(provider as any);
   const status = providerStatusChip(provider);
   const modelCount = provider.models?.length ?? 0;
+  const rowLocale = useLocaleStore((s: { locale: Locale }) => s.locale);
 
   return (
     <button
@@ -223,15 +222,21 @@ export const MobileProviderRow = React.memo(function MobileProviderRow({
           </span>
           {inUse && (
             <span className="shrink-0 rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-300">
-              使用中
+              {translate(rowLocale, 'settings.universalModels.inUse')}
             </span>
           )}
         </span>
         <span className="mt-1 flex items-center gap-1.5 text-xs">
           <span className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
-          <span className="text-slate-500 dark:text-slate-400">{status.label}</span>
+          <span className="text-slate-500 dark:text-slate-400">
+            {translate(rowLocale, status.labelKey)}
+          </span>
           <span className="truncate text-slate-400 dark:text-slate-500">
-            · {modelCount} 个模型
+            ·{' '}
+            {translate(
+              rowLocale,
+              modelCount === 1 ? 'provider.list.oneModel' : 'provider.list.modelCount',
+            ).replace('{0}', String(modelCount))}
           </span>
         </span>
       </span>
@@ -555,7 +560,7 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
                 className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-slate-500 active:bg-muted dark:text-slate-400"
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
-                刷新状态
+                {t('provider.list.refresh')}
               </button>
             </div>
             <ul className="space-y-2">

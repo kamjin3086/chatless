@@ -287,8 +287,9 @@ export function AttachmentMenu({
           document={
             onPickDocument
               ? {
-                  label: documentLabel,
-                  description: documentDescription,
+                  label: documentLabel ?? t('chatAttachment.attachDocument'),
+                  description:
+                    documentDescription ?? t(hasDocument ? 'chatAttachment.documentAttached' : 'chatAttachment.documentFormats'),
                   attached: hasDocument,
                   onPick: onPickDocument,
                 }

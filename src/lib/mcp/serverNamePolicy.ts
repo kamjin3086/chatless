@@ -7,24 +7,11 @@ import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 
 export const RESERVED_MCP_SERVER_NAMES = new Set(['filesystem', 'skills', 'web_search', 'shell_executor']);
 
-/**
- * Whether a name belongs to the app rather than to a user-configured MCP server.
- * Android's native servers exist only on the phone, so they are claimed only there:
- * a desktop user may still call a server `android_countdown`.
- */
-export function isReservedMcpServerName(name: string): boolean {
-  const n = String(name || '').trim().toLowerCase();
-  if (RESERVED_MCP_SERVER_NAMES.has(n)) return true;
-  return isAndroidTauri() && n === ANDROID_COUNTDOWN_SERVER;
-}
-
 export type ServerRename = { from: string; to: string; reason: 'reserved' | 'duplicate' };
 
 function isReserved(name: string): boolean {
   return isReservedMcpServerName(name);
 }
-
-export type ServerRename = { from: string; to: string; reason: 'reserved' | 'duplicate' };
 
 export function isReservedMcpServerName(name: string): boolean {
   const normalizedName = String(name || '').toLowerCase();

@@ -33,7 +33,8 @@ describe('the tool set the phone advertises', () => {
 
     expect(all).toContain('fs__ls');
     expect(all).toContain('shell__run');
-    expect(all).toContain('web__search');
+    // 网络搜索已迁到扩展贡献点（PR #266），不再由静态 core 组发布；这里看的是静态表。
+    expect(all).not.toContain('web__search');
     expect(ANDROID_CAPABILITIES.length).toBeGreaterThan(0);
   });
 
@@ -43,7 +44,6 @@ describe('the tool set the phone advertises', () => {
 
     expect(all.filter((n) => n.startsWith('fs__'))).toHaveLength(0);
     expect(all.filter((n) => n.startsWith('shell__'))).toHaveLength(0);
-    expect(all).toContain('web__search');
     expect(all).toContain('android_countdown__start');
     expect(all).toContain('android_directory__inventory');
   });
@@ -52,7 +52,6 @@ describe('the tool set the phone advertises', () => {
     vi.mocked(platform).mockReturnValue('android');
 
     expect(names('core')).not.toContain('android_countdown__start');
-    expect(names('core')).toContain('web__search');
   });
 });
 

@@ -155,7 +155,7 @@ function ConversationItemImpl({
         {touch && !isRenaming && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconButton icon={Ellipsis} title={t('androidChat.conversationActions')} className="size-12 shrink-0" onClick={(event) => event.stopPropagation()} />
+              <IconButton icon={Ellipsis} title={translate(locale, 'androidChat.conversationActions')} className="size-12 shrink-0" onClick={(event) => event.stopPropagation()} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
               {actions.filter(({ id }) => id !== 'export' && id !== 'separator-1b').map((action) => (

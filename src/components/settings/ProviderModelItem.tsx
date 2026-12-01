@@ -154,16 +154,16 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
             Icon: any;
             title: string;
           }> = [
-            { show: !!inferred.supportsThinking, Icon: Brain, title: '支持思考/推理' },
-            { show: !!inferred.supportsFunctionCalling, Icon: Workflow, title: '支持工具调用' },
+            { show: !!inferred.supportsThinking, Icon: Brain, title: t('provider.models.supportsReasoning') },
+            { show: !!inferred.supportsFunctionCalling, Icon: Workflow, title: t('provider.models.supportsTools') },
             {
               // 手动选了「不支持」也亮着、但置灰：不然用户看不出这里被管过。
               show: supportsVision || visionManual,
               muted: !supportsVision,
               Icon: Camera,
               title: visionManual
-                ? `${supportsVision ? '支持' : '不支持'}视觉（手动设置）`
-                : '支持视觉',
+                ? t(supportsVision ? 'provider.models.visionManualOn' : 'provider.models.visionManualOff')
+                : t('provider.models.supportsVision'),
             },
           ];
           return (
