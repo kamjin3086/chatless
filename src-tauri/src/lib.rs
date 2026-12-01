@@ -8,6 +8,7 @@ mod window_fit;
 use anyhow::Result;
 use log::LevelFilter;
 use std::io::Write;
+#[cfg(not(target_os = "android"))]
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(desktop)]
@@ -144,11 +145,14 @@ fn cleanup_on_exit(state: tauri::State<onnx_logic::OnnxState>) -> Result<(), Str
 }
 
 /// The code the process leaves with, taken from `RunEvent::ExitRequested` so a caller that
-/// asked for a specific one still gets it.
+/// asked for a specific one still gets it. Only the desktop loop reads it: a phone has no
+/// `RunEvent::ExitRequested` restart dance, so keeping it out of that build keeps it honest.
+#[cfg(not(target_os = "android"))]
 static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 
 /// Set when the exit was a restart (the updater's relaunch). Tauri re-executes the process
 /// itself in that case, so the fast exit path below must not take it.
+#[cfg(not(target_os = "android"))]
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
 #[cfg(any(target_os = "android", target_os = "ios"))]

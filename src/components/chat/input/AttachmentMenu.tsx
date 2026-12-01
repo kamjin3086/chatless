@@ -110,6 +110,7 @@ export function AttachmentMenu({
     <>
       <ActionPanelHeader
         title={t('chatAttachment.add')}
+        aria-label={t('chatAttachment.add')}
         icon={<Plus className="w-4 h-4 text-slate-400" />}
       />
 

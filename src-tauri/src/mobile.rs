@@ -45,6 +45,7 @@ pub fn run() {
       android_countdown::start_android_countdown,
       #[cfg(target_os = "android")]
       android_photo::acquire_android_photo,
+      #[cfg(target_os = "android")]
       android_document::pick_android_document,
       #[cfg(target_os = "android")]
       android_directory::pick_android_directory,
