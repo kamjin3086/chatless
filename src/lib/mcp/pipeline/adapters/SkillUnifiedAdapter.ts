@@ -13,6 +13,7 @@ import type { ToolAdapter } from '../ToolAdapter';
 import type { ToolInvocation } from '../ToolInvocation';
 import { SKILL_SERVER_NAME } from '@/lib/mcp/nativeTools/skillUnifiedTools';
 import { getSkillManager } from '@/lib/skills/SkillManager';
+import { builtinWriteRejection, isBuiltinSkill } from '@/lib/skills/builtin';
 import { parseSkillMd } from '@/lib/skills/SkillMdParser';
 import {
   listSkillResources,
@@ -230,6 +231,13 @@ export class SkillUnifiedAdapter implements ToolAdapter {
       return { error: 'confirm must be true to uninstall', id };
     }
 
+    // Checked before the delete: the file-facing answer would say "not a local skill", which
+    // is true but leaves the model without the reason that matters.
+    const skill = await manager.getSkill(id);
+    if (isBuiltinSkill(skill)) {
+      return { error: builtinWriteRejection(skill!, 'uninstalled'), id };
+    }
+
     try {
       const success = await manager.uninstallSkill(id);
       if (success) {
@@ -258,6 +266,10 @@ export class SkillUnifiedAdapter implements ToolAdapter {
     if (!skill) {
       return { error: 'Skill not found', id };
     }
+    const refusal = builtinWriteRejection(skill, 'enabled or disabled');
+    if (refusal) {
+      return { error: refusal, id };
+    }
 
     manager.enableSkill(id);
     return { success: true, id, message: `Skill "${skill.name}" enabled` };
@@ -274,6 +286,10 @@ export class SkillUnifiedAdapter implements ToolAdapter {
     const skill = await manager.getSkill(id);
     if (!skill) {
       return { error: 'Skill not found', id };
+    }
+    const refusal = builtinWriteRejection(skill, 'enabled or disabled');
+    if (refusal) {
+      return { error: refusal, id };
     }
 
     manager.disableSkill(id);
@@ -295,6 +311,10 @@ export class SkillUnifiedAdapter implements ToolAdapter {
     const skill = await manager.getSkill(id);
     if (!skill) {
       return { error: 'Skill not found', id };
+    }
+    const refusal = builtinWriteRejection(skill, 'updated');
+    if (refusal) {
+      return { error: refusal, id };
     }
 
     const isGit = skill.path ? await manager.isGitSkillDirectory(skill.path) : false;

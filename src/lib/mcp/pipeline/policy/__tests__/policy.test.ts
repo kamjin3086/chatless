@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { isFilesystemServer, isShellServer, normalizeServerName } from '@/lib/mcp/toolNaming';
 import type { AllowlistDirectory } from '@/lib/filesystemAllowlist';
 import {
-  ANDROID_CAPABILITIES,
-  NO_ANDROID_CAPABILITIES,
-  type AndroidCapabilities,
-  type AndroidCapabilityId,
-} from '@/lib/android/androidCapabilities';
+  ANDROID_COUNTDOWN_TOOL,
+} from '@/lib/mcp/nativeTools/androidCountdown';
+import {
+  ANDROID_DIRECTORY_SERVER,
+  ANDROID_DIRECTORY_TOOLS,
+} from '@/lib/mcp/nativeTools/androidDirectory';
+import {
+  ANDROID_DOCUMENT_SERVER,
+  ANDROID_DOCUMENT_TOOLS,
+} from '@/lib/mcp/nativeTools/androidDocument';
+import {
+  ANDROID_PHOTOS_SERVER,
+  ANDROID_PHOTOS_TOOL,
+} from '@/lib/mcp/nativeTools/androidPhotos';
 import { decideFilesystemCall, decideServerCall, planFilesystemPromotion, planShellPromotion } from '../policy';
 import { toolRisk } from '../toolRisk';
 
@@ -171,64 +180,63 @@ describe('the built-in skill row asks the risk table, not a second name list (#2
 });
 
 /**
- * ADR 0003: which names a table carries is security-relevant, because membership is what
- * decides whether the gate recognises a call at all. The Android table is read through one
- * capability object, so the answers below are the advertised set seen from the policy side.
+ * The phone's own tools ask no approval card: the user authorized the folder, the photo batch
+ * or the document outside this chat. The pipeline answers which calls those are - it asks the
+ * extension manifest, the one list - and hands the answer in, so this function stays a
+ * function of its arguments (ADR 0001) and the gate has no name list of its own (#269).
  */
-describe('decideServerCall answers the Android capability table', () => {
-  const only = (id: AndroidCapabilityId): AndroidCapabilities => ({
-    ...NO_ANDROID_CAPABILITIES,
-    [id]: true,
-  });
+describe('decideServerCall takes the phone authorization as an answer', () => {
+  const phoneTools: Array<[string, string]> = [
+    ['android_countdown', ANDROID_COUNTDOWN_TOOL.name],
+    ...ANDROID_DOCUMENT_TOOLS.map(
+      (t) => [ANDROID_DOCUMENT_SERVER, t.name] as [string, string],
+    ),
+    [ANDROID_PHOTOS_SERVER, ANDROID_PHOTOS_TOOL.name],
+    ...ANDROID_DIRECTORY_TOOLS.map(
+      (t) => [ANDROID_DIRECTORY_SERVER, t.name] as [string, string],
+    ),
+  ];
 
-  it('allows a catalog tool exactly when its own capability is on', () => {
-    for (const { id, server, tools } of ANDROID_CAPABILITIES) {
-      for (const tool of tools) {
-        expect(decideServerCall({ server, tool: tool.name, autoAuthorize: false, android: only(id) }), `${id}/${tool.name}`)
-          .toBe('allow');
-        expect(decideServerCall({ server, tool: tool.name, autoAuthorize: false, android: NO_ANDROID_CAPABILITIES }), `${id}/${tool.name} off`)
-          .toBe('ask');
-      }
+  it('allows what the caller says belongs to the phone, without a preference to lean on', () => {
+    for (const [server, tool] of phoneTools) {
+      expect(
+        decideServerCall({
+          server,
+          tool,
+          autoAuthorize: false,
+          nativeAuthorized: true,
+        }),
+        `${server}/${tool}`,
+      ).toBe('allow');
     }
   });
 
-  it('does not let one capability answer for another', () => {
-    for (const { id, server, tools } of ANDROID_CAPABILITIES) {
-      for (const other of ANDROID_CAPABILITIES.filter((entry) => entry.id !== id)) {
-        for (const tool of tools) {
-          expect(decideServerCall({ server, tool: tool.name, autoAuthorize: false, android: only(other.id) }), `${id} asked via ${other.id}`)
-            .toBe('ask');
-        }
-      }
+  it('asks for the same names when the caller says they are not the phones own', () => {
+    for (const [server, tool] of phoneTools) {
+      expect(
+        decideServerCall({ server, tool, autoAuthorize: false }),
+        `${server}/${tool} unclaimed`,
+      ).toBe('ask');
+      expect(
+        decideServerCall({
+          server,
+          tool,
+          autoAuthorize: false,
+          nativeAuthorized: false,
+        }),
+        `${server}/${tool} refused`,
+      ).toBe('ask');
     }
   });
 
-  it('asks for an Android server name the catalog does not carry', () => {
-    const all: AndroidCapabilities = Object.fromEntries(
-      ANDROID_CAPABILITIES.map(({ id }) => [id, true]),
-    ) as AndroidCapabilities;
-
-    for (const [server, tool] of [
-      ['android_photos', 'delete'],
-      ['android_photos', 'move'],
-      ['android_document', 'write'],
-      ['android_directory', 'delete'],
-      ['android_countdown', 'set_alarm'],
-      ['android_photos_extra', 'group'],
-    ]) {
-      expect(decideServerCall({ server, tool, autoAuthorize: false, android: all }), `${server}/${tool}`)
-        .toBe('ask');
-    }
-  });
-
-  it('keeps the desktop answer: an Android name is an unknown server without the capability object', () => {
-    for (const { server, tools } of ANDROID_CAPABILITIES) {
-      for (const tool of tools) {
-        expect(decideServerCall({ server, tool: tool.name, autoAuthorize: false }), `${server}/${tool.name}`)
-          .toBe('ask');
-        expect(decideServerCall({ server, tool: tool.name, autoAuthorize: true, android: NO_ANDROID_CAPABILITIES }), `${server}/${tool.name}`)
-          .toBe('allow');
-      }
-    }
+  it('keeps the ordinary server fallback for an unclaimed name', () => {
+    expect(
+      decideServerCall({
+        server: ANDROID_DIRECTORY_SERVER,
+        tool: 'inventory',
+        autoAuthorize: true,
+        nativeAuthorized: false,
+      }),
+    ).toBe('allow');
   });
 });

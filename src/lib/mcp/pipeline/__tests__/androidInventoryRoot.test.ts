@@ -92,7 +92,7 @@ describe('the folder name a model passes', () => {
     const message = result.error?.message ?? '';
     expect(message).toContain('整理测试, 照片备份');
     expect(message).toContain('/sdcard/Download');
-    expect(message).toContain('with no `root`');
+    expect(message).toContain('omit it to read all of them');
   });
 });
 
@@ -155,7 +155,9 @@ describe('naming one subfolder of an authorized folder', () => {
     expect(result.error?.code).toBe('SUBFOLDER_NOT_FOUND');
     const message = result.error?.message ?? '';
     expect(message).toContain('证件, 发票2024');
-    expect(message).toContain('omit it to read the folder as a whole');
+    // "omit `under` to read the folder itself" is the parameter's own contract, stated once
+    // in its description rather than repeated in every rejection (#269 step 4).
+    expect(message).toContain('Pass `under` as one of those names');
   });
 
   it('points at one subfolder at a time when the listing hits its cap', async () => {

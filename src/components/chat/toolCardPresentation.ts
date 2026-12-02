@@ -1,5 +1,7 @@
-import { translate } from '@/i18n';
+import { dictionaries, translate } from '@/i18n';
 import type { Locale, TranslationKey } from '@/i18n/types';
+import { getExtensionRegistry } from '@/lib/extensions/assembly';
+import type { ExtensionToolPresentation } from '@/lib/extensions/contracts';
 
 export type ToolCardKind = 'shell' | 'path' | 'url' | 'query' | 'generic';
 
@@ -255,6 +257,95 @@ const RETIRED_SKILL_TOOLS = new Map<string, string | null>([
   ['list_skill_actions', null],
 ]);
 
+/**
+ * The display metadata a contribution declares for one tool, by the same identity the
+ * executor routes on - the registry answers that identity, it is not re-derived here.
+ * Undefined for every hand-written server, which keeps the existing branches untouched
+ * until they move behind a contribution.
+ */
+function contributedPresentation(
+  server: string,
+  tool: string,
+): ExtensionToolPresentation | undefined {
+  return getExtensionRegistry().toolFor(server, tool)?.presentation;
+}
+
+/**
+ * Render one contributed card. A key that no locale carries is treated as no presentation at
+ * all rather than rendered as its own name, so a typo falls back to the generic card instead
+ * of printing internal vocabulary - `consistency.test.ts` is what keeps it from happening.
+ */
+function renderContributed(
+  locale: Locale,
+  presentation: ExtensionToolPresentation,
+  args: Record<string, unknown>,
+): ToolCardPresentation | undefined {
+  const t = (key: TranslationKey) => translate(locale, key);
+  // Checked against the locale actually being rendered: a key one locale lacks must not
+  // render as its own name, and it must not quietly fall back to the other language either.
+  // `presentation.test.ts` is the patrol that keeps both locales complete.
+  const dictionary = dictionaries[locale];
+  const key = (name?: string): string | undefined =>
+    name && name in dictionary ? name : undefined;
+
+  let titleKey = key(presentation.titleKey);
+  if (presentation.titleKeysByArg) {
+    const value = pickArg(args, presentation.titleKeysByArg.arg);
+    titleKey = key(presentation.titleKeysByArg.keys[value]) || titleKey;
+  }
+  if (!titleKey) return undefined;
+
+  const card: ToolCardPresentation = {
+    titleLine: t(titleKey as TranslationKey),
+    kind: presentation.kind ?? 'generic',
+  };
+
+  const names =
+    presentation.detailArgs ??
+    (presentation.detailArg ? [presentation.detailArg] : []);
+  const values = names
+    .map((name) => pickArg(args, name))
+    .filter((value) => value.length > 0);
+  if (values.length === 0) return card;
+
+  // A rename or a move is one thing going somewhere, which is what the arrow shows.
+  const detail = values.join(' → ');
+  switch (presentation.detailFormat) {
+    case 'path':
+      card.detailLineLabel = t('toolCall.detail.path');
+      card.detailLineFull = detail;
+      card.detailLineShort = truncate(detail, 28);
+      break;
+    case 'query':
+      card.detailLineLabel = t('toolCall.detail.query');
+      card.detailLineFull = detail;
+      card.detailLineShort = truncate(detail, 25);
+      break;
+    case 'mime':
+      card.detailLineLabel = t('toolCall.detail.mime');
+      card.detailLineFull = detail;
+      card.detailLineShort = detail;
+      break;
+    case 'duration': {
+      const seconds = Number(detail);
+      if (!Number.isFinite(seconds) || seconds <= 0) return card;
+      const text = t('toolCall.duration').replace(
+        '{seconds}',
+        String(Math.round(seconds)),
+      );
+      card.detailLineLabel = t('toolCall.detail.duration');
+      card.detailLineFull = text;
+      card.detailLineShort = text;
+      break;
+    }
+    default:
+      card.detailLineFull = detail;
+      card.detailLineShort = truncate(detail, 28);
+      break;
+  }
+  return card;
+}
+
 export function presentToolCard(locale: Locale, params: {
   server: string;
   tool: string;
@@ -266,6 +357,17 @@ export function presentToolCard(locale: Locale, params: {
   const srv = server.toLowerCase();
   const tl = tool.toLowerCase();
   const args = params.args || {};
+
+  // ---------- contributed display metadata ----------
+  // A contribution names its own card, and this is the generic half that makes per-extension
+  // branches in this file unnecessary (#269). Read from the registered view rather than the
+  // enabled one: a conversation from last week shows the card its tool had, whether or not
+  // the capability is live in this chat now.
+  const contributed = contributedPresentation(server, tool);
+  if (contributed) {
+    const card = renderContributed(locale, contributed, args);
+    if (card) return card;
+  }
 
   // ---------- tool_result：大结果的后续分页 ----------
   // 卡片如果写成 `tool_result · read`，用户看到的是一句内部术语：它读的不是文件，
@@ -494,94 +596,6 @@ export function presentToolCard(locale: Locale, params: {
       return { titleLine: t('toolCall.optimizePrompt'), detailLineLabel: 'ID', detailLineFull: id, detailLineShort: truncate(id, 20), kind: 'generic' };
     }
     return { titleLine: t('toolCall.systemOperation'), detailLineLabel: t('toolCall.detail.tool'), detailLineFull: tool, detailLineShort: truncate(tool, 25), kind: 'generic' };
-  }
-
-  // ---------- Android 手机能力 ----------
-  // 这些工具没有桌面同名物，不映射就会落到 `android_directory · inventory` 这种
-  // 内部名字上，手机上阅读卡片的人看不懂。
-  if (srv === 'android_directory') {
-    if (tl === 'summarize') {
-      return { titleLine: t('toolCall.androidFolderSummarize'), kind: 'path' };
-    }
-    if (tl === 'export') {
-      return { titleLine: t('toolCall.androidFolderExport'), kind: 'path' };
-    }
-    if (tl === 'read_file') {
-      const path = pickArg(args, 'under');
-      return {
-        titleLine: t('toolCall.androidFileRead'),
-        detailLineLabel: path ? t('toolCall.detail.path') : undefined,
-        detailLineFull: path || undefined,
-        detailLineShort: path ? truncate(path, 28) : undefined,
-        kind: 'path',
-      };
-    }
-    if (tl === 'write_file') {
-      const path = pickArg(args, 'under');
-      const mode = pickArg(args, 'mode');
-      return {
-        titleLine:
-          mode === 'append'
-            ? t('toolCall.androidFileAppend')
-            : mode === 'overwrite'
-              ? t('toolCall.androidFileOverwrite')
-              : t('toolCall.androidFileWrite'),
-        detailLineLabel: path ? t('toolCall.detail.path') : undefined,
-        detailLineFull: path || undefined,
-        detailLineShort: path ? truncate(path, 28) : undefined,
-        kind: 'path',
-      };
-    }
-    if (tl === 'rename' || tl === 'move') {
-      const path = pickArg(args, 'under');
-      const target = pickArg(args, 'name') || pickArg(args, 'to');
-      return {
-        titleLine: tl === 'rename' ? t('toolCall.androidFileRename') : t('toolCall.androidFileMove'),
-        detailLineLabel: path ? t('toolCall.detail.path') : undefined,
-        detailLineFull: [path, target].filter(Boolean).join(' → ') || undefined,
-        detailLineShort: path ? truncate([path, target].filter(Boolean).join(' → '), 28) : undefined,
-        kind: 'path',
-      };
-    }
-    const mime = pickArg(args, 'mimeType');
-    return {
-      titleLine: t('toolCall.androidFolderInventory'),
-      detailLineLabel: mime ? t('toolCall.detail.mime') : undefined,
-      detailLineFull: mime || undefined,
-      detailLineShort: mime || undefined,
-      kind: 'path',
-    };
-  }
-  if (srv === 'android_photos') {
-    return { titleLine: t('toolCall.androidPhotoGroups'), kind: 'path' };
-  }
-  if (srv === 'android_document') {
-    if (tl === 'excerpt') {
-      return {
-        titleLine: t('toolCall.androidDocumentExcerpt'),
-        kind: 'path',
-      };
-    }
-    const query = pickArg(args, 'query');
-    return {
-      titleLine: t('toolCall.androidDocumentSearch'),
-      detailLineLabel: t('toolCall.detail.query'),
-      detailLineFull: query,
-      detailLineShort: truncate(query, 25),
-      kind: 'query',
-    };
-  }
-  if (srv === 'android_countdown') {
-    const seconds = typeof args?.durationSeconds === 'number' && args.durationSeconds > 0
-      ? Math.round(args.durationSeconds)
-      : 0;
-    return {
-      titleLine: t('toolCall.androidTimer'),
-      detailLineLabel: seconds ? t('toolCall.detail.duration') : undefined,
-      detailLineFull: seconds ? t('toolCall.duration').replace('{seconds}', String(seconds)) : undefined,
-      detailLineShort: seconds ? t('toolCall.duration').replace('{seconds}', String(seconds)) : undefined,
-      kind: 'generic',
-    };
   }
 
   // ---------- generic fallback ----------

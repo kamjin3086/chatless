@@ -192,3 +192,7 @@ _Avoid_: skill catalogue（"目录"已被 provider 清单和 `tools__search` 的
 **触发方式 (skill invocation policy)**:
 谁能启动一个 skill，由 SKILL.md 决定而不是用户偏好：默认双方都可；`disable-model-invocation: true` → 仅用户（模型侧索引里根本不出现，因此无从自动加载，但仍在对话的 `/` 面板里可选）；`user-invocable: false` → 仅模型（从 `/` 面板隐藏）。两个开关同时成立时按"仅用户"解，因为让模型自动加载是更该否掉的一侧。界面上只读显示，不提供覆盖——否则内容与偏好会各说一套，而同步出去的另一台设备内容还可能不一样。
 _Avoid_: 调用控制（本词汇表里"调用"已经是 ToolInvocation）、`triggers`/关键词匹配（已删，路由是描述的职责）、`allowed-tools`（规范里意味着免审批，Chatless 不从中授予任何东西，见 ADR-0004）
+
+**内置技能 (Built-in skill)**:
+随应用一起打包的 skill：正文是 bundle 里的 `SKILL.md`（`src/lib/skills/builtin/`），不是磁盘上装出来的目录。它属于应用版本，所以与工具描述走同一条路到达模型、被同一个解析器读，也不会被删掉或升级成与代码不一致的样子。它只有一个会被问到的问题——**这台设备支持它吗**（`platforms`），答案在代码里，因此**没有用户开关**：唯一能被关掉的后果，是把应用自己的知识顺手关掉。同名时它赢过安装技能，因为那个 id 在别处也指向它。
+_Avoid_: 官方技能（`origin.kind==='official'` 说的是来源可信，不是内置）、预置技能/种子技能（暗示会从磁盘铺一份再让用户改）、内置 skill 的开关（今天没有，也不该有）

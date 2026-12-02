@@ -4,7 +4,11 @@
 
 ### zh-CN
 
+- 手机端新增两项内置技能：附加文件夹的工作方式，以及如何整理手机上下载的东西。此前每一轮对话都要带上整套 Android 使用说明（约 2400 字），现在常驻的只有几条必须知道的平台事实（约 600 字），其余经验按需在 `skill__guide` 里读取；文件工具的说明与失败提示也精简到参数契约和下一步。内置技能没有开关，随应用版本一起更新，用户安装的 skill 不受影响。
+
 - 与内置能力同名或归一化同名的外部 MCP 服务器（如 `web`、`system`）现在在保存、JSON 导入和启动加载时都会自动改名（加 `_external` 后缀），不再等到连接时才发现被内置能力抢先。
+
+- 手机端的四个服务器名（`android_countdown`、`android_document`、`android_photos`、`android_directory`）现在在所有平台都由内置能力占用，不再只占用其中三个：桌面上与它们同名（或归一化同名）的外部 MCP 服务器同样会在保存、导入、加载时自动改名为 `_external`，改名后照常可用。
 
 - 对话中途取消挂载知识库后，检索工具立即消失：历史里的“发现命中/待加载”记录只能继续显示仍然可用的能力，不会复活数据已经撤销的能力（其他工具组的粘性行为不变）。
 - 用外部 MCP 配置连接与内置扩展同名的服务器时会被直接拒绝并提示改名，不再静默地让扩展抢先占有名字。
@@ -18,6 +22,10 @@
 - macOS 上点 X 退出后不再弹「Chatless 意外退出」：动态载入的 ONNX Runtime 从不卸载，进程收尾时它的 C++ 静态析构撞上仍在抢锁的运行时线程，抛出的 libc++ 异常把进程 abort 掉（退出码 134）。现在退出统一走事件循环的收尾，再用 `_exit` 离开，见 `docs/macos-exit-crash.md`。
 
 ### en-US
+
+- The phone ships two built-in skills: how to work with a folder the user attached, and how to tidy up what is on the device. Every step used to carry the whole Android instruction set (about 2,400 characters); what stays always-on is the handful of platform facts a model cannot infer (about 600), and the operational know-how is now read on demand through `skill__guide`. Folder tool descriptions and rejection messages were trimmed to the parameter contract and the next step to match. Built-in skills have no toggle and travel with the app version; skills you install are unaffected.
+
+- The phone's four server names (`android_countdown`, `android_document`, `android_photos`, `android_directory`) are now reserved by built-in capabilities on every platform, instead of three of them. A desktop MCP server configured under one of those names is renamed to `..._external` at save, import and load time, and keeps working under the new name.
 
 - `/<id> your message` names one skill for this turn: the model is told the user asked for it, and the text you typed stays intact; prose that merely starts with a slash (for example `/quiet …`) is not treated as a name.
 - Skill cards and the detail view show each skill's invocation policy - model-only, user-only, or both. It is a description, not a permission: what a call may do is still decided by the app's own policy.

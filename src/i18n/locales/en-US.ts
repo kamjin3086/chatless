@@ -558,6 +558,8 @@ const enUS: TranslationDict = {
   'skills.allStatuses': 'All statuses',
   'skills.local': 'Local',
   'skills.online': 'Online',
+  'skills.builtin': 'Built in',
+  'skills.builtinHint': 'Ships with the app: it is available whenever this platform supports it, and cannot be turned off or removed.',
   'skills.invocation': 'Invocation',
   'skills.invocation.modelAndUser': 'Auto or named',
   'skills.invocation.userOnly': 'Named only',

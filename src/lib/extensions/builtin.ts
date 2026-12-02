@@ -15,10 +15,13 @@ import type { ExtensionAssemblyDeps as KnowledgeAssemblyDeps } from './knowledge
 import { createPromptManagementExtension } from './prompts/contribution';
 import { createWebSearchExtension } from './websearch/contribution';
 import type { WebSearchDeps } from './websearch/contribution';
+import { createAndroidExtension } from './android/contribution';
+import type { AndroidExtensionDeps } from './android/contribution';
 import type { BuiltinExtension } from './contracts';
 
 export interface ExtensionAssemblyDeps extends KnowledgeAssemblyDeps {
   web: WebSearchDeps;
+  android: AndroidExtensionDeps;
 }
 
 export function assembleBuiltinExtensions(
@@ -27,10 +30,21 @@ export function assembleBuiltinExtensions(
   return [
     // Manifest order is catalog order: the retired TOOL_GROUPS placed the
     // prompt entry before knowledge, so the manifest keeps that sequence and
-    // search pagination looks like it always did. Web search joins last; its
-    // tools sat inside the core group, so there is no prior group position.
+    // search pagination looks like it always did. Web search joined last of
+    // those three; its tools sat inside the core group, so there is no prior
+    // group position.
     createPromptManagementExtension(),
     createKnowledgeExtension(deps.knowledge),
     createWebSearchExtension(deps.web),
+    // The phone's own tools sat at the end of the core list, which was never a
+    // position a group could take over; they join at the end here, and on a phone
+    // they are injected by their predicates every step rather than searched for,
+    // so pagination is the only thing that moved (#269 step 1).
+    //
+    // Registered everywhere, enabled where the native commands exist: the enablement answer
+    // is a live platform question (`assembly.isExtensionEnabled`), so the four server names
+    // are claimed on every platform - a desktop must not send a call for a phone tool to an
+    // external MCP server, and a synced configuration cannot take a name the phone needs.
+    createAndroidExtension(deps.android),
   ];
 }

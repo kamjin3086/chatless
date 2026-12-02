@@ -24,6 +24,7 @@ import type {
   AvailabilityContext,
   BuiltinExtension,
   ExtensionId,
+  ExtensionToolContribution,
   ToolGroupContribution,
 } from './contracts';
 
@@ -194,6 +195,21 @@ export interface ExtensionRegistry {
   ): Promise<readonly ToolGroupContribution[]>;
   /** Normalized tool names for a server, for callers that route by tool. */
   knownTools(server: string): ReadonlySet<string>;
+  /**
+   * The contributed tool behind a wire identity (`server__tool`), normalized.
+   *
+   * Which groups to search is the caller's question, and it is not the same question twice:
+   * execution routing asks the enabled view, the display layer asks the registered one so a
+   * conversation keeps the card its tool had. Both were doing this scan on their own, and one
+   * of them got it wrong - two groups may share a server name as long as their tools differ
+   * (only a repeated server + tool pair is rejected), so a scan that stops at the first group
+   * of that server silently misses the second one's tools.
+   */
+  toolFor(
+    server: string,
+    tool: string,
+    groups?: readonly ToolGroupContribution[],
+  ): ExtensionToolContribution | undefined;
 }
 
 function issue(
@@ -437,5 +453,19 @@ export function buildExtensionRegistry(
     },
     knownTools: (server) =>
       toolsByServer.get(normalizeServerName(server)) ?? new Set(),
+    toolFor: (server, tool, scope = groups) => {
+      const nServer = normalizeServerName(server);
+      const nTool = normalizeToolName(tool);
+      for (const g of scope) {
+        if (normalizeServerName(g.server) !== nServer) continue;
+        const found = g.tools.find(
+          (t) => normalizeToolName(t.definition.name) === nTool,
+        );
+        // A server match without a tool match is not an answer: keep looking through the
+        // other groups that carry this server name.
+        if (found) return found;
+      }
+      return undefined;
+    },
   };
 }

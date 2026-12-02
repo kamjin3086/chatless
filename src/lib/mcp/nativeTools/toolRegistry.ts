@@ -10,11 +10,6 @@
  */
 
 import type { McpTool } from '@/lib/mcp/McpClient';
-import {
-  androidTools,
-  NO_ANDROID_CAPABILITIES,
-  type AndroidCapabilities,
-} from '@/lib/android/androidCapabilities';
 import { FILESYSTEM_SERVER_NAME, FILESYSTEM_TOOLS } from './filesystem';
 import { SHELL_EXECUTOR_SERVER_NAME, SHELL_EXECUTOR_TOOLS } from './shellExecutor';
 import { isMobileUnsupportedServer } from './mobileUnsupported';
@@ -97,17 +92,17 @@ export const TOOLS_REGISTRY_TOOLS: McpTool[] = [
 ];
 
 /**
- * 获取指定组的工具列表。Android 能力由调用方从 androidCapabilities 解析后传入，
- * 与审批门用的是同一份能力表。
+ * The tools of one hand-written group.
+ *
+ * The phone's own tools (folder, photos, document, clock) are not here: they are a
+ * contribution whose own predicates put them in every step a phone can run them (#269).
  */
 export function getToolsForGroup(
   groupId: string,
-  android: AndroidCapabilities = NO_ANDROID_CAPABILITIES,
 ): Array<{ server: string; tool: McpTool }> {
   const tools = TOOL_GROUPS.find(g => g.id === groupId)?.tools || [];
   if (groupId !== 'core') return tools;
   // 手机把桌面上那套 fs / shell 全去掉：它们在那边不存在（见 mobileUnsupported.ts）。
-  const core = isAndroidTauri() ? tools.filter(t => !isMobileUnsupportedServer(t.server)) : tools;
-  return [...core, ...androidTools(android)];
+  return isAndroidTauri() ? tools.filter(t => !isMobileUnsupportedServer(t.server)) : tools;
 }
 

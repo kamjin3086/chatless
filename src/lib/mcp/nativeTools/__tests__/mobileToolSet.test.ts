@@ -3,21 +3,12 @@ import { isTauri } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { getToolsForGroup } from '../toolRegistry';
 import { mobileUnsupportedReason } from '../mobileUnsupported';
-import {
-  ANDROID_CAPABILITIES,
-  NO_ANDROID_CAPABILITIES,
-  type AndroidCapabilities,
-} from '@/lib/android/androidCapabilities';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn() }));
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: vi.fn() }));
 
-const ALL = Object.fromEntries(
-  ANDROID_CAPABILITIES.map(({ id }) => [id, true]),
-) as AndroidCapabilities;
-
-function names(groupId: 'core', caps = NO_ANDROID_CAPABILITIES) {
-  return getToolsForGroup(groupId, caps).map(
+function names(groupId: 'core' | 'skill') {
+  return getToolsForGroup(groupId).map(
     ({ server, tool }) => `${server}__${tool.name}`,
   );
 }
@@ -29,29 +20,34 @@ beforeEach(() => {
 describe('the tool set the phone advertises', () => {
   it('keeps the desktop core intact', () => {
     vi.mocked(platform).mockReturnValue('linux');
-    const all = names('core', ALL);
+    const all = names('core');
 
     expect(all).toContain('fs__ls');
     expect(all).toContain('shell__run');
-    // 网络搜索已迁到扩展贡献点（PR #266），不再由静态 core 组发布；这里看的是静态表。
+    // Web search moved to a contribution (#266), so the static table no longer publishes it.
     expect(all).not.toContain('web__search');
-    expect(ANDROID_CAPABILITIES.length).toBeGreaterThan(0);
   });
 
   it('drops the desktop file and shell tools on Android', () => {
     vi.mocked(platform).mockReturnValue('android');
-    const all = names('core', ALL);
+    const all = names('core');
 
     expect(all.filter((n) => n.startsWith('fs__'))).toHaveLength(0);
     expect(all.filter((n) => n.startsWith('shell__'))).toHaveLength(0);
-    expect(all).toContain('android_countdown__start');
-    expect(all).toContain('android_directory__inventory');
+    expect(all).toContain('tool_result__read');
   });
 
-  it('only adds the capabilities this chat holds', () => {
+  it('adds nothing belonging to the phone to the hand-written groups', () => {
     vi.mocked(platform).mockReturnValue('android');
 
-    expect(names('core')).not.toContain('android_countdown__start');
+    // The phone's tools are a contribution now (#269): its own predicates decide what each
+    // step gets, so the static list cannot grow a platform branch and cannot advertise a
+    // tool whose native command is missing.
+    expect(
+      names('core')
+        .concat(names('skill'))
+        .filter((n) => n.startsWith('android_')),
+    ).toEqual([]);
   });
 });
 

@@ -1,9 +1,4 @@
 import { normalizeServerName } from "./toolNaming";
-import { ANDROID_COUNTDOWN_SERVER } from './nativeTools/androidCountdown';
-import { ANDROID_DIRECTORY_SERVER } from './nativeTools/androidDirectory';
-import { ANDROID_DOCUMENT_SERVER } from './nativeTools/androidDocument';
-import { ANDROID_PHOTOS_SERVER } from './nativeTools/androidPhotos';
-import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 
 export const RESERVED_MCP_SERVER_NAMES = new Set(['filesystem', 'skills', 'web_search', 'shell_executor']);
 
@@ -13,13 +8,16 @@ function isReserved(name: string): boolean {
   return isReservedMcpServerName(name);
 }
 
+/**
+ * The permanent core namespaces. The phone's own servers are not listed here because they
+ * are claimed instead: the `android` extension registers on every platform and only its
+ * enablement is platform-gated, so the claim is about the application, not the device - a
+ * synchronized configuration must not hand `android_directory` to an unrelated provider.
+ * `serverClaim` (through `assembly.claimedExternalServerNames`) is that one answer for
+ * config-time renaming, connection rejection and the catalog alike (#269).
+ */
 export function isReservedMcpServerName(name: string): boolean {
-  const normalizedName = String(name || '').toLowerCase();
-  return RESERVED_MCP_SERVER_NAMES.has(normalizedName)
-    || normalizedName === ANDROID_DOCUMENT_SERVER
-    || normalizedName === ANDROID_DIRECTORY_SERVER
-    || normalizedName === ANDROID_PHOTOS_SERVER
-    || (normalizedName === ANDROID_COUNTDOWN_SERVER && isAndroidTauri());
+  return RESERVED_MCP_SERVER_NAMES.has(String(name || '').toLowerCase());
 }
 
 function candidateExternalName(base: string): string {

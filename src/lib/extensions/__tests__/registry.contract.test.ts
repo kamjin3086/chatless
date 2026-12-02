@@ -312,6 +312,49 @@ describe('buildExtensionRegistry - derived views', () => {
     expect(registry.knownTools('KNOWLEDGE_STYLE')).toEqual(new Set()); // normalized miss
   });
 
+  /**
+   * Two groups may share one server name as long as their tools differ - only a repeated
+   * server + tool pair is rejected - so an identity lookup that stops at the first group of
+   * that server misses the second group's tools. That is how a contributed tool card used to
+   * vanish without saying anything.
+   */
+  it('resolves a tool identity across the groups that share one server', () => {
+    const first = groupWith({
+      id: 'g.first',
+      server: 'shared',
+      tools: [
+        {
+          definition: { name: 'alpha', description: 'The alpha tool' },
+          risk: 'unknown',
+          presentation: { titleKey: 'toolCall.androidTimer', kind: 'generic' },
+        },
+      ],
+    });
+    const second = groupWith({
+      id: 'g.second',
+      server: 'shared',
+      tools: [
+        {
+          definition: { name: 'beta', description: 'The beta tool' },
+          risk: 'unknown',
+        },
+      ],
+    });
+    const registry = buildExtensionRegistry([
+      { id: 'shared-host', defaultEnabled: true, toolGroups: [first, second] },
+    ]);
+
+    expect(registry.toolFor('shared', 'alpha')?.presentation?.titleKey).toBe(
+      'toolCall.androidTimer',
+    );
+    // Normalized on both halves, like the executor routes it.
+    expect(registry.toolFor('SHARED', 'BETA')?.definition.name).toBe('beta');
+    expect(registry.toolFor('shared', 'gamma')).toBeUndefined();
+    expect(registry.toolFor('other-server', 'alpha')).toBeUndefined();
+    // A caller may narrow the search to the groups it owns (routing asks the enabled view).
+    expect(registry.toolFor('shared', 'beta', [first])).toBeUndefined();
+  });
+
   it('hides default-disabled extensions and honors the injected enablement hook', async () => {
     const registry = buildExtensionRegistry([
       exampleExtension,

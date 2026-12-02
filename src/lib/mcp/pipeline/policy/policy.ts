@@ -1,8 +1,3 @@
-import {
-  androidAllowsCall,
-  NO_ANDROID_CAPABILITIES,
-  type AndroidCapabilities,
-} from '@/lib/android/androidCapabilities';
 import type { ApprovalDecision } from '@/store/authorizationStore';
 import type { AllowlistDirectory } from '@/lib/filesystemAllowlist';
 import { dirnameOf } from './resolveCall';
@@ -115,12 +110,14 @@ export function decideServerCall(params: {
   tool: string;
   autoAuthorize: boolean;
   /**
-   * 这次运行愿意自动放行的 Android 能力。调用方给出 `androidPlatformCapabilities()`：
-   * 平台加上能力表决定认识哪些调用，越出当前会话范围由执行端报具体错误，不在这里问。
+   * 调用方（管线）已经问过扩展清单：这次调用属不属于手机端自己的工具。
+   * 手机端那些工具是用户在会话之外授权的（交出文件夹、选中照片、附上文档），
+   * 所以这里直接放行；至于这次调用有没有越出当前会话的范围，那是执行端报的错。
+   * 名字归谁不再由这里维护一份清单（#269）。
    */
-  android?: AndroidCapabilities;
+  nativeAuthorized?: boolean;
 }): 'allow' | 'ask' {
-  if (androidAllowsCall(params.android ?? NO_ANDROID_CAPABILITIES, params.server, params.tool)) return 'allow';
+  if (params.nativeAuthorized) return 'allow';
 
   // 先归一：main 上的原实现就是拿 normalizeServerName 做比对的，
   // 不归一则 'System' / 'User_FS' 这类写法会落到兜底分支，把原本不问的变成问。

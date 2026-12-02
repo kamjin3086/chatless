@@ -6,10 +6,6 @@ import { ToolsRegistryAdapter } from './ToolsRegistryAdapter';
 import { ContributionAdapter } from './ContributionAdapter';
 import type { ToolAdapter } from '../ToolAdapter';
 import { ToolResultAdapter } from './ToolResultAdapter';
-import { AndroidCountdownAdapter } from './AndroidCountdownAdapter';
-import { AndroidDirectoryAdapter } from './AndroidDirectoryAdapter';
-import { AndroidDocumentAdapter } from './AndroidDocumentAdapter';
-import { AndroidPhotosAdapter } from './AndroidPhotosAdapter';
 
 /**
  * 默认 adapters
@@ -22,6 +18,9 @@ import { AndroidPhotosAdapter } from './AndroidPhotosAdapter';
  *
  * knowledge 不再静态注册：它经 ContributionAdapter 走贡献自己的
  * loadAdapter 工厂（阶段 3 执行器接线，A05：禁用即 NO_ADAPTER）。
+ *
+ * The phone's four adapters left the static list the same way (#269): the contribution's
+ * factory is their executor, instantiated on first call and retried if the load fails.
  * system（提示词管理）同理，随第二个试点退出静态列表；web（网络搜索）
  * 随第三个试点退出（用户设置作为可用谓词，不再静态注册）。
  * 位置保持在原处——findAdapter 是首命中语义，顺序即路由。
@@ -34,10 +33,6 @@ export function createDefaultAdapters(): ToolAdapter[] {
     new FilesystemAdapter(),
     new ShellExecutorAdapter(),
     new ContributionAdapter(),
-    new AndroidCountdownAdapter(),
-    new AndroidDocumentAdapter(),
-    new AndroidDirectoryAdapter(),
-    new AndroidPhotosAdapter(),
     new McpAdapter(),
   ];
 }

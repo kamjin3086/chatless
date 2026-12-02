@@ -1,3 +1,5 @@
+import type { RuntimePlatform } from '@/lib/utils/runtimePlatform';
+
 /**
  * Skills 模块类型定义
  * 
@@ -118,8 +120,12 @@ export interface Skill {
   description: string;
   /** 版本号 */
   version: string;
-  /** 来源 */
-  source: 'local' | 'remote';
+  /**
+   * Where the skill came from. `builtin` (#269) means it ships inside the application: the
+   * text is in the JS bundle rather than on disk, so there is no path, no update channel,
+   * and no enable or uninstall for it.
+   */
+  source: 'local' | 'remote' | 'builtin';
   /** 状态 */
   status: SkillStatus;
   /** 本地路径 */
@@ -157,6 +163,29 @@ export interface Skill {
   triggers?: string[];
   /** Who may start this Skill (derived from frontmatter; absent = `model-and-user`). */
   invocation?: SkillInvocationPolicy;
+}
+
+/**
+ * What a built-in skill (#269) declares inside the bundle.
+ *
+ * A built-in skill is one `SKILL.md` text plus the runtimes it is written for: something that
+ * travels with the package has no directory on disk, so there is nothing to install, update or
+ * uninstall - platform applicability is the only question it ever gets asked.
+ */
+export interface BuiltinSkillSource {
+  /** Skill id - the same namespace an installed folder name occupies */
+  id: string;
+  /** Which runtimes this skill is written for; absent means every runtime */
+  platforms?: RuntimePlatform[];
+  /**
+   * The `SKILL.md` text itself, frontmatter included.
+   *
+   * It goes through the same parser an installed skill does, so the parser's limits count
+   * here too: a frontmatter list has to be written as a YAML block list (`tags:` then
+   * `  - files`). A one-line `[files, android]` is not a list to that parser, and the result
+   * is silently no list at all.
+   */
+  markdown: string;
 }
 
 /**
@@ -223,6 +252,14 @@ export interface ISkillLoader {
 export interface SkillManagerConfig {
   /** 本地技能目录 */
   localSkillsPath?: string;
+  /**
+   * The manifest of skills that ship with the application (defaults to `builtin/sources.ts`).
+   *
+   * Injectable so the rules - built-in wins a name collision, built-in takes no switch -
+   * can be tested from a table (`skillManagerBuiltins.test.ts`); a constant hardcoded in a
+   * module is not testable. Not a user setting.
+   */
+  builtinSources?: readonly BuiltinSkillSource[];
   /**
    * 是否启用“远程技能目录/市场（catalog）”功能（默认关闭）。
    *

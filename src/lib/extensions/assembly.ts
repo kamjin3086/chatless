@@ -11,7 +11,9 @@
  */
 import { buildExtensionRegistry } from './registry';
 import { assembleBuiltinExtensions } from './builtin';
+import { ANDROID_EXTENSION_ID } from './android/contribution';
 import { normalizeServerName } from '@/lib/mcp/toolNaming';
+import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import { useWebSearchStore } from '@/store/webSearchStore';
 import type { ExtensionRegistry } from './registry';
 
@@ -29,7 +31,14 @@ export function getExtensionRegistry(): ExtensionRegistry {
       assembleBuiltinExtensions({
         knowledge: { hasConversationKnowledge },
         web: { isWebSearchEnabled },
+        android: {
+          isAndroidPlatform: () => isAndroidTauri(),
+          hasAuthorizedFolders: hasAndroidAuthorizedFolders,
+          hasAttachedDocument: hasAndroidAttachedDocument,
+          hasSelectedPhotos: hasAndroidSelectedPhotos,
+        },
       }),
+      { isEnabled: isExtensionEnabled },
     );
   }
   return registry;
@@ -74,6 +83,71 @@ async function hasConversationKnowledge(
  */
 function isWebSearchEnabled(): boolean {
   return !!useWebSearchStore.getState().isWebSearchEnabled;
+}
+
+/**
+ * Which extensions this build can run.
+ *
+ * Registration says a name is spoken for; this says the capability exists here. The phone's
+ * tools are the one case with a platform answer, and it is asked live rather than baked into
+ * the build, so the registry describes one application instead of one per start-up order.
+ */
+function isExtensionEnabled(id: string): boolean | undefined {
+  return id === ANDROID_EXTENSION_ID ? isAndroidTauri() : undefined;
+}
+
+/**
+ * The three phone presence checks, as injected closures.
+ *
+ * Each one is a question to the Kotlin side, so the module is imported lazily: §8.1 forbids
+ * a shared entry point from importing a native module at top level, and a desktop must not
+ * pay for - or break on - a bridge it does not have.
+ */
+async function hasAndroidAuthorizedFolders(): Promise<boolean> {
+  const { hasAndroidAuthorizedFolders: check } = await import(
+    '@/lib/documents/android/androidAuthorizedRoots'
+  );
+  return check();
+}
+
+async function hasAndroidAttachedDocument(
+  conversationId?: string,
+): Promise<boolean> {
+  const { hasAndroidDocumentAttachment } = await import(
+    '@/lib/documents/android/androidDocumentAttachment'
+  );
+  return hasAndroidDocumentAttachment(conversationId);
+}
+
+async function hasAndroidSelectedPhotos(
+  conversationId?: string,
+): Promise<boolean> {
+  const { hasAndroidPhotoBatchSelection } = await import(
+    '@/lib/android/androidPhotoBatch'
+  );
+  return hasAndroidPhotoBatchSelection(conversationId);
+}
+
+/**
+ * Does this call belong to the phone's own tools?
+ *
+ * The approval gate asks this instead of keeping its own list of Android tool names. The
+ * identity is the manifest's; the rule - that these calls need no card, because the user
+ * authorized the folder or the attachment outside this chat - stays in `policy.ts`. Answered
+ * from the enabled view, so a desktop gets `false` for every one of them exactly as before.
+ */
+export function androidNativeCall(server: string, tool: string): boolean {
+  const registry = getExtensionRegistry();
+  const extension = registry.extensions.get(ANDROID_EXTENSION_ID);
+  if (!extension) return false;
+  const enabled = new Set(registry.enabledGroups().map((g) => g.id));
+  return (
+    registry.toolFor(
+      server,
+      tool,
+      extension.toolGroups.filter((group) => enabled.has(group.id)),
+    ) !== undefined
+  );
 }
 
 /**
