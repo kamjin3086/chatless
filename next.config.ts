@@ -21,6 +21,14 @@ const nextConfig = {
   // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: isProd ? undefined : `http://${internalHost}:3000`,
 
+  webpack(config) {
+    // Built-in skills are `SKILL.md` text in the bundle (#269). Vitest reads a `?raw`
+    // import natively; webpack needs the same rule spelled out, or the import comes back
+    // as a URL and every built-in skill silently stops parsing.
+    config.module.rules.push({ test: /\.md$/, type: 'asset/source' });
+    return config;
+  },
+
   // 覆盖 Next.js 默认的 serverExternalPackages 配置
   // shiki 是 streamdown 的依赖，需要被打包而不是作为外部包
   // 在 Tauri 静态导出模式下，所有包都应该被打包

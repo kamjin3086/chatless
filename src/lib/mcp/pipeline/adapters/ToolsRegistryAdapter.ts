@@ -140,17 +140,18 @@ async function folderCapability(conversationId?: string): Promise<boolean> {
  * differently" and costs two more rounds. On Android the honest answer is that whole families do
  * not exist here, and that files arrive only when the user hands them over.
  */
-function androidHint(folderAuthorized: boolean): string {
-  const folder = folderAuthorized;
-  if (!isAndroidRuntime())
-    return 'No tools matched.';
+export function androidHint(folderAuthorized: boolean): string {
+  if (!isAndroidRuntime()) return 'No tools matched.';
+  // The strategy half of this used to be three sentences about which tool answers which
+  // question; the phone's own skill says that now (#269 step 4). What a dead-end search
+  // still needs is the platform fact and where files come from at all.
   return (
     'No tools matched. This is an Android phone: there is no filesystem or shell tool here, so '
-    + 'searching for one will keep returning nothing. Files come from a folder the user attaches '
-    + '(android_directory__inventory, or __summarize to count a big one), from photos they pick '
-    + '(android_photos__group), and from documents this chat already holds (android_document__search). '
-    + (folder
-      ? 'Folders are already authorized: android_directory__inventory for entries, android_directory__summarize for what a folder holds as a set, android_directory__export to write a long list out as a file.'
+    + 'searching for one keeps returning nothing. Files come from a folder the user attaches '
+    + '(android_directory__*), photos they pick (android_photos__group), and the document this '
+    + 'chat holds (android_document__search). ' +
+    (folderAuthorized
+      ? 'A folder is already authorized: start with android_directory__inventory.'
       : 'Ask the user to attach the folder from the attachment menu.')
   );
 }

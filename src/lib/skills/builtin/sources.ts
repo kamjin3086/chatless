@@ -13,11 +13,27 @@
 // The type lives with the other skill types: `SkillManagerConfig` names it, and a types file
 // importing a module that imports it back is a cycle worth avoiding for nothing.
 import type { BuiltinSkillSource } from '../types';
+import androidFileWork from './android-file-work/SKILL.md?raw';
+import androidOrganizing from './android-organizing/SKILL.md?raw';
 
 /**
- * Nothing is listed before the prose it carries exists: a built-in skill whose body is a
- * placeholder teaches the model nothing and still costs index budget. Step 4 of #269 fills
- * this with the phone's own operating knowledge, written in English like every other
- * model-facing prompt (`docs/prompt-language.md`).
+ * The phone's own operating knowledge, which used to ride in on every step of every
+ * conversation as platform rules and tool descriptions (#269 step 4). It is a skill now: the
+ * index line costs a fraction of what the always-on block used to, and the body is read by
+ * the model when the job is actually a file job.
+ *
+ * English like every other model-facing prompt (`docs/prompt-language.md`); the interface
+ * around it stays localized.
  */
-export const BUILTIN_SKILL_SOURCES: readonly BuiltinSkillSource[] = [];
+export const BUILTIN_SKILL_SOURCES: readonly BuiltinSkillSource[] = [
+  {
+    id: 'android-file-work',
+    platforms: ['android'],
+    markdown: androidFileWork,
+  },
+  {
+    id: 'android-organizing',
+    platforms: ['android'],
+    markdown: androidOrganizing,
+  },
+];
