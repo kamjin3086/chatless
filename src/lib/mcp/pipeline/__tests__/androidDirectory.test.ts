@@ -177,7 +177,10 @@ describe('Android directory tool scope', () => {
     expect(nativeTools).toContainEqual(
       expect.objectContaining({
         name: 'android_directory__inventory',
-        description: expect.stringMatching(/proposal.*omissions/i),
+        // Coverage honesty is part of the contract the model reads, not a detail of the
+        // prose around it: a page has to say that it is a page (#269 step 4 trimmed the
+        // wording, not this property).
+        description: expect.stringMatching(/totals\.stopped.*sample/i),
       }),
     );
     expect(

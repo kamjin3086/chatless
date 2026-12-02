@@ -11,6 +11,7 @@ import {
   builtinWriteRejection,
   isBuiltinSkill,
 } from '../builtin';
+import { SKILL_INDEX_BUDGET_CHARS, buildSkillIndex } from '../skillIndex';
 import type { BuiltinSkillSource } from '../types';
 
 const EVERYWHERE = `---
@@ -140,5 +141,28 @@ describe('the manifest that ships', () => {
         `${source.id} has no body`,
       ).toBeGreaterThan(100);
     }
+  });
+
+  /**
+   * The index is the always-on half of a skill, so it is the half a growing manifest breaks
+   * quietly: past the budget the whole list falls back to bare names, and two built-in skills
+   * become two words the model cannot route with. Against the manifest that ships, so the
+   * next skill added here is what fails, not a user on a phone.
+   */
+  it('fits the index budget a phone sends every step', () => {
+    const skills = builtinSkillsForPlatform('android');
+    expect(skills.length).toBeGreaterThan(0);
+    const view = buildSkillIndex(
+      skills.map((s) => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        invocation: s.invocation,
+      })),
+    );
+    expect(view.rung).toBe('full');
+    expect((view.indexText || '').length).toBeLessThanOrEqual(
+      SKILL_INDEX_BUDGET_CHARS,
+    );
   });
 });
