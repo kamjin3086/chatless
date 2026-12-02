@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import {
   CommentCheckUnavailable,
+  commentPairMentions,
   commentSymbolMentions,
   findMissingSymbols,
   main,
@@ -130,5 +132,78 @@ describe('a mention is not a definition', () => {
       ),
     ).toBe(true);
     expect(definesSymbol('getProviderConfig', '')).toBe(false);
+  });
+});
+
+/**
+ * A comment naming `module.member` makes a second kind of promise, and the bare-name rule is
+ * blind to it: a backticked span with a dot matches neither NAME nor nothing at all. The case
+ * this exists for is a member renamed inside its own module while a comment kept the old
+ * spelling - a grep for the bare word finds it somewhere else and waves the comment through.
+ */
+describe('a comment that names a member of a module', () => {
+  it('collects dotted promises and leaves what is not a claim about this tree', () => {
+    const lines = [
+      ' * `assembly.isPlatformEnabled` gates the group',
+      ' * a hostname like `example.invalidHostName` is not a promise',
+      ' * `Promise.resolve` and `package.json` are too small to claim',
+      ' * quoting the case (comment-symbols:ignore): `assembly.isPlatformEnabled`',
+      'const dotted = "`assembly.inCodeIsNotAComment`";',
+    ];
+    expect(
+      commentPairMentions(lines).map((p) => `${p.moduleName}.${p.member}`),
+    ).toEqual(['assembly.isPlatformEnabled', 'example.invalidHostName']);
+  });
+
+  it('reports a member the module does not have, at the file that said it', () => {
+    const written = [];
+    const code = main(['src/lib/builtin.ts'], {
+      read: () => [
+        ' * `assembly.isPlatformEnabled` is how it was called before',
+      ],
+      exists: () => true,
+      resolvePair: () => false,
+      write: (line) => written.push(line),
+    });
+    expect(code).toBe(1);
+    expect(written.join('\n')).toContain('assembly.isPlatformEnabled');
+    expect(written.join('\n')).toContain('src/lib/builtin.ts');
+  });
+
+  it('reads the member out of the file the left half names', () => {
+    // End to end, against a tree: `assembly.ts` defines one of the two spellings, so only the
+    // other one is stale. The module index comes from `git ls-files`, so the fixture is a repo.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'comment-pairs-'));
+    try {
+      fs.mkdirSync(path.join(root, 'src/lib'), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, 'src/lib', 'assembly.ts'),
+        'export function isExtensionEnabled(): boolean {\n  return true;\n}\n',
+      );
+      fs.writeFileSync(
+        path.join(root, 'src/lib', 'builtin.ts'),
+        [
+          '/**',
+          ' * `assembly.isExtensionEnabled` is the live spelling.',
+          ' * `assembly.isPlatformEnabled` is what the comment used to say.',
+          ' */',
+          'export const id = 1;',
+          '',
+        ].join('\n'),
+      );
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      execFileSync('git', ['add', '-A'], { cwd: root });
+      const written = [];
+      const code = main(['src/lib/builtin.ts'], {
+        root,
+        exists: () => true,
+        write: (line) => written.push(line),
+      });
+      expect(code).toBe(1);
+      expect(written.join('\n')).toContain('assembly.isPlatformEnabled');
+      expect(written.join('\n')).not.toContain('assembly.isExtensionEnabled');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
