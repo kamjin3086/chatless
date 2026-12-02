@@ -25,8 +25,13 @@ import { invocableByModel, invocableByUser } from './invocation';
  *
  * Two orthogonal questions stay separate:
  * - who may start a skill: `invocableByModel`, derived from frontmatter (`invocation.ts`);
- * - whether this machine can run one: applicability (platform, capabilities). No need
- *   exists for it yet, so no idle parameter slot is reserved for it here.
+ * - whether this machine can run one: applicability (platform, capabilities). The need arrived
+ *   with built-in skills (#269), and it is answered one level up - `builtinSkillsForPlatform`
+ *   filters the manifest against the runtime that is asking, so a skill that does not apply is
+ *   absent from the list this module is handed rather than filtered out of it. That is why no
+ *   parameter slot is reserved here: an index input that only re-derives a decision someone
+ *   upstream already made is two places to keep in sync, and this seam's value is that it is a
+ *   pure function of what it is given.
  */
 
 /** Per-description cap. Shorter cuts "Use when …", which is the routing half of the line. */
