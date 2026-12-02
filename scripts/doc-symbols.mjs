@@ -2,8 +2,8 @@
  * A document that names a file or a symbol is a promise that the reader can find it.
  *
  * `comment-symbols.mjs` keeps that promise for code comments. The same drift in the prose went
- * uncaught for a release cycle: `docs/prompt-language.md` pointed at
- * `SkillManager.buildSkillIndexPrompt`, a symbol deleted two PRs earlier; after a PR deleted a
+ * uncaught for a release cycle: `docs/prompt-language.md` pointed at a symbol two PRs out of
+ * date, `SkillManager.buildSkillIndexPrompt` (comment-symbols:ignore); after a PR deleted a
  * whole subsystem, seven places in `docs/skills-architecture.md` still described it in the
  * present tense; an ADR still said it had not reached `main` six weeks after it had. None of
  * that is judgement, so none of it should be left to a reviewer.
@@ -24,7 +24,7 @@
  *      they are things like `always`, `wontfix` and a commit sha). The honest question is whether
  *      the name is one this tree *used to define* - the renamed-away case, which is what axis 3
  *      already asks about files. A method that was renamed inside a file that survived is not in
- *      that set and has to be written dotted, `SkillManager.buildSkillIndexPrompt`, for axis 2.
+ *      that set and has to be written dotted (comment-symbols:ignore): `SkillManager.buildSkillIndexPrompt`.
  *   3. a bare PascalCase name of a file this repository deleted, e.g. `ConfirmationManager` -
  *      allowed where the claim itself says it is history (`已删除`, `deleted`, `removed`,
  *      `former`, `留档` …), or where the heading above it does, so a document can discuss
