@@ -69,7 +69,7 @@ export function SettingsSectionHeader({
 /** The line under a section title: what the section is for, in one breath of prose. */
 export function SettingsSectionHint({ children }: { children: string }) {
   return (
-    <p className="max-w-[34rem] pb-4 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+    <p className="max-w-[34rem] pb-4 text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
       {children}
     </p>
   );

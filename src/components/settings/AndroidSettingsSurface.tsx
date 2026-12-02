@@ -10,9 +10,10 @@
  *
  * So one surface, one back, and a rail that says where you are. Icons carry it because two of
  * the three labels are two Chinese characters and a phone has the width for the icons more
- * reliably than for a text menu. The rail sits on a slightly tinted ground with a filled pill
- * under the current entry - the same selection language the conversation drawer uses - so it
- * reads as a piece of the surface rather than a column of loose icons next to a hairline.
+ * reliably than for a text menu. The current entry carries the tonal pill behind its icon and the
+ * sky ink on its label - the navigation-rail shape, and the same selection language the
+ * conversation drawer uses - so it reads as a piece of the surface rather than a column of loose
+ * icons next to a hairline.
  */
 import React from 'react';
 import { ArrowLeft, Cpu, FileDown, Puzzle } from 'lucide-react';
@@ -81,7 +82,7 @@ export function AndroidSettingsSurface({
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label={t('androidSettings.title')}
-          className="flex w-[4.5rem] shrink-0 flex-col gap-1.5 border-r border-slate-200/70 bg-slate-100/60 px-1.5 pt-3 dark:border-white/[0.06] dark:bg-white/[0.03]"
+          className="flex w-[4.5rem] shrink-0 flex-col gap-2 border-r border-slate-200/70 bg-slate-100/60 px-1.5 pt-3 dark:border-white/[0.06] dark:bg-white/[0.03]"
         >
           {ANDROID_SETTINGS_SECTIONS.map((item) => {
             const active = item.id === section;
@@ -92,14 +93,23 @@ export function AndroidSettingsSurface({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onSection(item.id)}
                 className={cn(
-                  'flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-[11px] font-medium leading-tight transition-colors',
+                  'group flex min-h-16 w-full flex-col items-center justify-center gap-1.5 rounded-2xl py-2 text-[11px] leading-tight transition-colors',
                   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400',
                   active
-                    ? 'bg-sky-600/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-200'
-                    : 'text-slate-500 hover:bg-slate-500/[0.07] active:bg-slate-500/[0.12] dark:text-slate-400 dark:hover:bg-white/[0.06] dark:active:bg-white/[0.1]',
+                    ? 'font-medium text-sky-700 dark:text-sky-200'
+                    : 'text-slate-500 dark:text-slate-400',
                 )}
               >
-                <item.icon className="size-[22px]" aria-hidden />
+                <span
+                  className={cn(
+                    'flex size-11 items-center justify-center rounded-full transition-colors',
+                    active
+                      ? 'bg-sky-600/12 dark:bg-sky-400/15'
+                      : 'group-hover:bg-slate-500/[0.07] group-active:bg-slate-500/[0.12] dark:group-hover:bg-white/[0.06] dark:group-active:bg-white/[0.1]',
+                  )}
+                >
+                  <item.icon className="size-[22px]" aria-hidden />
+                </span>
                 <span>{t(item.labelKey)}</span>
               </button>
             );

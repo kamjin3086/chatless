@@ -10,8 +10,8 @@
  *
  * This is the same list the desktop shows, with the affordances the skill actually allows
  * (`skillCapabilities` answers that once for every surface): a built-in skill gets a word
- * about what it is, not a switch that does nothing. Titles come from `skillDisplayName`, so a
- * built-in reads in the phone's language and is not cut off mid-word.
+ * about what it is, not a switch that does nothing. Titles and summaries come from
+ * `skillDisplayCopy`, so a built-in reads in the phone's language and is not cut off mid-sentence.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronRight, Puzzle, RotateCcw } from 'lucide-react';
@@ -22,7 +22,7 @@ import type { Skill } from '@/lib/skills/types';
 import { Switch } from '@/components/ui/switch';
 import { SkillDetailDialog } from '@/components/skills/SkillDetailDialog';
 import { skillCapabilities } from '@/components/skills/skillCapabilities';
-import { skillDisplayName } from '@/components/skills/skillDisplayName';
+import { skillDisplayCopy } from '@/components/skills/skillDisplay';
 import {
   SettingsEmpty,
   SettingsSectionHeader,
@@ -68,10 +68,11 @@ export function AndroidSkillsSection() {
 
   const openDetail = useCallback(
     (skill: Skill) => {
-      // The dialog is shared with the desktop and prints `skill.name`; on the phone that name is
-      // the model-facing English one, so the entry it opens carries the title the reader was
-      // shown. Nothing else about the skill is rewritten.
-      setDetail({ ...skill, name: skillDisplayName(skill, t) });
+      // The dialog is shared with the desktop and prints what the skill carries; on the phone the
+      // frontmatter name is the model-facing English one, so the entry it opens carries the title
+      // and summary the reader was just shown. Nothing else about the skill is rewritten.
+      const copy = skillDisplayCopy(skill, t);
+      setDetail({ ...skill, name: copy.title, description: copy.summary });
     },
     [t],
   );
@@ -100,6 +101,7 @@ export function AndroidSkillsSection() {
         <ul className="flex flex-col gap-2.5 pb-4">
           {skills.map((skill) => {
             const caps = skillCapabilities(skill);
+            const copy = skillDisplayCopy(skill, t);
             return (
               <li key={skill.id}>
                 <div className={settingsRowClass}>
@@ -111,7 +113,7 @@ export function AndroidSkillsSection() {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-start gap-2">
                         <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug text-slate-900 dark:text-slate-50">
-                          {skillDisplayName(skill, t)}
+                          {copy.title}
                         </span>
                         {caps.isBuiltin && (
                           <span className="mt-0.5 shrink-0 rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-300">
@@ -119,8 +121,8 @@ export function AndroidSkillsSection() {
                           </span>
                         )}
                       </span>
-                      <span className="mt-1 line-clamp-2 block text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        {skill.description}
+                      <span className="mt-1 line-clamp-2 block text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
+                        {copy.summary}
                       </span>
                     </span>
                     <ChevronRight

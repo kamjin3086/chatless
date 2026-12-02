@@ -234,10 +234,10 @@ export const MobileProviderRow = React.memo(function MobileProviderRow({
         </span>
         <span className="mt-1 flex items-center gap-1.5 text-xs">
           <span className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
-          <span className="text-slate-500 dark:text-slate-400">
+          <span className="text-slate-600 dark:text-slate-400">
             {translate(rowLocale, status.labelKey)}
           </span>
-          <span className="truncate text-slate-400 dark:text-slate-500">
+          <span className="truncate text-slate-500 dark:text-slate-400">
             ·{' '}
             {translate(
               rowLocale,

@@ -4,7 +4,7 @@
 
 ### zh-CN
 
-- 手机端新增「设置」界面：左侧用图标在「模型」「技能」「日志」之间切换，返回键回到打开它的地方，下次打开还停在你上次看的分页。此前手机上没有任何地方能看到技能——模型会读随应用安装的内置技能，机主却看不到有哪些、也关不掉自己装的。技能点开可以看正文；随应用安装的技能标着"内置"并说明它没有停用一说，标题按界面语言显示并完整换行，不再被截成半句英文（模型读的仍是原来那个英文名）。抽屉右上角的齿轮现在进的是这个设置。
+- 手机端新增「设置」界面：左侧用图标在「模型」「技能」「日志」之间切换，返回键回到打开它的地方，下次打开还停在你上次看的分页。此前手机上没有任何地方能看到技能——模型会读随应用安装的内置技能，机主却看不到有哪些、也关不掉自己装的。技能点开可以看正文；随应用安装的技能标着"内置"并说明它没有停用一说，标题和一句描述都按界面语言显示、完整换行，不再被截成半句英文（模型读的仍是原来那份 frontmatter）。抽屉右上角的齿轮现在进的是这个设置。
 
 - 手机设置界面重做了一遍观感：三个分页共用一套标题行、说明行和行卡样式，暗色模式下不再是黑底白框的空心卡片；模型服务列表与技能列表同一套行样式与按钮，服务详情里的「返回模型服务」也走了翻译。原来飘在模型页右下角的「日志导出」悬浮按钮取消，改为设置面里的「日志」一节——手机不接电脑时把现场带出去的那条路，如今有自己的位置和一句说明。
 
@@ -27,7 +27,7 @@
 
 ### en-US
 
-- The phone has a Settings screen, with an icon rail on the left switching between Models, Skills and Logs; Back returns to wherever it was opened from, and the next opening comes back to the section you left. Before this there was nowhere on a phone to see skills at all: the model read the guides that ship with the app while the person holding the phone could not see which existed or switch off one they had installed. A skill opens to its full text; one that ships with the app carries a built-in mark, says why it has no off switch, and is titled in the interface language so the name reads in full instead of being cut off mid-English-sentence (the model still reads the name it was written under). The gear in the conversation drawer now opens Settings.
+- The phone has a Settings screen, with an icon rail on the left switching between Models, Skills and Logs; Back returns to wherever it was opened from, and the next opening comes back to the section you left. Before this there was nowhere on a phone to see skills at all: the model read the guides that ship with the app while the person holding the phone could not see which existed or switch off one they had installed. A skill opens to its full text; one that ships with the app carries a built-in mark, says why it has no off switch, and is titled and summarized in the interface language, so both lines read in full instead of being cut off mid-English-sentence (the model still reads the name and description written in the skill's own frontmatter). The gear in the conversation drawer now opens Settings.
 
 - The phone's settings got a visual pass: the three sections now share one header, hint and row style, a dark theme no longer draws hollow white outlines around every card, and the provider list uses the same rows and buttons as the skill list. The "back to providers" label is translated. The floating "Export logs" pill that used to sit over the model list is gone: log export now has a Logs section of its own, with the sentence that says what it is for.
 

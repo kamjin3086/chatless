@@ -161,12 +161,14 @@ describe('skills on a phone', () => {
   });
 
   it('titles a built-in skill in the phone language, in full', () => {
-    // The frontmatter name is what the model reads and stays English wherever the app ships; a
-    // Chinese reader gets the short title, and gets all of it rather than a cut-off line.
+    // The frontmatter name and description are what the model reads and stay English wherever the
+    // app ships; a Chinese reader gets the short title and the short summary, and gets all of it.
     store.skills = [
       skill({
         id: 'android-file-work',
         name: 'Work with files on the phone',
+        description:
+          'Use for a folder, document or photo batch the user attached on Android.',
         source: 'builtin',
       }),
     ];
@@ -174,6 +176,10 @@ describe('skills on a phone', () => {
     expect(html).toContain(
       translate('zh', 'skills.displayName.androidFileWork' as TranslationKey),
     );
+    expect(html).toContain(
+      translate('zh', 'skills.summary.androidFileWork' as TranslationKey),
+    );
     expect(html).not.toContain('Work with files on the phone');
+    expect(html).not.toContain('Use for a folder');
   });
 });
