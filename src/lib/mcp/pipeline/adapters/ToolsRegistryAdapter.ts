@@ -11,6 +11,7 @@ import { useToolLoadRequestStore } from '@/store/toolLoadRequestStore';
 import { getEnabledConfiguredServers } from '@/lib/mcp/chatIntegration';
 import { persistentCache } from '@/lib/mcp/persistentCache';
 import { isAndroidRuntime } from '@/lib/utils/runtimePlatform';
+import { ANDROID_DIRECTORY_SERVER } from '@/lib/mcp/nativeTools/androidDirectory';
 import { isReservedMcpServerName } from '@/lib/mcp/serverNamePolicy';
 
 interface CatalogItem {
@@ -122,23 +123,25 @@ export class ToolsRegistryAdapter implements ToolAdapter {
 }
 
 /**
- * An empty search on a phone used to answer "No tools matched", which reads as "search
- * differently" and costs two more rounds. On Android the honest answer is that whole families do
- * not exist here, and that files arrive only when the user hands them over.
- */
-/**
  * Is there a folder to read? The hint says "attach one" or "they are already here", and the
  * one answer to that question is the folder group's own predicate (#269), not a second read
  * of the authorization list.
  */
 async function folderCapability(conversationId?: string): Promise<boolean> {
-  return (await getExtensionRegistry().availableGroup('android_directory', {
-    conversationId: conversationId || undefined,
-  })) !== undefined;
+  return (
+    await getExtensionRegistry().availableGroup(ANDROID_DIRECTORY_SERVER, {
+      conversationId: conversationId || undefined,
+    })
+  ) !== undefined;
 }
 
-function androidHint(android: { directory?: boolean } | boolean): string {
-  const folder = typeof android === 'boolean' ? android : !!android.directory;
+/**
+ * An empty search on a phone used to answer "No tools matched", which reads as "search
+ * differently" and costs two more rounds. On Android the honest answer is that whole families do
+ * not exist here, and that files arrive only when the user hands them over.
+ */
+function androidHint(folderAuthorized: boolean): string {
+  const folder = folderAuthorized;
   if (!isAndroidRuntime())
     return 'No tools matched.';
   return (

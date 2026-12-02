@@ -121,8 +121,9 @@ export interface Skill {
   /** 版本号 */
   version: string;
   /**
-   * 来源。`builtin` 表示随应用打包的技能（#269）：正文在 JS bundle 里，
-   * 不在磁盘上，因此没有 path、没有更新通道，也不接受启用/卸载。
+   * Where the skill came from. `builtin` (#269) means it ships inside the application: the
+   * text is in the JS bundle rather than on disk, so there is no path, no update channel,
+   * and no enable or uninstall for it.
    */
   source: 'local' | 'remote' | 'builtin';
   /** 状态 */
@@ -165,22 +166,24 @@ export interface Skill {
 }
 
 /**
- * 随应用打包的技能（内置技能，#269）在 bundle 里的那份声明。
+ * What a built-in skill (#269) declares inside the bundle.
  *
- * 一条内置技能就是一个 `SKILL.md` 文本，加上它属于哪些运行平台：随包走的东西没有磁盘目录，
- * 也就没有安装、更新与卸载，平台适用性是它唯一会被问到的问题。
+ * A built-in skill is one `SKILL.md` text plus the runtimes it is written for: something that
+ * travels with the package has no directory on disk, so there is nothing to install, update or
+ * uninstall - platform applicability is the only question it ever gets asked.
  */
 export interface BuiltinSkillSource {
-  /** 技能 id，与安装目录名同一个命名空间 */
+  /** Skill id - the same namespace an installed folder name occupies */
   id: string;
-  /** 这条技能写给哪些运行时；省略表示所有运行时 */
+  /** Which runtimes this skill is written for; absent means every runtime */
   platforms?: RuntimePlatform[];
   /**
-   * `SKILL.md` 原文，含 frontmatter。
+   * The `SKILL.md` text itself, frontmatter included.
    *
-   * 它走的是与安装技能同一个解析器，因此解析器的限制也算在这里：frontmatter 里的列表必须写成
-   * YAML 块列表（`tags:` 换行 `  - files`），写成一行 `[files, android]` 对它不是列表，
-   * 结果就是静悄悄地没有。
+   * It goes through the same parser an installed skill does, so the parser's limits count
+   * here too: a frontmatter list has to be written as a YAML block list (`tags:` then
+   * `  - files`). A one-line `[files, android]` is not a list to that parser, and the result
+   * is silently no list at all.
    */
   markdown: string;
 }
@@ -250,10 +253,11 @@ export interface SkillManagerConfig {
   /** 本地技能目录 */
   localSkillsPath?: string;
   /**
-   * 随应用打包的技能清单（默认 `builtin/sources.ts` 那份）。
+   * The manifest of skills that ship with the application (defaults to `builtin/sources.ts`).
    *
-   * 做成可注入不是为了配置，而是为了让「同名时内置赢、内置没有开关」这些规则能被表驱动地
-   * 测试（`skillManagerBuiltins.test.ts`）——一份写死在模块里的常量是测不了的。
+   * Injectable so the rules - built-in wins a name collision, built-in takes no switch -
+   * can be tested from a table (`skillManagerBuiltins.test.ts`); a constant hardcoded in a
+   * module is not testable. Not a user setting.
    */
   builtinSources?: readonly BuiltinSkillSource[];
   /**

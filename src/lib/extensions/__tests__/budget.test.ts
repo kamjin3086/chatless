@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { BuiltinExtension } from '../contracts';
 import { buildExtensionRegistry } from '../registry';
 import { assembleBuiltinExtensions } from '../builtin';
+import { phoneAssemblyDeps } from './fixtures/phoneDeps';
 import { getExtensionRegistry, resetExtensionRegistry } from '../assembly';
 import type { ToolAdapter } from '@/lib/mcp/pipeline/ToolAdapter';
 
@@ -58,18 +59,9 @@ describe('extension performance budgets (PR C / plan §11.2)', () => {
   it('assembling and validating the shipped manifest stays well under a millisecond per build', () => {
     const build = () =>
       buildExtensionRegistry(
-        assembleBuiltinExtensions({
-          knowledge: { hasConversationKnowledge: async () => false },
-          web: { isWebSearchEnabled: () => false },
-          android: {
-            // The phone build is the heavier manifest, and it is the one whose tools the
-            // patrol must cover, so these tests assemble that one (#269).
-            isAndroidPlatform: () => true,
-            hasAuthorizedFolders: async () => false,
-            hasAttachedDocument: async () => false,
-            hasSelectedPhotos: async () => false,
-          },
-        }),
+        // The phone build is the heavier manifest, and it is the one whose tools the
+        // patrols must cover, so these budgets assemble that one (#269).
+        assembleBuiltinExtensions(phoneAssemblyDeps()),
       );
     build(); // warm up module init
     const t0 = performance.now();
@@ -106,14 +98,7 @@ describe('extension performance budgets (PR C / plan §11.2)', () => {
             return true;
           },
         },
-        android: {
-          // The phone build is the heavier manifest, and it is the one whose tools the
-          // patrol must cover, so these tests assemble that one (#269).
-          isAndroidPlatform: () => true,
-          hasAuthorizedFolders: async () => false,
-          hasAttachedDocument: async () => false,
-          hasSelectedPhotos: async () => false,
-        },
+        android: phoneAssemblyDeps().android,
         web: { isWebSearchEnabled: () => true },
       }),
     );

@@ -15,11 +15,13 @@ import {
   parseSkillMd,
 } from '../SkillMdParser';
 import { invocationPolicyOf } from '../invocation';
-import type { Skill } from '../types';
+import type { BuiltinSkillSource, Skill } from '../types';
 import type { RuntimePlatform } from '@/lib/utils/runtimePlatform';
-import { BUILTIN_SKILL_SOURCES, type BuiltinSkillSource } from './sources';
+import { BUILTIN_SKILL_SOURCES } from './sources';
 
-export { BUILTIN_SKILL_SOURCES, type BuiltinSkillSource } from './sources';
+export { BUILTIN_SKILL_SOURCES } from './sources';
+// The type lives with the other skill types; this is the one hop callers need.
+export type { BuiltinSkillSource } from '../types';
 
 /** Every skill this manifest declares, whatever platform it is written for. */
 export function builtinSkillIds(
@@ -59,7 +61,7 @@ export function builtinSkillsForPlatform(
 }
 
 /** One `SKILL.md` from the bundle, shaped like a skill loaded off disk. */
-export function builtinSkillToSkill(source: BuiltinSkillSource): Skill | null {
+function builtinSkillToSkill(source: BuiltinSkillSource): Skill | null {
   const parsed = parseSkillMd(source.markdown);
   if (!parsed.success && !parsed.frontmatter) {
     console.error(
@@ -103,8 +105,9 @@ export function builtinSkillToSkill(source: BuiltinSkillSource): Skill | null {
  * Why a write cannot happen, in the words the model reads, instead of a bare `false` that
  * sends it off to try a different write for the same reason.
  */
+/** `name` is deliberately not read: a model acts on the id, and the id is what it passed. */
 export function builtinWriteRejection(
-  skill: Pick<Skill, 'id' | 'name' | 'source'>,
+  skill: Pick<Skill, 'id' | 'source'>,
   action: 'enabled or disabled' | 'uninstalled' | 'updated',
 ): string | undefined {
   if (!isBuiltinSkill(skill)) return undefined;

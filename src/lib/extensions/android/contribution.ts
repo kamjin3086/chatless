@@ -42,6 +42,7 @@ import {
 import type {
   BuiltinExtension,
   ExtensionToolContribution,
+  ExtensionToolPresentation,
   ToolGroupContribution,
 } from '../contracts';
 
@@ -63,50 +64,65 @@ export interface AndroidExtensionDeps {
   hasSelectedPhotos(conversationId?: string): boolean | Promise<boolean>;
 }
 
-/** What each folder tool's card says. See `ExtensionToolPresentation` for why it is data. */
-function folderCard(name: string): ExtensionToolContribution['presentation'] {
-  if (name === 'summarize')
-    return { titleKey: 'toolCall.androidFolderSummarize', kind: 'path' };
-  if (name === 'export')
-    return { titleKey: 'toolCall.androidFolderExport', kind: 'path' };
-  if (name === 'read_file')
-    return {
-      titleKey: 'toolCall.androidFileRead',
-      kind: 'path',
-      detailArg: 'under',
-      detailFormat: 'path',
-    };
-  if (name === 'write_file')
-    return {
-      titleKey: 'toolCall.androidFileWrite',
-      titleKeysByArg: {
-        arg: 'mode',
-        keys: {
-          create: 'toolCall.androidFileWrite',
-          overwrite: 'toolCall.androidFileOverwrite',
-          append: 'toolCall.androidFileAppend',
-        },
+/**
+ * What each folder tool's card says. `ExtensionToolPresentation` says why it is data.
+ *
+ * A map, not a chain of `if`s: a chain gives any tool added later the fall-through answer -
+ * "读取附加文件夹" with a mime filter - which reads as a wrong card nobody noticed rather than a
+ * failure. An unlisted tool throws while the manifest is being built, which is the moment
+ * somebody is looking, and `presentation.test.ts` names the offender in a test.
+ */
+const FOLDER_CARDS: Record<string, ExtensionToolPresentation> = {
+  summarize: { titleKey: 'toolCall.androidFolderSummarize', kind: 'path' },
+  export: { titleKey: 'toolCall.androidFolderExport', kind: 'path' },
+  read_file: {
+    titleKey: 'toolCall.androidFileRead',
+    kind: 'path',
+    detailArg: 'under',
+    detailFormat: 'path',
+  },
+  write_file: {
+    titleKey: 'toolCall.androidFileWrite',
+    titleKeysByArg: {
+      arg: 'mode',
+      keys: {
+        create: 'toolCall.androidFileWrite',
+        overwrite: 'toolCall.androidFileOverwrite',
+        append: 'toolCall.androidFileAppend',
       },
-      kind: 'path',
-      detailArg: 'under',
-      detailFormat: 'path',
-    };
-  if (name === 'rename' || name === 'move')
-    return {
-      titleKey:
-        name === 'rename'
-          ? 'toolCall.androidFileRename'
-          : 'toolCall.androidFileMove',
-      kind: 'path',
-      detailArgs: ['under', name === 'rename' ? 'name' : 'to'],
-      detailFormat: 'path',
-    };
-  return {
+    },
+    kind: 'path',
+    detailArg: 'under',
+    detailFormat: 'path',
+  },
+  rename: {
+    titleKey: 'toolCall.androidFileRename',
+    kind: 'path',
+    detailArgs: ['under', 'name'],
+    detailFormat: 'path',
+  },
+  move: {
+    titleKey: 'toolCall.androidFileMove',
+    kind: 'path',
+    detailArgs: ['under', 'to'],
+    detailFormat: 'path',
+  },
+  inventory: {
     titleKey: 'toolCall.androidFolderInventory',
     kind: 'path',
     detailArg: 'mimeType',
     detailFormat: 'mime',
-  };
+  },
+};
+
+function folderCard(name: string): ExtensionToolPresentation {
+  const card = FOLDER_CARDS[name];
+  if (!card) {
+    throw new Error(
+      `android_directory tool "${name}" has no tool-card presentation; add it to FOLDER_CARDS`,
+    );
+  }
+  return card;
 }
 
 /**

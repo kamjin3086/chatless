@@ -9,11 +9,12 @@ function isReserved(name: string): boolean {
 }
 
 /**
- * The permanent core namespaces. The phone's own servers are not listed here: they are
- * claimed by the `android` extension on the platform that registers it, and `serverClaim`
- * (through `assembly.claimedExternalServerNames`) is that one answer for config-time
- * renaming, connection rejection and the catalog alike (#269). A desktop, where the
- * extension is not registered, has no reason to refuse those names.
+ * The permanent core namespaces. The phone's own servers are not listed here because they
+ * are claimed instead: the `android` extension registers on every platform and only its
+ * enablement is platform-gated, so the claim is about the application, not the device - a
+ * synchronized configuration must not hand `android_directory` to an unrelated provider.
+ * `serverClaim` (through `assembly.claimedExternalServerNames`) is that one answer for
+ * config-time renaming, connection rejection and the catalog alike (#269).
  */
 export function isReservedMcpServerName(name: string): boolean {
   return RESERVED_MCP_SERVER_NAMES.has(String(name || '').toLowerCase());

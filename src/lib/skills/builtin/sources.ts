@@ -10,11 +10,9 @@
  * The text is a real `SKILL.md`, frontmatter included, so one parser reads both kinds and an
  * author writes one format.
  */
-import type { BuiltinSkillSource } from '../types';
-
 // The type lives with the other skill types: `SkillManagerConfig` names it, and a types file
-// importing from a module that imports it back is a cycle worth avoiding for nothing.
-export type { BuiltinSkillSource };
+// importing a module that imports it back is a cycle worth avoiding for nothing.
+import type { BuiltinSkillSource } from '../types';
 
 /**
  * Nothing is listed before the prose it carries exists: a built-in skill whose body is a

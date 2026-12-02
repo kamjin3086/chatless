@@ -22,7 +22,8 @@ export class SkillManager {
   private config: SkillManagerConfig;
   private localLoader: LocalSkillLoader;
   private remoteLoader: RemoteSkillLoader | null;
-  // 内置技能清单，默认为随包那份；测试注入另一份才能把同名与无开关的规则写成表。
+  // The built-in manifest, by default the one that ships in the bundle. A test injects
+  // another one so the name-collision and no-switch rules can be written as a table.
   private builtinSources: readonly BuiltinSkillSource[];
   private initialized = false;
   // 防重复：同一 skill 同一时间只允许一个更新/导入任务
@@ -89,15 +90,17 @@ export class SkillManager {
 
       // 合并技能列表，本地技能优先
       const mergedSkills = this.mergeSkills(localSkills, remoteSkills);
-      // 内置技能随 bundle 走，先于磁盘结果放进来（同名时它赢）。
+      // Built-in skills travel with the bundle, so they go in ahead of the disk results:
+      // on a name collision, they win.
       const withBuiltins = this.mergeBuiltins(await this.builtinsHere(), mergedSkills);
 
       // 恢复启用状态（从持久化的 store 中）
       const persistedSkills = store.skills;
       const finalSkills = withBuiltins.map(skill => {
         const persisted = persistedSkills.find(p => p.id === skill.id);
-        // 内置技能的启用状态由平台决定，不是用户开关的持久化结果：升级后一条陈旧的
-        // enabled:false 不能把应用自己的知识关掉。
+        // A built-in skill's enabled state comes from the platform, not from a persisted
+        // user switch: after an upgrade, one stale `enabled: false` must not be able to
+        // switch off the application's own knowledge.
         if (persisted && skill.source !== 'builtin') {
           return {
             ...skill,
@@ -158,10 +161,11 @@ export class SkillManager {
   }
 
   /**
-   * 内置技能与磁盘技能同名时，内置的那条胜出：它是应用自己的文字，也让模型在每台设备上都
-   * 读到同一份知识；反过来的话，一个装进去的目录就能把应用自带的知识藏起来。
-   * 被盖住的安装技能仍在磁盘上，只是这个名字不再指向它——所以要留一句话，否则没人知道
-   * 自己装的那份去哪了。
+   * When a built-in skill and a disk skill share an id, the built-in one wins: it is the
+   * application's own text, and it is what makes the model read the same knowledge on every
+   * device. The other way round would let an installed folder hide the application's own
+   * knowledge. The shadowed skill stays on disk - only the name stops pointing at it - so a
+   * line is logged, because nobody would otherwise find out where the copy they installed went.
    */
   private mergeBuiltins(builtins: Skill[], installed: Skill[]): Skill[] {
     if (builtins.length === 0) return installed;
@@ -226,8 +230,9 @@ export class SkillManager {
       return cached;
     }
 
-    // 内置技能不依赖磁盘：store 还没刷新（或文件系统读失败）时也要能读到它，
-    // 而且它排在本地加载器之前，与 mergeBuiltins 的优先级一致。
+    // A built-in skill does not depend on the disk: it has to be readable before the store
+    // has refreshed, or when the file-system read failed. It is asked before the local
+    // loader, which is the same precedence `mergeBuiltins` applies.
     const builtin = (await this.builtinsHere()).find((s) => s.id === id);
     if (builtin) return builtin;
 
@@ -815,8 +820,9 @@ export class SkillManager {
   /**
    * 启用技能
    */
-  // 内置技能没有开关：它在支持的平台上一直开着（`builtin/index.ts`）。这里不接受写入，
-  // 界面上的开关与 `skill__enable` 才不会被接出一条没有人能解释的路径。
+  // A built-in skill has no switch: it is on wherever its platform supports it
+  // (`builtin/index.ts`). Refusing the write here is what keeps the interface's switch and
+  // `skill__enable` from being wired to a path nobody can explain.
   enableSkill(id: string): void {
     if (this.isBuiltinId(id)) return;
     useSkillStore.getState().enableSkill(id);

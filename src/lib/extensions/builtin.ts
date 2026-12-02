@@ -42,7 +42,7 @@ export function assembleBuiltinExtensions(
     // so pagination is the only thing that moved (#269 step 1).
     //
     // Registered everywhere, enabled where the native commands exist: the enablement answer
-    // is a live platform question (`assembly.isPlatformEnabled`), so the four server names
+    // is a live platform question (`assembly.isExtensionEnabled`), so the four server names
     // are claimed on every platform - a desktop must not send a call for a phone tool to an
     // external MCP server, and a synced configuration cannot take a name the phone needs.
     createAndroidExtension(deps.android),

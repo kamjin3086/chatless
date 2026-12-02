@@ -98,10 +98,7 @@ describe('built-in skills, as the bundle declares them', () => {
     expect(refusal).toContain('folder-work');
     expect(isBuiltinSkill(builtin)).toBe(true);
     expect(
-      builtinWriteRejection(
-        { id: 'docx', name: 'docx', source: 'local' },
-        'updated',
-      ),
+      builtinWriteRejection({ id: 'docx', source: 'local' }, 'updated'),
     ).toBeUndefined();
     expect(isBuiltinSkill(null)).toBe(false);
     expect(isBuiltinSkill(undefined)).toBe(false);

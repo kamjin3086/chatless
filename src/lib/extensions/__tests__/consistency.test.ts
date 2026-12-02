@@ -26,18 +26,10 @@ import {
 import { conversationToolKey } from '@/store/conversationAccessStore';
 import zhCN from '@/i18n/locales/zh-CN';
 import enUS from '@/i18n/locales/en-US';
+import { phoneAssemblyDeps } from './fixtures/phoneDeps';
 
 const registry = buildExtensionRegistry(
-  assembleBuiltinExtensions({
-    knowledge: { hasConversationKnowledge: async () => true },
-    web: { isWebSearchEnabled: () => true },
-    android: {
-      isAndroidPlatform: () => true,
-      hasAuthorizedFolders: async () => false,
-      hasAttachedDocument: async () => false,
-      hasSelectedPhotos: async () => false,
-    },
-  }),
+  assembleBuiltinExtensions(phoneAssemblyDeps()),
 );
 
 describe('registration consistency patrol (PR C)', () => {
@@ -54,20 +46,7 @@ describe('registration consistency patrol (PR C)', () => {
     // risk drift) throws - a shipped descriptor drifting from the pipeline
     // tables fails here with the issue list in the message.
     expect(() =>
-      buildExtensionRegistry(
-        assembleBuiltinExtensions({
-          knowledge: { hasConversationKnowledge: async () => true },
-          web: { isWebSearchEnabled: () => true },
-          android: {
-            // The phone build is the heavier manifest, and it is the one whose tools the
-            // patrol must cover, so these tests assemble that one (#269).
-            isAndroidPlatform: () => true,
-            hasAuthorizedFolders: async () => false,
-            hasAttachedDocument: async () => false,
-            hasSelectedPhotos: async () => false,
-          },
-        }),
-      ),
+      buildExtensionRegistry(assembleBuiltinExtensions(phoneAssemblyDeps())),
     ).not.toThrow();
     expect(contributed.length).toBeGreaterThan(0);
   });

@@ -13,20 +13,13 @@ import type {
   ToolGroupContribution,
 } from '../contracts';
 import zhCN from '@/i18n/locales/zh-CN';
+import { phoneAssemblyDeps } from './fixtures/phoneDeps';
 import enUS from '@/i18n/locales/en-US';
 
 const registry = buildExtensionRegistry(
-  assembleBuiltinExtensions({
-    knowledge: { hasConversationKnowledge: async () => true },
-    web: { isWebSearchEnabled: () => true },
-    android: {
-      // The phone build declares the cards, so it is the one whose manifest is checked.
-      isAndroidPlatform: () => true,
-      hasAuthorizedFolders: async () => true,
-      hasAttachedDocument: async () => true,
-      hasSelectedPhotos: async () => true,
-    },
-  }),
+  // The phone build declares the cards, so it is the one whose manifest is checked; the
+  // conversation holds everything, so every contributed group is in the view.
+  assembleBuiltinExtensions(phoneAssemblyDeps(true)),
 );
 
 const declared: Array<[ToolGroupContribution, ExtensionToolContribution]> =
