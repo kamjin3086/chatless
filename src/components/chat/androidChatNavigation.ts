@@ -1,14 +1,27 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 export const ANDROID_BACK_EVENT = 'chatless:android-back';
 
 type ChatSurface = 'conversations' | 'chat';
+
+/**
+ * What the settings surface shows. `models` is the provider and model list that used to own the
+ * whole screen; `skills` is what the model reads as its own instructions.
+ */
+export type AndroidSettingsSection = 'models' | 'skills';
+
 export type AndroidChatView =
   | { surface: ChatSurface }
-  | { surface: 'models'; from: ChatSurface; addProvider: boolean };
+  | {
+      surface: 'settings';
+      /** The section the reader left it on, so the gear does not send them back to the start. */
+      section: AndroidSettingsSection;
+      from: ChatSurface;
+      addProvider: boolean;
+    };
 
 function previousView(view: AndroidChatView): AndroidChatView {
-  if (view.surface === 'models') return { surface: view.from };
+  if (view.surface === 'settings') return { surface: view.from };
   // The list is a drawer over the chat now, so back puts the drawer away instead of treating the
   // chat as a page to flee; from the chat itself there is nothing left to close, and the system
   // keeps the key.
@@ -34,6 +47,11 @@ export function handleAndroidBack(
 interface AndroidChatNavigation {
   showConversations: () => void;
   openModelSettings: (addProvider?: boolean) => void;
+  /** Open settings; no section means the one the reader was last looking at. */
+  openSettings: (
+    section?: AndroidSettingsSection,
+    addProvider?: boolean,
+  ) => void;
 }
 
 export const AndroidChatNavigationContext =
@@ -51,15 +69,27 @@ export function useAndroidChatSurfaces(android: boolean) {
   });
   const showConversations = () => setView({ surface: 'conversations' });
   const showChat = () => setView({ surface: 'chat' });
-  const openModelSettings = (addProvider = false) => {
+  // The gear is one door, so it remembers which room you were in: opening settings after
+  // looking at skills should not drop you back on the model list.
+  const lastSection = useRef<AndroidSettingsSection>('models');
+  const openSettings = (
+    section: AndroidSettingsSection = lastSection.current,
+    addProvider = false,
+  ) => {
+    lastSection.current = section;
+    setView((previous) => ({
+      surface: 'settings',
+      section,
+      addProvider,
+      from: previous.surface === 'settings' ? previous.from : previous.surface,
+    }));
+  };
+  const openModelSettings = (addProvider = false) =>
+    openSettings('models', addProvider);
+  const showSettingsSection = (section: AndroidSettingsSection) => {
+    lastSection.current = section;
     setView((previous) =>
-      previous.surface === 'models'
-        ? previous
-        : {
-            surface: 'models',
-            from: previous.surface,
-            addProvider,
-          },
+      previous.surface === 'settings' ? { ...previous, section } : previous,
     );
   };
 
@@ -88,7 +118,9 @@ export function useAndroidChatSurfaces(android: boolean) {
     view,
     showConversations,
     showChat,
+    openSettings,
     openModelSettings,
-    closeModelSettings: () => setView(previousView),
+    showSettingsSection,
+    closeSettings: () => setView(previousView),
   };
 }
