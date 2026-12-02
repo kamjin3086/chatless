@@ -124,6 +124,15 @@ These bind whoever dispatches a review as much as whoever performs it.
   keys, a sandbox header advertising deleted features and seven places in
   `docs/skills-architecture.md` still describing the deleted subsystem in the
   present tense - after a body that said the deletion was complete.
+- **Must:** a test that runs the code asserts what a model-facing message *does*, not how it
+  reads. A rejection is checked for its code and for naming a way out; how long that sentence
+  is belongs to the budget test that owns the budget. Pinning a sentence in a behaviour test
+  stores one piece of prose in two places, so the next edit that keeps the property and changes
+  the wording fails a test that never tested behaviour.
+  *Why:* trimming the phone's rejection texts broke two assertions in
+  `src/lib/mcp/pipeline/__tests__/androidInventoryRoot.test.ts` that had spelled a sentence out;
+  the property they guarded - the message names the way out - was untouched, and the size of the
+  text already had its own measurement.
 - **Must:** "every X does Y" claims about several files hold per file, not on average.
   *Why:* "the UI that was mounted but never shown" covered three different truths -
   one panel mounted and unreachable, one never mounted, one reachable only from a
@@ -159,7 +168,7 @@ Chinese content is not a finding, and no PR is opened to translate it.
 |------|----------------------|
 | PR title conventional + ASCII | `pnpm check:pr-title` - CI step + `scripts/__tests__/check-pr-title.test.mjs` |
 | Types, formatting, unit tests | `pnpm typecheck`, `pnpm lint:ci`, `pnpm test`; `.githooks/pre-commit` runs the cheap part locally |
-| A comment or document names something that is not in the tree | `pnpm check:comments`, `pnpm check:docs-symbols` - CI step + `scripts/__tests__/commentSymbols.test.mjs`, `docSymbols.test.mjs` |
+| A comment or document names something that is not in the tree, or names a member (`module.member`) its module does not define | `pnpm check:comments`, `pnpm check:docs-symbols` - CI step + `scripts/__tests__/commentSymbols.test.mjs`, `docSymbols.test.mjs` |
 | A locale key nobody asks for | `pnpm check:i18n-unused`, allowlist at `scripts/i18n-unused.allowlist.json` + `scripts/__tests__/i18nUnused.test.mjs` |
 | Every `include` entry collects something; audit files cited in docs exist | `scripts/__tests__/vitestInventory.test.mjs` |
 | Model-facing prompts stay English | `src/lib/prompts/__tests__/prompt-language.test.ts`, see `docs/prompt-language.md` |
