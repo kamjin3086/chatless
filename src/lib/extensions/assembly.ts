@@ -12,7 +12,7 @@
 import { buildExtensionRegistry } from './registry';
 import { assembleBuiltinExtensions } from './builtin';
 import { ANDROID_EXTENSION_ID } from './android/contribution';
-import { normalizeServerName, normalizeToolName } from '@/lib/mcp/toolNaming';
+import { normalizeServerName } from '@/lib/mcp/toolNaming';
 import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import { useWebSearchStore } from '@/store/webSearchStore';
 import type { ExtensionRegistry } from './registry';
@@ -141,13 +141,12 @@ export function androidNativeCall(server: string, tool: string): boolean {
   const extension = registry.extensions.get(ANDROID_EXTENSION_ID);
   if (!extension) return false;
   const enabled = new Set(registry.enabledGroups().map((g) => g.id));
-  const nServer = normalizeServerName(server);
-  const nTool = normalizeToolName(tool);
-  return extension.toolGroups.some(
-    (group) =>
-      enabled.has(group.id) &&
-      normalizeServerName(group.server) === nServer &&
-      group.tools.some((t) => normalizeToolName(t.definition.name) === nTool),
+  return (
+    registry.toolFor(
+      server,
+      tool,
+      extension.toolGroups.filter((group) => enabled.has(group.id)),
+    ) !== undefined
   );
 }
 

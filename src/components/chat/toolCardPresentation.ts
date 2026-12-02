@@ -1,7 +1,6 @@
 import { dictionaries, translate } from '@/i18n';
 import type { Locale, TranslationKey } from '@/i18n/types';
 import { getExtensionRegistry } from '@/lib/extensions/assembly';
-import { normalizeServerName, normalizeToolName } from '@/lib/mcp/toolNaming';
 import type { ExtensionToolPresentation } from '@/lib/extensions/contracts';
 
 export type ToolCardKind = 'shell' | 'path' | 'url' | 'query' | 'generic';
@@ -260,23 +259,15 @@ const RETIRED_SKILL_TOOLS = new Map<string, string | null>([
 
 /**
  * The display metadata a contribution declares for one tool, by the same identity the
- * executor routes on. Undefined for every hand-written server, which keeps the existing
- * branches untouched until they move behind a contribution.
+ * executor routes on - the registry answers that identity, it is not re-derived here.
+ * Undefined for every hand-written server, which keeps the existing branches untouched
+ * until they move behind a contribution.
  */
 function contributedPresentation(
   server: string,
   tool: string,
 ): ExtensionToolPresentation | undefined {
-  const srv = normalizeServerName(server);
-  const tl = normalizeToolName(tool);
-  for (const group of getExtensionRegistry().groups()) {
-    if (normalizeServerName(group.server) !== srv) continue;
-    const entry = group.tools.find(
-      (t) => normalizeToolName(t.definition.name) === tl,
-    );
-    return entry?.presentation;
-  }
-  return undefined;
+  return getExtensionRegistry().toolFor(server, tool)?.presentation;
 }
 
 /**
@@ -285,12 +276,17 @@ function contributedPresentation(
  * of printing internal vocabulary - `consistency.test.ts` is what keeps it from happening.
  */
 function renderContributed(
-  t: (key: TranslationKey) => string,
+  locale: Locale,
   presentation: ExtensionToolPresentation,
   args: Record<string, unknown>,
 ): ToolCardPresentation | undefined {
+  const t = (key: TranslationKey) => translate(locale, key);
+  // Checked against the locale actually being rendered: a key one locale lacks must not
+  // render as its own name, and it must not quietly fall back to the other language either.
+  // `presentation.test.ts` is the patrol that keeps both locales complete.
+  const dictionary = dictionaries[locale];
   const key = (name?: string): string | undefined =>
-    name && name in dictionaries.zh ? name : undefined;
+    name && name in dictionary ? name : undefined;
 
   let titleKey = key(presentation.titleKey);
   if (presentation.titleKeysByArg) {
@@ -369,7 +365,7 @@ export function presentToolCard(locale: Locale, params: {
   // the capability is live in this chat now.
   const contributed = contributedPresentation(server, tool);
   if (contributed) {
-    const card = renderContributed(t, contributed, args);
+    const card = renderContributed(locale, contributed, args);
     if (card) return card;
   }
 

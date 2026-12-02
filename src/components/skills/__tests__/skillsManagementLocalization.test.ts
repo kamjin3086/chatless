@@ -216,3 +216,34 @@ describe.each(cases)('Skills management in $locale', (labels) => {
     expect(html).toContain(`<button>${labels.close}</button>`);
   });
 });
+
+/**
+ * A built-in skill travels with the application: no folder to delete and no off position. The
+ * dialog gated both affordances on `status`, which a built-in skill passes, so it offered an
+ * uninstall the manager refuses (#269). Gating lives in `skillCapabilities` now.
+ */
+describe('a built-in skill offers nothing to uninstall and nothing to switch', () => {
+  const detail = (selected: Skill) =>
+    renderToStaticMarkup(
+      createElement(SkillDetailDialog, {
+        skill: selected,
+        open: true,
+        onOpenChange: noop,
+      }),
+    );
+
+  it.each(['zh', 'en'] as const)(
+    '%s: the folder affordances stay where they belong',
+    (loc) => {
+      locale = loc;
+      const builtin = detail({ ...skill, source: 'builtin', path: undefined });
+      expect(builtin).toContain(translate(loc, 'skills.builtin'));
+      expect(builtin).not.toContain(translate(loc, 'skills.uninstall'));
+      expect(builtin).not.toContain(translate(loc, 'skills.enabled'));
+
+      const installed = detail(skill);
+      expect(installed).toContain(translate(loc, 'skills.uninstall'));
+      expect(installed).toContain(translate(loc, 'skills.enabled'));
+    },
+  );
+});

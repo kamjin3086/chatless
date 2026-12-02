@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { getHtmlLang } from '@/i18n';
 import type { Skill } from '@/lib/skills/types';
 import { useLocaleStore } from '@/store/localeStore';
+import { skillCapabilities } from './skillCapabilities';
 import { SkillStatusBadge } from './SkillStatusBadge';
 import { SkillMdRenderer } from './SkillMdRenderer';
 import { SkillFileTree } from './SkillFileTree';
@@ -51,7 +52,7 @@ export function SkillDetailDialog({
   const [isUpdating, setIsUpdating] = useState(false);
   const [showFileTree, setShowFileTree] = useState(false);
 
-  const isInstalled = skill?.status === 'installed' || skill?.status === 'needs_update';
+  const caps = skill ? skillCapabilities(skill) : null;
   const isLocal = skill?.source === 'local';
 
   // 检测是否为 Git 仓库
@@ -267,7 +268,7 @@ export function SkillDetailDialog({
           <div className="flex items-center justify-between">
             {/* 左侧：启用开关 */}
             <div className="flex items-center gap-3">
-              {isInstalled && (
+              {caps?.canToggleEnabled && (
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Switch
                     checked={skill.enabled}
@@ -324,8 +325,8 @@ export function SkillDetailDialog({
                 </button>
               )}
               
-              {/* 卸载按钮 */}
-              {isInstalled && (
+              {/* Uninstall deletes a folder, so only an installed skill can offer it. */}
+              {caps?.canUninstall && (
                 <button
                   onClick={handleUninstall}
                   className="h-7 px-2.5 text-xs text-red-600 border border-red-200/60 hover:bg-red-50/60 dark:border-red-800/40 dark:hover:bg-red-900/20 rounded-md flex items-center gap-1.5 transition-colors"

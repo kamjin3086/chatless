@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/components/ui/sonner';
 import { getSkillManager } from '@/lib/skills';
+import { skillCapabilities } from './skillCapabilities';
 import { useLocaleStore } from '@/store/localeStore';
 import { FileOpener } from '@/lib/utils/fileOpener';
 
@@ -62,10 +63,10 @@ export function SkillDrawer({
   }
 
   const { t } = useLocaleStore();
-  const isInstalled = skill.status === 'installed' || skill.status === 'needs_update';
   const isLocal = skill.source === 'local';
-  // 内置技能随应用打包：它在支持的平台上一直开着，所以这里没有开关，只说明它为什么没有。
-  const isBuiltin = skill.source === 'builtin';
+  // What this skill may be asked to do at all - one answer for card, drawer and dialog,
+  // because a built-in skill has neither an off position nor a folder to delete.
+  const caps = skillCapabilities(skill);
   const [isGitRepo, setIsGitRepo] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -219,7 +220,7 @@ export function SkillDrawer({
                     )}
                   </>
                 ) : null}
-                {isInstalled && (
+                {caps.canUninstall && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem 
@@ -239,12 +240,13 @@ export function SkillDrawer({
           <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
             <SkillStatusBadge status={skill.status} />
             
-            {isBuiltin ? (
+            {caps.isBuiltin ? (
+              // Not a disabled switch: the honest answer is that this one has no off position.
               <span className="text-xs text-slate-400 text-right max-w-[60%]">
                 {t('skills.builtinHint')}
               </span>
             ) : (
-              isInstalled && (
+              caps.canToggleEnabled && (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-slate-500">启用</span>
                   <Switch
