@@ -56,7 +56,7 @@ import {
 } from '../AndroidSettingsSurface';
 import { AndroidSkillsSection } from '../AndroidSkillsSection';
 
-const surface = (section: 'models' | 'skills'): ReactNode =>
+const surface = (section: 'models' | 'skills' | 'logs'): ReactNode =>
   createElement(AndroidSettingsSurface, {
     section,
     onSection: () => {},
@@ -87,6 +87,7 @@ describe('the phone settings surface', () => {
     expect(ANDROID_SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
       'models',
       'skills',
+      'logs',
     ]);
     for (const locale of ['zh', 'en'] as Locale[]) {
       for (const section of ANDROID_SETTINGS_SECTIONS) {
@@ -104,23 +105,32 @@ describe('the phone settings surface', () => {
   it('opens the panel the rail selects, and marks where you are', () => {
     const models = renderToStaticMarkup(surface('models'));
     expect(models).toContain('data-lazy-models');
-    expect(models).toContain('aria-pressed="true"');
+    expect(models).toContain('aria-current="page"');
     const skills = renderToStaticMarkup(surface('skills'));
     // The skills panel is the one a phone had no way to reach until now.
     expect(skills).not.toContain('data-lazy-models');
     expect(skills).toContain(
       translate('zh', 'androidSettings.skillsHint' as TranslationKey),
     );
-    const pressed = (html: string) =>
-      (html.match(/aria-pressed="true"/g) ?? []).length;
-    expect(pressed(models)).toBe(1);
-    expect(pressed(skills)).toBe(1);
+    const logs = renderToStaticMarkup(surface('logs'));
+    expect(logs).toContain(
+      translate('zh', 'androidSettings.logsHint' as TranslationKey),
+    );
+    // The export control moved here from the pill that used to float over the model list.
+    expect(logs).toContain(
+      translate('zh', 'androidLogs.export' as TranslationKey),
+    );
+    const current = (html: string) =>
+      (html.match(/aria-current="page"/g) ?? []).length;
+    expect(current(models)).toBe(1);
+    expect(current(skills)).toBe(1);
+    expect(current(logs)).toBe(1);
   });
 
   it('keeps one back button for the whole surface', () => {
     // Both sections are inside a single surface, so each of them renders exactly one way out -
     // a per-section header would read as two screens stacked.
-    for (const section of ['models', 'skills'] as const) {
+    for (const section of ['models', 'skills', 'logs'] as const) {
       const html = renderToStaticMarkup(surface(section));
       expect(html.match(/<button/g)?.length).toBeGreaterThan(0);
       expect(html).toContain('aria-label');
@@ -148,5 +158,22 @@ describe('skills on a phone', () => {
     expect(html).toContain(
       translate('zh', 'androidSettings.skillsEmpty' as TranslationKey),
     );
+  });
+
+  it('titles a built-in skill in the phone language, in full', () => {
+    // The frontmatter name is what the model reads and stays English wherever the app ships; a
+    // Chinese reader gets the short title, and gets all of it rather than a cut-off line.
+    store.skills = [
+      skill({
+        id: 'android-file-work',
+        name: 'Work with files on the phone',
+        source: 'builtin',
+      }),
+    ];
+    const html = renderToStaticMarkup(createElement(AndroidSkillsSection));
+    expect(html).toContain(
+      translate('zh', 'skills.displayName.androidFileWork' as TranslationKey),
+    );
+    expect(html).not.toContain('Work with files on the phone');
   });
 });

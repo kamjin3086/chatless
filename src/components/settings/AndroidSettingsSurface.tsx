@@ -10,10 +10,12 @@
  *
  * So one surface, one back, and a rail that says where you are. Icons carry it because two of
  * the three labels are two Chinese characters and a phone has the width for the icons more
- * reliably than for a text menu.
+ * reliably than for a text menu. The rail sits on a slightly tinted ground with a filled pill
+ * under the current entry - the same selection language the conversation drawer uses - so it
+ * reads as a piece of the surface rather than a column of loose icons next to a hairline.
  */
 import React from 'react';
-import { ArrowLeft, Cpu, Puzzle } from 'lucide-react';
+import { ArrowLeft, Cpu, FileDown, Puzzle } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { TranslationKey } from '@/i18n/types';
 import { IconButton } from '@/components/ui/icon-button';
@@ -28,6 +30,7 @@ const AiModelSettings = dynamic(() =>
   ),
 );
 import { AndroidSkillsSection } from '@/components/settings/AndroidSkillsSection';
+import { AndroidLogsSection } from '@/components/settings/AndroidLogsSection';
 import type { AndroidSettingsSection } from '@/components/chat/androidChatNavigation';
 
 /**
@@ -44,6 +47,7 @@ export const ANDROID_SETTINGS_SECTIONS: readonly {
 }[] = [
   { id: 'models', icon: Cpu, labelKey: 'androidSettings.models' },
   { id: 'skills', icon: Puzzle, labelKey: 'androidSettings.skills' },
+  { id: 'logs', icon: FileDown, labelKey: 'androidSettings.logs' },
 ];
 
 interface AndroidSettingsSurfaceProps {
@@ -63,21 +67,21 @@ export function AndroidSettingsSurface({
   const t = useTranslation();
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col glass-surface">
-      <header className="app-topbar flex shrink-0 items-center gap-2 border-b border-border px-2">
+      <header className="app-topbar flex shrink-0 items-center gap-2 border-b border-slate-200/70 px-2 dark:border-white/[0.06]">
         <IconButton
           icon={ArrowLeft}
           className="size-12"
           title={t('androidChat.back')}
           onClick={onBack}
         />
-        <h1 className="text-base font-semibold">
+        <h1 className="text-[17px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-slate-50">
           {t('androidSettings.title')}
         </h1>
       </header>
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label={t('androidSettings.title')}
-          className="flex w-[4.5rem] shrink-0 flex-col gap-1 border-r border-border/60 py-2"
+          className="flex w-[4.5rem] shrink-0 flex-col gap-1.5 border-r border-slate-200/70 bg-slate-100/60 px-1.5 pt-3 dark:border-white/[0.06] dark:bg-white/[0.03]"
         >
           {ANDROID_SETTINGS_SECTIONS.map((item) => {
             const active = item.id === section;
@@ -85,26 +89,29 @@ export function AndroidSettingsSurface({
               <button
                 key={item.id}
                 type="button"
-                aria-pressed={active}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => onSection(item.id)}
                 className={cn(
-                  'mx-1 flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] leading-tight transition-colors',
+                  'flex min-h-14 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-[11px] font-medium leading-tight transition-colors',
+                  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400',
                   active
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted-foreground active:bg-slate-500/10 dark:active:bg-white/10',
+                    ? 'bg-sky-600/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-200'
+                    : 'text-slate-500 hover:bg-slate-500/[0.07] active:bg-slate-500/[0.12] dark:text-slate-400 dark:hover:bg-white/[0.06] dark:active:bg-white/[0.1]',
                 )}
               >
-                <item.icon className="size-6" aria-hidden />
+                <item.icon className="size-[22px]" aria-hidden />
                 <span>{t(item.labelKey)}</span>
               </button>
             );
           })}
         </nav>
         <div className="min-h-0 flex-1 overflow-auto">
-          {section === 'models' ? (
-            <AiModelSettings compact startWithProviderPicker={addProvider} />
-          ) : (
+          {section === 'skills' ? (
             <AndroidSkillsSection />
+          ) : section === 'logs' ? (
+            <AndroidLogsSection />
+          ) : (
+            <AiModelSettings compact startWithProviderPicker={addProvider} />
           )}
         </div>
       </div>

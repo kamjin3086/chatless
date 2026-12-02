@@ -6,9 +6,10 @@ type ChatSurface = 'conversations' | 'chat';
 
 /**
  * What the settings surface shows. `models` is the provider and model list that used to own the
- * whole screen; `skills` is what the model reads as its own instructions.
+ * whole screen; `skills` is what the model reads as its own instructions; `logs` is how a log
+ * gets off a phone that is not plugged into a computer.
  */
-export type AndroidSettingsSection = 'models' | 'skills';
+export type AndroidSettingsSection = 'models' | 'skills' | 'logs';
 
 export type AndroidChatView =
   | { surface: ChatSurface }

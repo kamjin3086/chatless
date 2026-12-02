@@ -10,18 +10,26 @@
  *
  * This is the same list the desktop shows, with the affordances the skill actually allows
  * (`skillCapabilities` answers that once for every surface): a built-in skill gets a word
- * about what it is, not a switch that does nothing.
+ * about what it is, not a switch that does nothing. Titles come from `skillDisplayName`, so a
+ * built-in reads in the phone's language and is not cut off mid-word.
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronRight, Puzzle, RotateCcw } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useSkillStore } from '@/store/skillStore';
 import { getSkillManager } from '@/lib/skills';
 import type { Skill } from '@/lib/skills/types';
-import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { SkillDetailDialog } from '@/components/skills/SkillDetailDialog';
 import { skillCapabilities } from '@/components/skills/skillCapabilities';
-import { cn } from '@/lib/utils';
+import { skillDisplayName } from '@/components/skills/skillDisplayName';
+import {
+  SettingsEmpty,
+  SettingsSectionHeader,
+  SettingsSectionHint,
+  SettingsSkeletons,
+  settingsRowClass,
+} from './androidSettingsChrome';
 
 export function AndroidSkillsSection() {
   const t = useTranslation();
@@ -58,71 +66,82 @@ export function AndroidSkillsSection() {
     setDetail(null);
   }, []);
 
+  const openDetail = useCallback(
+    (skill: Skill) => {
+      // The dialog is shared with the desktop and prints `skill.name`; on the phone that name is
+      // the model-facing English one, so the entry it opens carries the title the reader was
+      // shown. Nothing else about the skill is rewritten.
+      setDetail({ ...skill, name: skillDisplayName(skill, t) });
+    },
+    [t],
+  );
+
   return (
-    <div className="flex min-h-0 flex-col gap-3 p-3">
-      <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-          {t('androidSettings.skillsHint')}
-        </p>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={refreshing || isLoading}
-          onClick={() => void refresh()}
-        >
-          {t('skills.refresh')}
-        </Button>
-      </div>
+    <div className="flex min-h-0 flex-col p-4">
+      <SettingsSectionHeader
+        title={t('androidSettings.skills')}
+        action={{
+          icon: RotateCcw,
+          label: t('skills.refresh'),
+          onClick: () => void refresh(),
+          busy: refreshing,
+          disabled: refreshing,
+        }}
+      />
+      <SettingsSectionHint>
+        {t('androidSettings.skillsHint')}
+      </SettingsSectionHint>
 
-      {skills.length === 0 && !isLoading && (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          {t('androidSettings.skillsEmpty')}
-        </p>
-      )}
-
-      <ul className="flex flex-col gap-2 pb-4">
-        {skills.map((skill) => {
-          const caps = skillCapabilities(skill);
-          return (
-            <li key={skill.id}>
-              <div
-                className={cn(
-                  'glass-surface flex items-start gap-2 rounded-xl border border-border/60 p-3',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setDetail(skill)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium">
-                      {skill.name || skill.id}
-                    </span>
-                    {caps.isBuiltin && (
-                      <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">
-                        {t('skills.builtin')}
+      {isLoading && skills.length === 0 ? (
+        <SettingsSkeletons />
+      ) : skills.length === 0 ? (
+        <SettingsEmpty icon={Puzzle} text={t('androidSettings.skillsEmpty')} />
+      ) : (
+        <ul className="flex flex-col gap-2.5 pb-4">
+          {skills.map((skill) => {
+            const caps = skillCapabilities(skill);
+            return (
+              <li key={skill.id}>
+                <div className={settingsRowClass}>
+                  <button
+                    type="button"
+                    onClick={() => openDetail(skill)}
+                    className="flex min-w-0 flex-1 items-start gap-2 text-start"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start gap-2">
+                        <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug text-slate-900 dark:text-slate-50">
+                          {skillDisplayName(skill, t)}
+                        </span>
+                        {caps.isBuiltin && (
+                          <span className="mt-0.5 shrink-0 rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-300">
+                            {t('skills.builtin')}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
-                    {skill.description}
-                  </span>
-                </button>
-                {caps.canToggleEnabled && (
-                  <Switch
-                    className="mt-1 shrink-0"
-                    checked={skill.enabled === true}
-                    onCheckedChange={(checked) => toggle(skill, checked)}
-                    aria-label={t('androidSettings.skillsToggle')}
-                  />
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                      <span className="mt-1 line-clamp-2 block text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {skill.description}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="mt-1 size-4 shrink-0 text-slate-400 dark:text-slate-500"
+                      aria-hidden
+                    />
+                  </button>
+                  {caps.canToggleEnabled && (
+                    <Switch
+                      className="mt-1 shrink-0"
+                      checked={skill.enabled === true}
+                      onCheckedChange={(checked) => toggle(skill, checked)}
+                      aria-label={t('androidSettings.skillsToggle')}
+                    />
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <SkillDetailDialog
         skill={detail}

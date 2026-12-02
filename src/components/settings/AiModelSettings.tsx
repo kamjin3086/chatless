@@ -8,7 +8,7 @@ import { CSS } from '@dnd-kit/utilities';
 // import { SettingsSectionHeader } from "./SettingsSectionHeader";
 // import { ModelCard } from "./ModelCard"; // 不再使用 ModelCard
 import { ProviderSettings } from "./ProviderSettings";
-import { ServerCog, GripVertical, ChevronDown, ChevronLeft, ChevronRight, FileDown, RotateCcw } from "lucide-react";
+import { ServerCog, GripVertical, ChevronDown, ChevronLeft, ChevronRight, Plus, RotateCcw } from "lucide-react";
 import { useChatStore } from "@/store/chatStore";
 import { specializedStorage } from "@/lib/storage";
 import {
@@ -37,7 +37,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useProviderManagement, ProviderWithStatus } from '@/hooks/useProviderManagement';
 import { cn } from "@/lib/utils"; // Assuming cn is used somewhere or will be
 import { AddProvidersDialog } from './AddProvidersDialog';
-import { exportAndroidLogs } from '@/lib/android/androidLogExport';
+import {
+  SettingsEmpty,
+  SettingsSectionHeader,
+  settingsRowClass,
+} from './androidSettingsChrome';
 import { useStableProviderIcon } from "./useStableProviderIcon";
 import { getHtmlLang, translate } from '@/i18n';
 import type { Locale, TranslationKey } from '@/i18n/types';
@@ -203,8 +207,10 @@ export const MobileProviderRow = React.memo(function MobileProviderRow({
       type="button"
       onClick={onOpen}
       className={cn(
-        "flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-start transition-colors active:bg-muted",
-        inUse ? "border-blue-500/40 bg-blue-500/[0.06]" : "border-border bg-background",
+        "flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 transition-colors",
+        settingsRowClass,
+        inUse &&
+          "border-blue-500/45 bg-blue-500/[0.06] dark:border-blue-400/35 dark:bg-blue-400/[0.09]",
       )}
     >
       <Image
@@ -313,37 +319,6 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
   }, [compact]);
   const inUseProviderName = conversationProviderName ?? lastUsedPair?.provider ?? null;
   const [openProviderName, setOpenProviderName] = useState<string | null>(null);
-  // 「日志导出」：手机不接 adb 时靠它把现场带走
-  const [exportingLogs, setExportingLogs] = useState(false);
-  const exportLogs = useCallback(async () => {
-    setExportingLogs(true);
-    try {
-      const outcome = await exportAndroidLogs();
-      switch (outcome.kind) {
-        case 'shared':
-          toast.success(t('androidLogs.shared'));
-          break;
-        case 'saved':
-          toast.success(t('androidLogs.saved').replace('{0}', outcome.name));
-          break;
-        case 'clipboard':
-          toast.success(t('androidLogs.copied'));
-          break;
-        case 'empty':
-          toast.info(t('androidLogs.empty'));
-          break;
-        case 'cancelled':
-          break;
-        default:
-          toast.error(t('androidLogs.failed'));
-      }
-    } catch (error) {
-      console.error('[androidLogs] 导出失败', error);
-      toast.error(t('androidLogs.failed'));
-    } finally {
-      setExportingLogs(false);
-    }
-  }, [t]);
   // 系统返回先收起服务详情、回到列表，而不是直接退出管理页。
   useEffect(() => {
     if (!compact || !openProviderName) return;
@@ -538,32 +513,29 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
       {compact ? (
         openProvider ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex shrink-0 items-center gap-1 border-b border-border px-1 py-1">
+            <div className="flex shrink-0 items-center gap-1 border-b border-slate-200/70 px-1 py-1 dark:border-white/[0.06]">
               <button
                 type="button"
                 onClick={() => setOpenProviderName(null)}
                 className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-slate-600 active:bg-muted dark:text-slate-300"
               >
                 <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
-                返回模型服务
+                {t('androidChat.backToProviders')}
               </button>
             </div>
             <div className="min-h-0 flex-1">{renderProviderDetail(openProvider)}</div>
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <h2 className="text-xs text-slate-500 dark:text-slate-400">{t('androidChat.providers')}</h2>
-              <button
-                type="button"
-                onClick={() => setStatusSweep((n) => n + 1)}
-                className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-slate-500 active:bg-muted dark:text-slate-400"
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                {t('provider.list.refresh')}
-              </button>
-            </div>
-            <ul className="space-y-2">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <SettingsSectionHeader
+              title={t('androidChat.providers')}
+              action={{
+                icon: RotateCcw,
+                label: t('provider.list.refresh'),
+                onClick: () => setStatusSweep((n) => n + 1),
+              }}
+            />
+            <ul className="mt-4 flex flex-col gap-2.5">
               {mobileProviders.map((provider) => (
                 <li key={provider.name}>
                   <MobileProviderRow
@@ -575,16 +547,15 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
               ))}
             </ul>
             {mobileProviders.length === 0 && !isLoading && (
-              <div className="px-3 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                {t('chatStarter.noProvider')}
-              </div>
+              <SettingsEmpty icon={ServerCog} text={t('chatStarter.noProvider')} />
             )}
             <AddProvidersDialog
               open={providerPickerOpen}
               onOpenChange={setProviderPickerOpen}
               compact
               trigger={
-                <Button type="button" variant="outline" className="mt-3 h-12 w-full">
+                <Button type="button" variant="outline" className="mt-3.5 h-12 w-full gap-2 text-[15px]">
+                  <Plus className="size-4 shrink-0" aria-hidden="true" />
                   {t('chatStarter.addProvider')}
                 </Button>
               }
@@ -677,19 +648,6 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
         <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
           {renderProviderDetail(selectedProvider)}
         </div>
-      )}
-
-      {compact && (
-        // 临时调试用：手机不接 adb 时，这是把日志带出手机的唯一入口。
-        <button
-          type="button"
-          onClick={() => void exportLogs()}
-          disabled={exportingLogs}
-          className="fixed bottom-24 right-4 z-50 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-background/95 px-4 text-sm text-foreground shadow-lg backdrop-blur active:scale-[0.98] disabled:opacity-60"
-        >
-          <FileDown className="size-4 shrink-0" aria-hidden="true" />
-          {exportingLogs ? t('androidLogs.exporting') : t('androidLogs.export')}
-        </button>
       )}
     </div>
   );
