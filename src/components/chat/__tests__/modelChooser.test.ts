@@ -84,6 +84,12 @@ beforeEach(() => {
 });
 
 const model = { name: 'Model-$&-V1', label: 'My model label', aliases: [] };
+const offModel = {
+  name: 'Model-off',
+  label: 'My disabled model',
+  aliases: [],
+  enabled: false,
+};
 const provider: ProviderMetadata = {
   name: 'Provider-Custom',
   displayName: 'My provider label',
@@ -131,6 +137,79 @@ function selectorContentProps(): ComponentProps<typeof ModelSelectContent> {
     throw new Error('ModelSelector did not render ModelSelectContent');
   return props;
 }
+
+/**
+ * What the chooser is offering right now, taken from the props it hands its own
+ * dropdown - the list the user scrolls is this and nothing else.
+ */
+function offeredGroups(allMetadata: ProviderMetadata[]): ProviderMetadata[] {
+  renderSelector(allMetadata);
+  const props = vi.mocked(ModelSelectContent).mock.lastCall?.[0];
+  if (!props)
+    throw new Error('ModelSelector did not render ModelSelectContent');
+  return props.filteredModels;
+}
+
+/**
+ * The dropdown body for the groups the chooser offers. A search query is what
+ * expands every provider group in `ModelList`; the list itself does no filtering.
+ */
+function renderModelList(models: ProviderMetadata[]): string {
+  return renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(ModelList, {
+        models,
+        globalDefaultModel: null,
+        currentModelId: null,
+        searchQuery: 'Model',
+        onSetDefault: vi.fn(),
+      }),
+    ),
+  );
+}
+
+describe('chat model chooser enablement', () => {
+  /** One provider with a model on, one with nothing enabled, one hidden. */
+  const mixed: Array<ProviderMetadata & { isVisible?: boolean }> = [
+    { ...provider, name: 'On', models: [model, { ...offModel }] },
+    { ...provider, name: 'Off', models: [{ ...offModel }] },
+    {
+      ...provider,
+      name: 'Hidden',
+      isVisible: false,
+      models: [{ ...model }],
+    },
+  ];
+
+  it('offers enabled models and drops the ones the user turned off', () => {
+    const offered = offeredGroups(mixed);
+    expect(offered.map((group) => group.name)).toEqual(['On', 'Off']);
+    expect(offered.map((group) => group.models.map((m) => m.name))).toEqual([
+      ['Model-$&-V1'],
+      [],
+    ]);
+  });
+
+  it('keeps a provider with nothing enabled on offer as a row that cannot be picked', () => {
+    const offered = offeredGroups(mixed);
+
+    mocks.locale = 'zh';
+    const zh = renderModelList(offered);
+    expect(zh).toContain('data-model-value="On::Model-$&amp;-V1"');
+    expect(zh).not.toContain('data-model-value="Off::Model-off"');
+    // The provider is still there, labelled as needing a choice, and the row is
+    // not selectable: nothing can be sent with it.
+    expect(zh).toContain('aria-disabled="true"');
+    expect(zh).toContain('选择模型');
+
+    mocks.locale = 'en';
+    const en = renderModelList(offered);
+    expect(en).toContain('Choose model');
+    expect(en).not.toContain('选择模型');
+  });
+});
 
 describe('chat model chooser locale', () => {
   it('renders trigger, tab, and accessible search action copy in the selected language', () => {

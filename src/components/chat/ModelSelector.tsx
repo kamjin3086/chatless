@@ -13,7 +13,7 @@ import { ModelSelectContent } from './ModelSelectContent';
 import { ModelParametersDialog } from './ModelParametersDialog';
 import { PROVIDER_ICON_EXTS, getResolvedUrlForBase, isUrlKnownMissing, getModelBrandLogoSrc, prewarmModelBrandLogos } from '@/lib/utils/logoService';
 import { generateAvatarDataUrl } from '@/lib/avatar';
-import { selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
+import { selectPickableModels, isModelPickable, selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
 import { translate } from '@/i18n';
 import { useLocaleStore } from '@/store/localeStore';
 
@@ -181,10 +181,18 @@ export function ModelSelector({
   }, [sortedMetadata]);
 
   const filteredModels = useMemo(() => {
-    const query = searchQuery.toLowerCase();
-    if (!query) return visibleProviders;
+    // Only the models the user left enabled are on offer. A provider that is left
+    // with none is still listed: `ModelList` renders its group as the row that says
+    // nothing is enabled yet, which keeps a configured provider from vanishing.
+    const offered = visibleProviders.map(provider => ({
+      ...provider,
+      models: selectPickableModels(provider.models)
+    }));
 
-    return visibleProviders.map(provider => ({
+    const query = searchQuery.toLowerCase();
+    if (!query) return offered;
+
+    return offered.map(provider => ({
       ...provider,
       models: provider.models.filter(modelMeta =>
         modelMeta.name.toLowerCase().includes(query) ||
@@ -199,7 +207,8 @@ export function ModelSelector({
     if (!visibleProviders) return result;
     recentModels.forEach(({ provider, modelId }) => {
       const p = visibleProviders.find(v => v.name === provider);
-      const m = p?.models.find(mm => mm.name === modelId);
+      // A model that has since been turned off is not something to offer again.
+      const m = p?.models.find(mm => mm.name === modelId && isModelPickable(mm));
       if (p && m) result.push({ provider: p, model: m });
     });
     return result;

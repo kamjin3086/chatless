@@ -111,28 +111,42 @@ export function ModelList({
               />
             </button>
             {expanded &&
-              provider.models.map((model) => (
-                <SelectItem
-                  key={`${provider.name}::${model.name}`}
-                  value={`${provider.name}::${model.name}`}
-                  className="p-0 m-0 pr-7 rounded-md"
+              (provider.models.length === 0 ? (
+                // A provider with nothing enabled stays on offer so the one the user
+                // configured does not look missing. The row says what is missing is a
+                // choice, and it is deliberately not a SelectItem: nothing here can be
+                // picked or reached by the keyboard.
+                <div
+                  aria-disabled="true"
+                  className="flex w-full items-center h-8 pl-6 pr-2 text-[13px] text-slate-400 dark:text-slate-500"
                 >
-                  <div className="pl-6 w-full">
-                    <ModelSelectItem
-                      provider={provider}
-                      model={model}
-                      isDefault={globalDefaultModel === `${provider.name}/${model.name}`}
-                      isSelected={
-                        currentSelection
-                          ? currentSelection === `${provider.name}::${model.name}`
-                          : currentModelId === model.name
-                      }
-                      onSetDefault={onSetDefault}
-                      onOpenParameters={onOpenParameters}
-                    />
-                  </div>
-                </SelectItem>
-              ))}
+                  {translate(locale, 'chatStarter.chooseModel')}
+                </div>
+              ) : (
+                provider.models.map((model) => (
+                  <SelectItem
+                    key={`${provider.name}::${model.name}`}
+                    value={`${provider.name}::${model.name}`}
+                    className="p-0 m-0 pr-7 rounded-md"
+                  >
+                    <div className="pl-6 w-full">
+                      <ModelSelectItem
+                        provider={provider}
+                        model={model}
+                        isDefault={globalDefaultModel === `${provider.name}/${model.name}`}
+                        isSelected={
+                          currentSelection
+                            ? currentSelection === `${provider.name}::${model.name}`
+                            : currentModelId === model.name
+                        }
+                        onSetDefault={onSetDefault}
+                        onOpenParameters={onOpenParameters}
+                      />
+                    </div>
+                  </SelectItem>
+                ))
+              )
+            )}
           </SelectGroup>
         );
       })}
