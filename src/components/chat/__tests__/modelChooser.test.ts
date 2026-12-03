@@ -1,6 +1,8 @@
 import React, { createElement } from 'react';
 import type { ComponentProps, MouseEvent, PropsWithChildren } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   afterAll,
   beforeAll,
@@ -16,6 +18,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';
+import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
 import { RecentModelsList } from '../RecentModelsList';
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +56,9 @@ vi.mock('@/store/providerMetaStore', () => ({
 vi.mock('@/components/ui/sonner', () => ({ toast: mocks.toast }));
 vi.mock('../ModelParametersDialog', () => ({
   ModelParametersDialog: () => null,
+}));
+vi.mock('@/components/settings/ModelEnablementDialog', () => ({
+  ModelEnablementDialog: vi.fn(() => null),
 }));
 
 // Render the portalled copy in Node while keeping the chooser components and tabs real.
@@ -113,7 +119,11 @@ function renderSelector(
   );
 }
 
-function renderContent(searchQuery: string, loading = false) {
+function renderContent(
+  searchQuery: string,
+  loading = false,
+  extra: Partial<ComponentProps<typeof ModelSelectContent>> = {},
+) {
   return renderToStaticMarkup(
     createElement(ModelSelectContent, {
       filteredModels: [],
@@ -126,6 +136,7 @@ function renderContent(searchQuery: string, loading = false) {
       onOpenChange: vi.fn(),
       onRefresh: vi.fn(),
       loading,
+      ...extra,
     }),
   );
 }
@@ -199,15 +210,105 @@ describe('chat model chooser enablement', () => {
     const zh = renderModelList(offered);
     expect(zh).toContain('data-model-value="On::Model-$&amp;-V1"');
     expect(zh).not.toContain('data-model-value="Off::Model-off"');
-    // The provider is still there, labelled as needing a choice, and the row is
-    // not selectable: nothing can be sent with it.
-    expect(zh).toContain('aria-disabled="true"');
+    // The provider is still there, labelled as needing a choice, and the row now
+    // opens the panel for that provider - it is still not a selectable model.
+    expect(zh).not.toContain('aria-disabled="true"');
+    expect(zh).toContain('data-enablement-provider="Off"');
     expect(zh).toContain('选择模型');
 
     mocks.locale = 'en';
     const en = renderModelList(offered);
     expect(en).toContain('Choose model');
     expect(en).not.toContain('选择模型');
+  });
+});
+
+describe('opening the enablement panel from the chooser (#282)', () => {
+  /** The same offer as above: one provider with a model on, one with nothing on. */
+  const mixed: ProviderMetadata[] = [
+    { ...provider, name: 'On', models: [model, { ...offModel }] },
+    { ...provider, name: 'Off', models: [{ ...offModel }] },
+  ];
+
+  function renderList(models: ProviderMetadata[]): string {
+    return renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ModelList, {
+          models,
+          globalDefaultModel: null,
+          currentModelId: null,
+          searchQuery: 'Model',
+          onSetDefault: vi.fn(),
+          onOpenPanel: vi.fn(),
+        }),
+      ),
+    );
+  }
+
+  /** The tab the footer entry asks for, read off the rendered row. */
+  function footerProvider(markup: string): string {
+    const match = markup.match(/data-enablement-provider="([^"]*)"/);
+    if (!match) throw new Error('the dropdown has no row that opens the panel');
+    return match[1] ?? '';
+  }
+
+  it('names the provider of the current model when nothing else does', () => {
+    mocks.locale = 'en';
+    expect(
+      footerProvider(
+        renderContent('', false, { currentSelection: 'Off::Model-off' }),
+      ),
+    ).toBe('Off');
+    // No current model, so no tab: the panel opens on its first provider.
+    expect(footerProvider(renderContent(''))).toBe('');
+    expect(renderContent('')).toContain('Manage models');
+  });
+
+  it('opens the greyed row on its own provider', () => {
+    const markup = renderList(
+      mixed.map((group) => ({
+        ...group,
+        models: group.name === 'Off' ? [] : group.models,
+      })),
+    );
+    expect(markup).toContain('data-enablement-provider="Off"');
+    // Still nothing to pick: the row is not a SelectItem.
+    expect(markup).not.toContain('data-model-value="Off::Model-off"');
+  });
+
+  /**
+   * The panel is fed from what the chooser already holds - every visible provider
+   * with its full rows, including the ones the dropdown hides - so opening it
+   * asks for nothing.
+   */
+  it('hands the panel the loaded list, enablement flags included', () => {
+    renderSelector(mixed);
+    const props = vi.mocked(ModelEnablementDialog).mock.lastCall?.[0];
+    if (!props) throw new Error('the chooser does not hold the panel');
+
+    expect(props.open).toBe(false);
+    expect(props.providers.map((entry) => entry.name)).toEqual(['On', 'Off']);
+    expect(
+      props.providers
+        .find((entry) => entry.name === 'On')
+        ?.models.map((entry) => entry.name),
+    ).toEqual(['Model-$&-V1', 'Model-off']);
+  });
+
+  it('opens one of them at a time, from one value', () => {
+    // The popper and the dialog read the same value, and neither is held in a
+    // second piece of state: asking for the panel is what shuts the dropdown.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelSelector.tsx'),
+      'utf8',
+    );
+    expect(source).toContain("open={chooserView.kind === 'dropdown'}");
+    expect(source).toContain("open={chooserView.kind === 'panel'}");
+    // Only the view factory asks for the panel, so no entry can shut the popper
+    // by hand and miss it.
+    expect(source).toContain('setChooserView(modelPanelView(');
   });
 });
 

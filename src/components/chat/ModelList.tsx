@@ -8,6 +8,7 @@ import { Bot, Search } from "lucide-react";
 import type { ProviderMetadata } from "@/lib/metadata/types";
 import { cn } from "@/lib/utils";
 import { ProviderGlyph } from "./ProviderGlyph";
+import { providerNameFromSelection } from "./modelChooserPanel";
 import { translate } from "@/i18n";
 import { useLocaleStore } from "@/store/localeStore";
 
@@ -19,6 +20,17 @@ interface ModelListProps {
   searchQuery: string;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
   onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
+  /**
+   * The panel that decides which models are on offer (#282), asked for by the row
+   * that says a provider has nothing enabled. It names that provider's tab.
+   */
+  onOpenPanel?: (providerName: string) => void;
+  /**
+   * Which provider group the user opened, so the entry that opens the panel can
+   * open the tab they are looking at. Only an opening is reported: a closed group
+   * is not what is in view, and collapsing one leaves the last opened standing.
+   */
+  onProviderInView?: (providerName: string) => void;
 }
 
 export function ModelList({
@@ -29,13 +41,15 @@ export function ModelList({
   searchQuery,
   onSetDefault,
   onOpenParameters,
+  onOpenPanel,
+  onProviderInView,
 }: ModelListProps) {
   const locale = useLocaleStore((state) => state.locale);
   const [expandedProviders, setExpandedProviders] = useState<Set<string>>(() => {
     const initial = new Set<string>();
-    if (currentSelection && currentSelection.includes("::")) {
-      const providerName = currentSelection.split("::")[0];
-      if (providerName) initial.add(providerName);
+    const selectedProvider = providerNameFromSelection(currentSelection);
+    if (selectedProvider) {
+      initial.add(selectedProvider);
     } else if (currentModelId) {
       const provider = models.find((p) => p.models.some((m) => m.name === currentModelId));
       if (provider) initial.add(provider.name);
@@ -44,8 +58,7 @@ export function ModelList({
   });
 
   React.useEffect(() => {
-    if (!currentSelection || !currentSelection.includes("::")) return;
-    const providerName = currentSelection.split("::")[0];
+    const providerName = providerNameFromSelection(currentSelection);
     if (!providerName) return;
     setExpandedProviders((prev) => {
       if (prev.has(providerName)) return prev;
@@ -56,6 +69,8 @@ export function ModelList({
   }, [currentSelection]);
 
   const toggleProvider = (name: string) => {
+    const opening = !expandedProviders.has(name);
+    if (opening) onProviderInView?.(name);
     setExpandedProviders((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -114,14 +129,17 @@ export function ModelList({
               (provider.models.length === 0 ? (
                 // A provider with nothing enabled stays on offer so the one the user
                 // configured does not look missing. The row says what is missing is a
-                // choice, and it is deliberately not a SelectItem: nothing here can be
-                // picked or reached by the keyboard.
-                <div
-                  aria-disabled="true"
-                  className="flex w-full items-center h-8 pl-6 pr-2 text-[13px] text-slate-400 dark:text-slate-500"
+                // choice, and it opens the panel that makes it - the one thing left
+                // to do with that provider here. It is deliberately not a SelectItem:
+                // there is no model on this row to pick.
+                <button
+                  type="button"
+                  data-enablement-provider={provider.name}
+                  className="flex w-full items-center h-8 pl-6 pr-2 rounded-md text-left text-[13px] text-slate-400 dark:text-slate-500 hover:bg-slate-100/80 dark:hover:bg-white/5 cursor-pointer"
+                  onClick={() => onOpenPanel?.(provider.name)}
                 >
                   {translate(locale, 'chatStarter.chooseModel')}
-                </div>
+                </button>
               ) : (
                 provider.models.map((model) => (
                   <SelectItem

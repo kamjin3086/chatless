@@ -11,6 +11,13 @@ import { ModelBrandLogo } from './ModelBrandLogo';
 import { toast } from "@/components/ui/sonner";
 import { ModelSelectContent } from './ModelSelectContent';
 import { ModelParametersDialog } from './ModelParametersDialog';
+import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
+import {
+  CHOOSER_CLOSED,
+  CHOOSER_DROPDOWN,
+  modelPanelView,
+  type ModelChooserView,
+} from './modelChooserPanel';
 import { PROVIDER_ICON_EXTS, getResolvedUrlForBase, isUrlKnownMissing, getModelBrandLogoSrc, prewarmModelBrandLogos } from '@/lib/utils/logoService';
 import { generateAvatarDataUrl } from '@/lib/avatar';
 import { selectPickableModels, isModelPickable, selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
@@ -62,6 +69,13 @@ export function ModelSelector({
     modelId: string;
     modelLabel?: string;
   } | null>(null);
+  /**
+   * What the chooser is showing, in one value: the dropdown and the enablement
+   * panel are never both up, and neither is closed by hand - see
+   * `modelChooserPanel`.
+   */
+  const [chooserView, setChooserView] =
+    useState<ModelChooserView>(CHOOSER_CLOSED);
 
   useEffect(() => {
     (async () => {
@@ -248,6 +262,12 @@ export function ModelSelector({
   const [useProviderIcon] = useState(false);
 
   const handleOpenChange = (open: boolean) => {
+    setChooserView((current) => {
+      // A panel request already shut the dropdown; the popper closing itself on
+      // the way out is not the panel going away.
+      if (!open && current.kind === 'panel') return current;
+      return open ? CHOOSER_DROPDOWN : CHOOSER_CLOSED;
+    });
     if (open) {
       // 后台预热当前可见 provider 的品牌 logo（非阻塞）
       try {
@@ -299,6 +319,16 @@ export function ModelSelector({
   const handleOpenParameters = (providerName: string, modelId: string, modelLabel?: string) => {
     setSelectedModelForParams({ providerName, modelId, modelLabel });
     setParametersDialogOpen(true);
+  };
+
+  /**
+   * A dropdown entry asking for the enablement panel (#282). The one value shuts
+   * the dropdown with it, and the search query goes with the dropdown so the next
+   * open shows the whole list again.
+   */
+  const handleOpenPanel = (providerName: string | null) => {
+    setSearchQuery('');
+    setChooserView(modelPanelView(providerName));
   };
 
   // const getCurrentModelDisplayText = () => {
@@ -430,6 +460,7 @@ export function ModelSelector({
     <>
       <Select
         value={selectValue}
+        open={chooserView.kind === 'dropdown'}
         onValueChange={handleInternalModelChange}
         disabled={disabled}
         onOpenChange={handleOpenChange}
@@ -455,6 +486,7 @@ export function ModelSelector({
           onRefresh={handleRefreshModels}
           onOpenChange={handleOpenChange}
           onOpenParameters={handleOpenParameters}
+          onOpenPanel={handleOpenPanel}
           loading={loading}
         />
       </Select>
@@ -466,6 +498,23 @@ export function ModelSelector({
         providerName={selectedModelForParams?.providerName || ''}
         modelId={selectedModelForParams?.modelId || ''}
         modelLabel={selectedModelForParams?.modelLabel}
+      />
+
+      {/*
+        The panel that decides which models are on offer, fed from the list the
+        chooser already holds - every visible provider with its full set of model
+        rows and their enablement flags, not the picked subset the dropdown shows.
+        Opening it therefore asks the network for nothing.
+      */}
+      <ModelEnablementDialog
+        open={chooserView.kind === 'panel'}
+        onOpenChange={(open) => {
+          if (!open) setChooserView(CHOOSER_CLOSED);
+        }}
+        providers={visibleProviders}
+        providerName={
+          chooserView.kind === 'panel' ? chooserView.providerName : null
+        }
       />
     </>
   );
