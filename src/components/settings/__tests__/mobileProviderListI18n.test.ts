@@ -2,7 +2,8 @@ import React, { createElement, type PropsWithChildren } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderWithStatus } from '@/hooks/useProviderManagement';
-import type { Locale } from '@/i18n/types';
+import type { Locale, TranslationKey } from '@/i18n/types';
+import { translate } from '@/i18n';
 import { AiModelSettings, MobileProviderRow } from '../AiModelSettings';
 
 const state = vi.hoisted(() => ({ locale: 'zh' as Locale }));
@@ -90,15 +91,21 @@ describe('mobile model-service list', () => {
       expect(html).not.toContain('<select');
       expect(html).toContain(heading);
       expect(html).toContain(refresh);
-      // 手机不接 adb 时，右下角这个按钮是把日志带出手机的唯一入口。
-      expect(html).toContain(locale === 'zh' ? '日志导出' : 'Export logs');
+      // 日志导出在设置面上有自己的位置（#272），不再以一个悬浮按钮压在服务列表上。
+      expect(html).not.toContain(
+        translate(locale, 'androidLogs.export' as TranslationKey),
+      );
     },
   );
 
-  it('keeps the log button off the desktop page', () => {
-    const desktop = renderToStaticMarkup(createElement(AiModelSettings));
-    expect(desktop).not.toContain('日志导出');
-    expect(desktop).not.toContain('Export logs');
+  it('names the way back in the reader language, not only in Chinese', () => {
+    // 这一句以前写死在组件里，英文界面会直接露出中文。
+    expect(
+      translate('zh', 'androidChat.backToProviders' as TranslationKey),
+    ).toMatch(/[\u4e00-\u9fff]/);
+    expect(
+      translate('en', 'androidChat.backToProviders' as TranslationKey),
+    ).not.toMatch(/[\u4e00-\u9fff]/);
   });
 
   it.each([

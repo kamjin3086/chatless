@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { inferStrategyFromModelId, type StrategyValue } from "@/lib/provider/strategyInference";
 import { isNoKeyProvider, NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS } from "@/lib/provider/modelFetchPolicy";
+import { cn } from "@/lib/utils";
 
 interface ProviderModelListProps {
   provider: ProviderWithStatus;
@@ -30,13 +31,19 @@ interface ProviderModelListProps {
   onModelApiKeyChange: (modelName: string, apiKey: string) => void;
   onModelApiKeyBlur: (modelName: string) => void;
   onOpenParameters: (modelId: string, modelLabel?: string) => void;
+  /**
+   * The phone shows this list inside a pane about a third of the desktop's detail column, in a
+   * page that scrolls as a whole. So the toolbar wraps into rows, the tools carry labels rather
+   * than hover tooltips - a phone has no hover - and the list is not given its own scroll box.
+   */
+  compact?: boolean;
 }
 
 export function ProviderModelList(props: ProviderModelListProps) {
   const {
     provider, modelsForDisplay, modelSearch, setModelSearch,
     showApiKeyFields, localModelApiKeys, setLocalModelApiKeys,
-    onModelApiKeyChange, onModelApiKeyBlur, onOpenParameters,
+    onModelApiKeyChange, onModelApiKeyBlur, onOpenParameters, compact,
   } = props;
 
   const t = useTranslation();
@@ -183,6 +190,16 @@ export function ProviderModelList(props: ProviderModelListProps) {
     })();
   }, [provider.name, provider.requiresApiKey]);
 
+  // 工具按钮：桌面上是悬停提示的图标钮，手机上要有标签和 44dp 的命中区。
+  const toolButton = (active: boolean) =>
+    cn(
+      'shrink-0 flex items-center justify-center rounded-lg transition-colors',
+      compact ? 'h-11 min-w-11 gap-1.5 px-3 text-[13px]' : 'h-8 w-8',
+      active
+        ? 'bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200'
+        : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10',
+    );
+
   const renderItem = (model: ModelMetadata) => (
     <div key={model.name} className="flex items-center gap-2 w-full">
       {batchMode && isMultiStrategyProvider && (
@@ -190,6 +207,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
       )}
       <div className="flex-1 min-w-0">
       <ProviderModelItem
+      compact={compact}
       providerName={provider.name}
       model={model}
       showApiKeyFields={showApiKeyFields}
@@ -410,27 +428,39 @@ export function ProviderModelList(props: ProviderModelListProps) {
   }, [page, safePage]);
 
   return (
-    <div ref={rootRef} className="flex flex-col flex-1 min-h-0 h-full overflow-hidden gap-2">
-      <div className="flex items-center gap-2 shrink-0 min-h-8">
-        <h3 className="text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400 shrink-0">{t('provider.models.title')}</h3>
+    <div
+      ref={rootRef}
+      className={cn(
+        'flex flex-col flex-1 min-h-0 h-full overflow-hidden gap-2',
+        compact && 'h-auto overflow-visible',
+      )}
+    >
+      <div className={cn('flex items-center gap-2 shrink-0 min-h-8', compact && 'flex-wrap gap-y-2 min-h-0')}>
+        <h3 className={cn('text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400 shrink-0', compact && 'text-[13px]')}>{t('provider.models.title')}</h3>
         {modelsForDisplay.length > 0 && (
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-0.5">
+            <div className={cn('flex items-center gap-0.5', compact && 'gap-1')}>
               <button
                 type="button"
-                className="w-6 h-6 flex items-center justify-center rounded-md disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors"
+                className={cn(
+                  'w-6 h-6 flex items-center justify-center rounded-md disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors',
+                  compact && 'size-11',
+                )}
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 title={t('provider.models.previousPage')}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="px-0.5 h-6 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 min-w-[36px] tabular-nums">
+              <span className={cn('px-0.5 h-6 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 min-w-[36px] tabular-nums', compact && 'h-11 text-sm')}>
                 {safePage} / {totalPages}
               </span>
               <button
                 type="button"
-                className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className={cn(
+                  'w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors',
+                  compact && 'size-11',
+                )}
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 title={t('provider.models.nextPage')}
@@ -438,7 +468,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+            <span className={cn('text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap', compact && 'text-[13px] text-slate-500 dark:text-slate-400')}>
               {formatProviderModelCount(t, total)}
             </span>
             {batchMode && isMultiStrategyProvider && (
@@ -468,7 +498,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
           </div>
         )}
         {searchVisible && (
-          <div className="relative flex-1 min-w-[8rem] max-w-xs">
+          <div className={cn('relative flex-1 min-w-[8rem] max-w-xs', compact && 'basis-full max-w-none')}>
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               ref={searchRef}
@@ -481,11 +511,17 @@ export function ProviderModelList(props: ProviderModelListProps) {
                 }
               }}
               placeholder={t('provider.models.filter')}
-              className="w-full h-8 pl-7 pr-7 text-sm rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/80 dark:bg-slate-800/50 focus:outline-none focus:ring-2 focus:ring-blue-500/15 focus:border-blue-400/50"
+              className={cn(
+                'w-full h-8 pl-7 pr-7 text-sm rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/80 dark:bg-slate-800/50 focus:outline-none focus:ring-2 focus:ring-blue-500/15 focus:border-blue-400/50',
+                compact && 'h-12 pl-10 pr-11 text-[15px] rounded-xl',
+              )}
             />
             <button
               type="button"
-              className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-md"
+              className={cn(
+                'absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-md',
+                compact && 'size-11 right-0',
+              )}
               title={t('provider.models.closeSearch')}
               onClick={() => {
                 setModelSearch("");
@@ -496,7 +532,13 @@ export function ProviderModelList(props: ProviderModelListProps) {
             </button>
           </div>
         )}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-0.5" data-model-tools>
+        <div
+          data-model-tools
+          className={cn(
+            'ml-auto flex flex-wrap items-center justify-end gap-0.5',
+            compact && 'ml-0 basis-full justify-start gap-2',
+          )}
+        >
           {modelsForDisplay.length > 0 && (
             <>
               <button
@@ -505,55 +547,63 @@ export function ProviderModelList(props: ProviderModelListProps) {
                   if (searchVisible && !modelSearch.trim()) setSearchOpen(false);
                   else setSearchOpen(true);
                 }}
-                className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${searchVisible ? "bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200" : "text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"}`}
+                className={toolButton(searchVisible)}
                 title={t('provider.models.filter')}
               >
                 <Search className="w-3.5 h-3.5" />
+                {compact && t('provider.models.filterShort')}
               </button>
               <button
                 type="button"
                 onClick={() => setFilterThinking((v) => !v)}
-                className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${filterThinking ? "bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200" : "text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"}`}
+                className={toolButton(filterThinking)}
                 title={t('provider.models.filterReasoning')}
               >
                 <Brain className="w-3.5 h-3.5" />
+                {compact && t('provider.models.reasoningShort')}
               </button>
               <button
                 type="button"
                 onClick={() => setFilterTools((v) => !v)}
-                className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${filterTools ? "bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200" : "text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"}`}
+                className={toolButton(filterTools)}
                 title={t('provider.models.filterTools')}
               >
                 <Workflow className="w-3.5 h-3.5" />
+                {compact && t('provider.models.toolsShort')}
               </button>
               <button
                 type="button"
                 onClick={() => setFilterVision((v) => !v)}
-                className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${filterVision ? "bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200" : "text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"}`}
+                className={toolButton(filterVision)}
                 title={t('provider.models.filterVision')}
               >
                 <Camera className="w-3.5 h-3.5" />
+                {compact && t('provider.models.visionShort')}
               </button>
             </>
           )}
           <button
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className={cn(
+              'flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors',
+              compact ? 'h-11 min-w-11 gap-1.5 px-3 text-[13px]' : 'h-8 w-8',
+            )}
             onClick={refreshModels}
             title={t('provider.models.refresh')}
           >
             <RefreshCw className="w-3.5 h-3.5" />
+            {compact && t('provider.models.refreshShort')}
           </button>
           {isMultiStrategyProvider && modelsForDisplay.length > 0 && (
             <Button
               variant="outline"
-              className="h-8 px-2.5 text-xs rounded-lg"
+              className={cn('h-8 px-2.5 text-xs rounded-lg', compact && 'h-11 px-4 text-[13px] rounded-xl')}
               onClick={() => setBatchMode((v) => !v)}
             >
               {batchMode ? t('provider.models.exitBatch') : t('provider.models.batch')}
             </Button>
           )}
           {!batchMode && !isOllama && (
-            <ProviderAddModelDialog providerName={provider.name} onAdded={() => setModelSearch("")} />
+            <ProviderAddModelDialog compact={compact} providerName={provider.name} onAdded={() => setModelSearch('')} />
           )}
           {isMultiStrategyProvider && batchMode && (
             <>
@@ -603,7 +653,10 @@ export function ProviderModelList(props: ProviderModelListProps) {
         </div>
       </div>
 
-      <div ref={listAreaRef} className="flex-1 min-h-0 overflow-hidden pb-4">
+      <div
+        ref={listAreaRef}
+        className={cn('flex-1 min-h-0 overflow-hidden pb-4', compact && 'overflow-visible')}
+      >
         {modelsForDisplay && modelsForDisplay.length > 0 ? (
           total === 0 ? (
             <div className="px-1 py-10 text-center">

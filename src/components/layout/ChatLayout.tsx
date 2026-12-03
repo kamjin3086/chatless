@@ -4,8 +4,9 @@ import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } f
 import StorageUtil from '@/lib/storage';
 import { useUiPreferences } from '@/store/uiPreferences';
 import { cn } from "@/lib/utils";
-import { X, Archive, Clock, FolderPlus, Star, RotateCcw, Plus, ArrowLeft, Settings } from 'lucide-react';
+import { X, Archive, Clock, FolderPlus, Star, RotateCcw, Plus, Settings } from 'lucide-react';
 import { IconButton } from '@/components/ui/icon-button';
+import { AndroidSettingsSurface } from '@/components/settings/AndroidSettingsSurface';
 // import { SidebarHeader } from './SidebarHeader';
 import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { ConversationViewMenu } from '@/components/chat/ConversationViewMenu';
@@ -22,10 +23,8 @@ import { SearchInput } from '@/components/ui/search-input';
 import { RouteErrorBoundary } from '@/components/errors/RouteErrorBoundary';
 
 import { AndroidChatNavigationContext, useAndroidChatSurfaces } from '@/components/chat/androidChatNavigation';
-import dynamic from 'next/dynamic';
 import { isAndroidRuntime } from '@/lib/utils/runtimePlatform';
 
-const AiModelSettings = dynamic(() => import('@/components/settings/AiModelSettings').then((module) => module.AiModelSettings));
 
 interface ChatLayoutProps {
   children: React.ReactNode;
@@ -33,7 +32,7 @@ interface ChatLayoutProps {
 
 export function ChatLayout({ children }: ChatLayoutProps) {
   const android = isAndroidRuntime();
-  const { view, showConversations, showChat, openModelSettings, closeModelSettings } = useAndroidChatSurfaces(android);
+  const { view, showConversations, showChat, openSettings, openModelSettings, showSettingsSection, closeSettings } = useAndroidChatSurfaces(android);
   const collapseChatSidebar = useUiPreferences((s) => s.collapseChatSidebar);
   const setCollapseChatSidebar = useUiPreferences((s) => s.setCollapseChatSidebar);
   const [isSidebarOpen, setIsSidebarOpen] = useState(!collapseChatSidebar);
@@ -324,7 +323,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
   const drawerOpen = android && view.surface === 'conversations';
 
   return (
-    <AndroidChatNavigationContext.Provider value={android ? { showConversations, openModelSettings } : null}>
+    <AndroidChatNavigationContext.Provider value={android ? { showConversations, openModelSettings, openSettings } : null}>
       <SidebarContext.Provider value={{ isSidebarOpen, toggleSidebar, newConversation: handleNewChat }}>
       <div className="flex min-h-0 h-full relative">
         {/* Tap the chat again to put the drawer away. */}
@@ -366,7 +365,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
           {android && (
             <header className="app-topbar flex shrink-0 items-center justify-between border-b border-border px-3">
               <h1 className="text-base font-semibold">{t('androidChat.conversations')}</h1>
-              <IconButton icon={Settings} title={t('chatStarter.manageModels')} onClick={() => openModelSettings()} className="size-12" />
+              <IconButton icon={Settings} title={t('androidSettings.title')} onClick={() => openSettings()} className="size-12" />
             </header>
           )}
 
@@ -513,7 +512,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         <main
           className={cn(
             "flex-1 flex-col min-h-0 min-w-0 glass-surface",
-            android && view.surface === 'models' ? "hidden" : "flex",
+            android && view.surface === 'settings' ? "hidden" : "flex",
             // The drawer is over the chat: the chat stops taking taps until it is put away, so a
             // stray tap cannot answer a message that is already behind a panel.
             drawerOpen && 'pointer-events-none',
@@ -529,16 +528,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
           </div>
         </main>
 
-        {android && view.surface === 'models' && (
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col glass-surface">
-            <header className="app-topbar flex shrink-0 items-center gap-2 border-b border-border px-2">
-              <IconButton icon={ArrowLeft} className="size-12" title={t('androidChat.back')} onClick={closeModelSettings} />
-              <h1 className="text-base font-semibold">{t('chatStarter.manageModels')}</h1>
-            </header>
-            <div className="min-h-0 flex-1">
-              <AiModelSettings compact startWithProviderPicker={view.addProvider} />
-            </div>
-          </section>
+        {/* One settings surface for every phone section: the back button belongs to the surface,
+            and what is behind it is remembered, so leaving settings never loses the place you
+            were reading. */}
+        {android && view.surface === 'settings' && (
+          <AndroidSettingsSurface
+            section={view.section}
+            onSection={showSettingsSection}
+            onBack={closeSettings}
+            addProvider={view.addProvider}
+          />
         )}
 
       </div>

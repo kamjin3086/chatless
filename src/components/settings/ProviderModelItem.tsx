@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { InputField } from "./InputField";
+import { cn } from "@/lib/utils";
 import { ProviderRenameModelDialog } from "./ProviderRenameModelDialog";
 import { KeyRound, MoreHorizontal, SlidersHorizontal, Brain, Workflow, Camera, Trash2, Zap, RotateCcw, Check } from "lucide-react";
 import type { ModelMetadata } from "@/lib/metadata/types";
@@ -63,11 +64,14 @@ interface ProviderModelItemProps {
   onStrategyChange?: (s: string | null) => void;
   allowStrategyActions?: boolean;
   allowDelete?: boolean;
+  /** Phone row: the name is the thing you are aiming at, so it gets the width and a real tap target. */
+  compact?: boolean;
 }
 
 function ProviderModelItemBase(props: ProviderModelItemProps) {
   const {
     providerName,
+    compact,
     model,
     showApiKeyFields,
     apiKeyValue,
@@ -126,12 +130,24 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
   }, [editingModelKey]);
 
   return (
-    <div className="group/item w-full flex items-center gap-1 px-1.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors rounded-md">
+    <div
+      className={cn(
+        'group/item w-full flex items-center gap-1 px-1.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors rounded-md',
+        compact && 'min-h-11 px-2 gap-0.5 rounded-xl',
+      )}
+    >
       {/* 左侧：模型名与能力标记 */}
       <div className="flex flex-row items-center justify-start flex-auto min-w-0 pr-1 gap-1.5 text-sm">
         <button
           type="button"
-          className="text-left text-sm font-medium text-slate-700 dark:text-slate-300 truncate hover:text-slate-900 dark:hover:text-slate-100 rounded-md px-0.5"
+          className={cn(
+            'text-left text-sm font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded-md px-0.5',
+            // A model id is the whole row's subject: on a phone it wraps rather than losing its
+            // tail to an ellipsis, because "Qwen3.8-Flash-Next…" is four different models.
+            compact
+              ? 'min-w-0 py-2 text-[15px] leading-snug whitespace-normal line-clamp-2'
+              : 'truncate',
+          )}
           title={model.name}
           onClick={async()=>{ 
             try { 
@@ -188,7 +204,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
       </div>
 
       {/* 右侧：输入与菜单，整体右对齐 */}
-      <div className="ml-auto mr-2 flex items-center gap-0.5">
+      <div className={cn('ml-auto mr-2 flex items-center gap-0.5', compact && 'mr-0')}>
         {/* 健康检查：悬浮可见的小按钮 */}
         {(() => {
           const [isChecking, setIsChecking] = useState(false);
@@ -232,7 +248,11 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
-                    className="cursor-pointer h-5 w-5 flex items-center justify-center rounded-md  dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400 opacity-0 pointer-events-none group-hover/item:opacity-100 group-hover/item:pointer-events-auto focus:opacity-100 focus:pointer-events-auto transition-opacity"
+                    className={cn(
+                      'cursor-pointer h-5 w-5 flex items-center justify-center rounded-md  dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400 opacity-0 pointer-events-none group-hover/item:opacity-100 group-hover/item:pointer-events-auto focus:opacity-100 focus:pointer-events-auto transition-opacity',
+                      // 手机上没有悬停：这个按钮要么在，要么不在。
+                      compact && 'size-11 opacity-100 pointer-events-auto',
+                    )}
                     onClick={(e)=>{ e.preventDefault(); runHealthCheck(); }}
                     aria-label={t('provider.models.check.run')}
                   >
@@ -267,7 +287,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
         {/* 先放菜单按钮 */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button aria-label={t('provider.models.actions')} className="h-4 w-4 flex items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-400 dark:text-slate-500">
+            <button aria-label={t('provider.models.actions')} className={cn('h-4 w-4 flex items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-400 dark:text-slate-500', compact && 'size-11')}>
               <MoreHorizontal className="w-3 h-3" />
             </button>
           </DropdownMenuTrigger>
@@ -431,7 +451,10 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
             {!editingModelKey ? (
               <button
                 type="button"
-                className="h-6 w-6 flex items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400"
+                className={cn(
+                  'h-6 w-6 flex items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 dark:text-slate-400',
+                  compact && 'size-11',
+                )}
                 title={apiKeyValue ? t('provider.models.editModelKey') : t('provider.models.setModelKey')}
                 onClick={()=>setEditingModelKey(true)}
               >
@@ -446,7 +469,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
                 onBlur={() => { onModelApiKeyChange(model.name, apiKeyValue || ''); onModelApiKeyBlur(model.name); setEditingModelKey(false); }}
                 onKeyDown={(e:any)=>{ if (e.key === 'Escape') { setEditingModelKey(false); e.currentTarget.blur(); } }}
                 placeholder={t('provider.models.optionalModelKey')}
-                className="h-7 text-xs w-40"
+                className={cn('h-7 text-xs w-40', compact && 'h-11 text-[15px] w-44')}
                 wrapperClassName="mb-0 flex-shrink-0"
                 icon={<KeyRound className="w-3 h-3 text-slate-400" />}
               />
