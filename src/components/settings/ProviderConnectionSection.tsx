@@ -99,17 +99,25 @@ function IconButton({
   title,
   onClick,
   children,
+  compact,
 }: {
   title: string;
   onClick: () => void;
   children: React.ReactNode;
+  compact?: boolean;
 }) {
   return (
     <button
       type="button"
       title={title}
+      aria-label={title}
       onClick={onClick}
-      className="h-6 w-6 shrink-0 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100/80 dark:hover:text-slate-300 dark:hover:bg-white/10 transition-colors"
+      className={cn(
+        "h-6 w-6 shrink-0 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100/80 dark:hover:text-slate-300 dark:hover:bg-white/10 transition-colors",
+        // A phone gets the 44dp target the desktop does not need: these sit in a row you hit
+        // with a thumb, and a 24px hit area there is a miss half the time.
+        compact && "size-11 rounded-xl hover:bg-slate-500/[0.07] dark:hover:bg-white/[0.07]",
+      )}
     >
       {children}
     </button>
@@ -125,6 +133,7 @@ function InlineEditableValue({
   secret,
   extra,
   locale,
+  compact,
 }: {
   value: string;
   onCommit: (next: string) => void;
@@ -134,6 +143,7 @@ function InlineEditableValue({
   secret?: boolean;
   extra?: React.ReactNode;
   locale: Locale;
+  compact?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -186,13 +196,17 @@ function InlineEditableValue({
           }}
           className={cn(
             "w-full h-8 px-2.5 pr-8 rounded-md border border-slate-200/80 dark:border-slate-700/60 bg-white/90 dark:bg-slate-800/60 text-[13px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15 focus:border-blue-400/50",
+            compact && "h-12 px-3 pr-12 rounded-xl text-[15px]",
             mono && "font-mono"
           )}
         />
         {secret && (
           <button
             type="button"
-            className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 inline-flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-md"
+            className={cn(
+              "absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 inline-flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-md",
+              compact && "size-11 right-0"
+            )}
             title={reveal ? translate(locale, 'provider.connection.hide') : translate(locale, 'provider.connection.show')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setReveal((v) => !v)}
@@ -212,12 +226,13 @@ function InlineEditableValue({
       : value;
 
   return (
-    <div className="flex items-center gap-0.5 min-w-0 h-8">
+    <div className={cn("flex items-center gap-0.5 min-w-0 h-8", compact && "h-11 gap-1")}>
       <button
         type="button"
         onClick={() => setEditing(true)}
         className={cn(
           "min-w-0 flex-1 text-left truncate text-[13px] leading-8",
+          compact && "text-[15px] leading-[2.75rem]",
           hasValue
             ? "text-slate-700 dark:text-slate-200"
             : "text-slate-400 dark:text-slate-500",
@@ -227,11 +242,11 @@ function InlineEditableValue({
       >
         {shown}
       </button>
-      <IconButton title={translate(locale, 'provider.connection.edit')} onClick={() => setEditing(true)}>
+      <IconButton compact={compact} title={translate(locale, 'provider.connection.edit')} onClick={() => setEditing(true)}>
         <Pencil className="w-3.5 h-3.5" />
       </IconButton>
       {secret && hasValue && (
-        <IconButton title={reveal ? translate(locale, 'provider.connection.hideKey') : translate(locale, 'provider.connection.showKey')} onClick={() => setReveal((v) => !v)}>
+        <IconButton compact={compact} title={reveal ? translate(locale, 'provider.connection.hideKey') : translate(locale, 'provider.connection.showKey')} onClick={() => setReveal((v) => !v)}>
           {reveal ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
         </IconButton>
       )}
@@ -253,6 +268,8 @@ interface ProviderConnectionSectionProps {
   onDefaultApiKeyBlur: (providerName: string) => void;
   endpointPreview?: string;
   isConnecting?: boolean;
+  /** The phone pane is about a third of the desktop's detail column; the two fields stack there. */
+  compact?: boolean;
 }
 
 export function ProviderConnectionSection(props: ProviderConnectionSectionProps) {
@@ -269,6 +286,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
     onDefaultApiKeyBlur,
     endpointPreview,
     isConnecting,
+    compact,
   } = props;
 
   const locale = useLocaleStore((state) => state.locale);
@@ -276,9 +294,9 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className={cn("grid gap-x-5 gap-y-1", showApiKeyFields ? "grid-cols-2" : "grid-cols-1")}>
-        <div className="flex h-5 items-center gap-2 min-w-0">
-          <label className="shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400">
+      <div className={cn("grid gap-x-5 gap-y-1", compact ? "grid-cols-1 gap-y-3" : showApiKeyFields ? "grid-cols-2" : "grid-cols-1")}>
+        <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "h-7")}>
+          <label className={cn("shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400", compact && "text-[13px]")}>
             {translate(locale, 'provider.connection.address')}
           </label>
           <div className="ml-auto min-w-0 flex justify-end">
@@ -287,8 +305,8 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
         </div>
 
         {showApiKeyFields ? (
-          <div className="flex h-5 items-center gap-2 min-w-0">
-            <label className="shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400">
+          <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "h-7")}>
+            <label className={cn("shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400", compact && "h-7 text-[13px]")}>
               {translate(locale, 'provider.connection.apiKey')}
             </label>
             {docUrl && (
@@ -316,6 +334,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
         <InlineEditableValue
           key={`${provider.name}-url`}
           locale={locale}
+          compact={compact}
           value={localUrl}
           placeholder={provider.name.toLowerCase() === "ollama" ? "http://localhost:11434" : "https://…"}
           emptyLabel={translate(locale, 'provider.connection.addressUnset')}
@@ -330,7 +349,10 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    className="h-6 w-6 shrink-0 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100/80 dark:hover:text-slate-300 dark:hover:bg-white/10"
+                    className={cn(
+                      "h-6 w-6 shrink-0 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100/80 dark:hover:text-slate-300 dark:hover:bg-white/10",
+                      compact && "size-11 rounded-xl hover:bg-slate-500/[0.07] dark:hover:bg-white/[0.07]"
+                    )}
                     title={translate(locale, 'provider.connection.actualAddress')}
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -348,6 +370,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
           <InlineEditableValue
             key={`${provider.name}-key`}
             locale={locale}
+            compact={compact}
             value={localDefaultApiKey}
             placeholder={translate(locale, 'provider.connection.keyPlaceholder')}
             emptyLabel={translate(locale, 'provider.connection.keyUnset')}

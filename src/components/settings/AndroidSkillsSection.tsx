@@ -10,11 +10,12 @@
  *
  * This is the same list the desktop shows, with the affordances the skill actually allows
  * (`skillCapabilities` answers that once for every surface): a built-in skill gets a word
- * about what it is, not a switch that does nothing. Titles and summaries come from
- * `skillDisplayCopy`, so a built-in reads in the phone's language and is not cut off mid-sentence.
+ * about what it is, not a switch that does nothing. Titles come from `skillDisplayCopy`, in the
+ * phone's language, and what a guide is for sits behind the info control rather than under every
+ * title - the list is scanned by title.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Puzzle, RotateCcw } from 'lucide-react';
+import { ChevronRight, Info, Puzzle, RotateCcw } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import { useSkillStore } from '@/store/skillStore';
 import { getSkillManager } from '@/lib/skills';
@@ -23,6 +24,7 @@ import { Switch } from '@/components/ui/switch';
 import { SkillDetailDialog } from '@/components/skills/SkillDetailDialog';
 import { skillCapabilities } from '@/components/skills/skillCapabilities';
 import { skillDisplayCopy } from '@/components/skills/skillDisplay';
+import { cn } from '@/lib/utils';
 import {
   SettingsEmpty,
   SettingsSectionHeader,
@@ -37,6 +39,9 @@ export function AndroidSkillsSection() {
   const isLoading = useSkillStore((state) => state.isLoading);
   const [detail, setDetail] = useState<Skill | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // What a guide is for is worth one line, not a paragraph under every title - the list is
+  // scanned by title, and the sentence is what you ask for when a title is not enough.
+  const [tipFor, setTipFor] = useState<string | null>(null);
 
   // The manager owns the loaders and pushes what it finds into the store; `initialize` wires
   // that subscription, `refresh` is what makes a skill installed after start-up show up.
@@ -102,13 +107,14 @@ export function AndroidSkillsSection() {
           {skills.map((skill) => {
             const caps = skillCapabilities(skill);
             const copy = skillDisplayCopy(skill, t);
+            const tipOpen = tipFor === skill.id;
             return (
               <li key={skill.id}>
-                <div className={settingsRowClass}>
+                <div className={cn(settingsRowClass, 'py-2.5')}>
                   <button
                     type="button"
                     onClick={() => openDetail(skill)}
-                    className="flex min-w-0 flex-1 items-start gap-2 text-start"
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-start"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="flex items-start gap-2">
@@ -121,23 +127,41 @@ export function AndroidSkillsSection() {
                           </span>
                         )}
                       </span>
-                      <span className="mt-1 line-clamp-2 block text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
-                        {copy.summary}
-                      </span>
+                      {tipOpen && (
+                        <span className="mt-1 block text-[12px] leading-relaxed text-slate-600 dark:text-slate-400">
+                          {copy.summary}
+                        </span>
+                      )}
                     </span>
                     <ChevronRight
-                      className="mt-1 size-4 shrink-0 text-slate-400 dark:text-slate-500"
+                      className="size-4 shrink-0 text-slate-400 dark:text-slate-500"
                       aria-hidden
                     />
                   </button>
-                  {caps.canToggleEnabled && (
-                    <Switch
-                      className="mt-1 shrink-0"
-                      checked={skill.enabled === true}
-                      onCheckedChange={(checked) => toggle(skill, checked)}
-                      aria-label={t('androidSettings.skillsToggle')}
-                    />
-                  )}
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-expanded={tipOpen}
+                      aria-label={t('androidSettings.skillsTip')}
+                      onClick={() => setTipFor(tipOpen ? null : skill.id)}
+                      className={cn(
+                        'flex size-11 items-center justify-center rounded-xl transition-colors',
+                        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400',
+                        tipOpen
+                          ? 'bg-sky-600/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-200'
+                          : 'text-slate-400 active:bg-slate-500/10 dark:text-slate-500 dark:active:bg-white/10',
+                      )}
+                    >
+                      <Info className="size-4 shrink-0" aria-hidden />
+                    </button>
+                    {caps.canToggleEnabled && (
+                      <Switch
+                        checked={skill.enabled === true}
+                        onCheckedChange={(checked) => toggle(skill, checked)}
+                        aria-label={t('androidSettings.skillsToggle')}
+                      />
+                    )}
+                  </span>
                 </div>
               </li>
             );

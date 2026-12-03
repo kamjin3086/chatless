@@ -36,12 +36,15 @@ interface ProviderHeaderProps {
   hasFetchRule?: boolean;
   onOpenSettings?: () => void;
   onResetUrl?: () => void;
+  /** The phone pane is narrow, so the controls here carry 44dp hit areas instead of 28. */
+  compact?: boolean;
 }
 
 function ProviderHeaderImpl(props: ProviderHeaderProps) {
   const locale = useLocaleStore((state) => state.locale);
   const {
     provider,
+    compact,
     isConnecting,
     isGloballyInitializing,
     resolvedIconSrc,
@@ -49,7 +52,7 @@ function ProviderHeaderImpl(props: ProviderHeaderProps) {
   } = props;
 
   return (
-    <div className="flex items-center justify-between w-full px-5 py-3 border-b border-slate-200/50 dark:border-slate-700/40">
+    <div className={cn("flex items-center justify-between w-full px-5 py-3 border-b border-slate-200/50 dark:border-slate-700/40", compact && "px-4")}>
       <div className="flex items-center gap-2.5 min-w-0 mr-3">
         <div className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0">
           <Image
@@ -75,6 +78,7 @@ function ProviderHeaderImpl(props: ProviderHeaderProps) {
             onClick={(e) => { e.stopPropagation(); props.onOpenFetchDebugger?.(provider); }}
             className={cn(
               "p-1.5 rounded-lg focus:outline-none transition-colors",
+              compact && "size-11",
               props.hasFetchRule
                 ? "text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20"
                 : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -93,7 +97,10 @@ function ProviderHeaderImpl(props: ProviderHeaderProps) {
                   onRefresh(provider);
                 }}
                 disabled={isConnecting || isGloballyInitializing}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                className={cn(
+                  "p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors",
+                  compact && "size-11",
+                )}
               >
                 {isConnecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wifi className="w-4 h-4" />}
               </button>
@@ -121,6 +128,7 @@ function ProviderHeaderImpl(props: ProviderHeaderProps) {
                 onClick={(e) => e.stopPropagation()}
                 className={cn(
                   "relative p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg focus:outline-none transition-colors",
+                  compact && "size-11",
                   provider.preferences?.useBrowserRequest && "text-blue-600 dark:text-blue-400"
                 )}
                 title={translate(locale, 'settings.providerHeader.settings')}

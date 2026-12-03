@@ -278,6 +278,7 @@ function ProviderSettingsImpl({
       <div className={cn("provider-detail h-full min-h-0 flex flex-col", compact ? "overflow-y-auto" : "overflow-hidden")}>
         <ProviderHeader
           provider={provider}
+          compact={compact}
           isConnecting={checking}
           isGloballyInitializing={isGloballyInitializing}
           resolvedIconSrc={iconSrc}
@@ -289,9 +290,10 @@ function ProviderSettingsImpl({
         />
 
         <div className={cn("flex flex-col", compact ? "flex-none" : "flex-1 min-h-0 overflow-hidden")}>
-          <div className="px-5 pt-3 pb-2 shrink-0">
+          <div className={cn("px-5 pt-3 pb-2 shrink-0", compact && "px-4")}>
             <ProviderConnectionSection
               provider={provider}
+              compact={compact}
               localUrl={localUrl}
               setLocalUrl={setLocalUrl}
               onUrlChange={onUrlChange}
@@ -306,13 +308,14 @@ function ProviderSettingsImpl({
             />
           </div>
 
-          <div className={cn("px-5 pb-5 flex-1 flex flex-col overflow-hidden", compact ? "min-h-52" : "min-h-0")}>
+          <div className={cn("px-5 pb-5 flex-1 flex flex-col overflow-hidden", compact ? "min-h-0 px-4 pb-4" : "min-h-0")}>
             <div className="border-t border-slate-100 dark:border-slate-800 pt-4 flex-1 min-h-0 flex flex-col overflow-hidden">
               {isMultiStrategyProvider && (
                 <ProviderStrategySelector providerName={provider.name} value={defaultStrategy as any} onChange={(v)=>setDefaultStrategy(v)} />
               )}
               <ProviderModelList
                 provider={provider}
+                compact={compact}
                 modelsForDisplay={modelsForDisplay}
                 modelSearch={modelSearch}
                 setModelSearch={setModelSearch}
