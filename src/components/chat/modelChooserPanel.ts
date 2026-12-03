@@ -11,6 +11,8 @@
  * panel is what shuts the dropdown.
  */
 
+import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
+
 export type ModelChooserView =
   | { kind: 'closed' }
   | { kind: 'dropdown' }
@@ -48,4 +50,32 @@ export function providerNameFromSelection(
 ): string | null {
   if (!selection || !selection.includes('::')) return null;
   return selection.split('::')[0] || null;
+}
+
+/**
+ * What one chooser search keeps a model for.
+ *
+ * The provider model id always counts, on every surface: it is what a row
+ * selects and what the enablement panel shows, so a user who just read an id
+ * in the panel can search for it in the chooser. The phone additionally
+ * matches the friendlier spellings - the provider's display name and the
+ * model label - because the phone list shows those and no id column.
+ */
+export function chooserModelMatches(
+  query: string,
+  provider: ProviderMetadata,
+  model: ModelMetadata,
+  android: boolean,
+): boolean {
+  if (
+    model.name.toLowerCase().includes(query) ||
+    provider.name.toLowerCase().includes(query)
+  ) {
+    return true;
+  }
+  if (!android) return false;
+  return Boolean(
+    provider.displayName?.toLowerCase().includes(query) ||
+      model.label?.toLowerCase().includes(query),
+  );
 }

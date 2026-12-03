@@ -12,6 +12,8 @@ import { IconButton } from '@/components/ui/icon-button';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { cn } from '@/lib/utils';
+import { formatModelEnablementCount } from '@/components/settings/modelEnablementPanelPresentation';
+import type { ModelEnablementCounts } from './ModelList';
 import { ProviderGlyph } from './ProviderGlyph';
 
 interface AndroidModelPickerProps {
@@ -20,10 +22,16 @@ interface AndroidModelPickerProps {
   recent: { provider: ProviderMetadata; model: ModelMetadata }[];
   selection: string | null;
   query: string;
+  /** The list is still being read: an empty body then reads "loading", not "nothing enabled". */
+  loading: boolean;
+  /** Per provider, enabled out of total - the same map the desktop rows count from. */
+  enablementCounts?: ModelEnablementCounts;
   onQueryChange: (query: string) => void;
   onOpenChange: (open: boolean) => void;
   onSelect: (selection: string) => void;
   onSettings: () => void;
+  /** The enablement panel, opened on this provider's tab by its count row. */
+  onOpenPanel: (providerName: string) => void;
 }
 
 export function AndroidModelPicker({
@@ -32,10 +40,13 @@ export function AndroidModelPicker({
   recent,
   selection,
   query,
+  loading,
+  enablementCounts,
   onQueryChange,
   onOpenChange,
   onSelect,
   onSettings,
+  onOpenPanel,
 }: AndroidModelPickerProps) {
   const t = useLocaleStore((state) => state.t);
   useLocaleStore((state) => state.locale);
@@ -126,34 +137,76 @@ export function AndroidModelPicker({
           />
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain">
-          {!query && recent.length > 0 && (
-            <div className="mb-2 border-b border-border pb-2">
-              <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                {t('androidChat.recentModels')}
-              </h3>
-              {recent.map(({ provider, model }) =>
-                renderModel(provider, model, true),
-              )}
-            </div>
-          )}
-          <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
-            {t('androidChat.availableModels')}
-          </h3>
-          {models.map((provider) => (
-            <div key={provider.name} className="mb-2">
-              <h4 className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
-                <ProviderGlyph provider={provider} size={16} />
-                <span className="min-w-0 break-words">
-                  {provider.displayName || provider.name}
-                </span>
-              </h4>
-              {provider.models.map((model) => renderModel(provider, model))}
-            </div>
-          ))}
-          {!models.length && (
+          {loading ? (
+            /*
+              Loading and settled-empty are different states: while the list is
+              still being read nothing here is decided yet, so the body says so
+              instead of showing "no models" (and, once settled, a provider with
+              nothing enabled reads as its count row, not as this line).
+            */
             <p className="px-2 py-3 text-sm text-muted-foreground">
-              {t('androidChat.noModels')}
+              {t('modelChooser.loadingModels')}
             </p>
+          ) : (
+            <>
+              {!query && recent.length > 0 && (
+                <div className="mb-2 border-b border-border pb-2">
+                  <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                    {t('androidChat.recentModels')}
+                  </h3>
+                  {recent.map(({ provider, model }) =>
+                    renderModel(provider, model, true),
+                  )}
+                </div>
+              )}
+              <h3 className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                {t('androidChat.availableModels')}
+              </h3>
+              {models.map((provider) => {
+                const counts = enablementCounts?.[provider.name] ?? {
+                  enabled: provider.models.length,
+                  total: provider.models.length,
+                };
+                return (
+                  <div key={provider.name} className="mb-2">
+                    <h4 className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
+                      <ProviderGlyph provider={provider} size={16} />
+                      <span className="min-w-0 break-words">
+                        {provider.displayName || provider.name}
+                      </span>
+                    </h4>
+                    {/*
+                  The same count line the desktop group shows, and the way into
+                  the panel that turns models on - which is exactly what a
+                  provider with nothing enabled (0 of m) needs.
+                */}
+                    <button
+                      type="button"
+                      data-enablement-provider={provider.name}
+                      className="flex min-h-9 w-full items-center rounded-lg px-2 text-start text-xs tabular-nums text-muted-foreground active:bg-muted"
+                      onClick={() => {
+                        onOpenPanel(provider.name);
+                        changeOpen(false);
+                      }}
+                    >
+                      {formatModelEnablementCount(
+                        t,
+                        counts.enabled,
+                        counts.total,
+                      )}
+                    </button>
+                    {provider.models.map((model) =>
+                      renderModel(provider, model),
+                    )}
+                  </div>
+                );
+              })}
+              {!models.length && (
+                <p className="px-2 py-3 text-sm text-muted-foreground">
+                  {t('androidChat.noModels')}
+                </p>
+              )}
+            </>
           )}
         </div>
       </DialogContent>

@@ -14,6 +14,7 @@ import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDial
 import {
   CHOOSER_CLOSED,
   CHOOSER_DROPDOWN,
+  chooserModelMatches,
   modelPanelView,
   type ModelChooserView,
 } from './modelChooserPanel';
@@ -201,9 +202,7 @@ export function ModelSelector({
     return offered.map(provider => ({
       ...provider,
       models: provider.models.filter(modelMeta =>
-        modelMeta.name.toLowerCase().includes(query) ||
-        provider.name.toLowerCase().includes(query) ||
-        (android && (provider.displayName?.toLowerCase().includes(query) || modelMeta.label?.toLowerCase().includes(query)))
+        chooserModelMatches(query, provider, modelMeta, android)
       )
     })).filter(provider => provider.models.length > 0);
   }, [visibleProviders, searchQuery, android]);
@@ -357,6 +356,27 @@ export function ModelSelector({
 
   const triggerPlaceholder = translate(locale, loading ? 'modelChooser.loading' : 'chatStarter.chooseModel');
 
+  /*
+   * The panel that decides which models are on offer, fed from the list the
+   * chooser already holds - every visible provider with its full set of model
+   * rows and their enablement flags, not the picked subset the dropdown shows.
+   * Opening it therefore asks the network for nothing. It renders on both
+   * surfaces: on the phone the count row of the full-screen chooser opens it,
+   * below `sm` where the dialog itself is full-screen.
+   */
+  const enablementDialog = (
+    <ModelEnablementDialog
+      open={chooserView.kind === 'panel'}
+      onOpenChange={(open) => {
+        if (!open) setChooserView(CHOOSER_CLOSED);
+      }}
+      providers={visibleProviders}
+      providerName={
+        chooserView.kind === 'panel' ? chooserView.providerName : null
+      }
+    />
+  );
+
   const triggerContent = (
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
       {currentProvider && currentModelId ? (
@@ -417,32 +437,38 @@ export function ModelSelector({
 
   if (androidNavigation) {
     return (
-      <AndroidModelPicker
-        trigger={(
-          <Button
-            type="button"
-            variant="ghost"
-            data-model-trigger=""
-            className={
-              setupLabel
-                ? 'h-11'
-                : 'h-11 min-w-0 max-w-[62vw] basis-[6rem] grow gap-1.5 rounded-none px-1 text-left text-xs'
-            }
-            title={triggerTitle}
-            disabled={disabled}
-          >
-            {triggerContent}
-          </Button>
-        )}
-        models={filteredModels}
-        recent={recentModelDetails}
-        selection={pairSelection}
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        onOpenChange={handleOpenChange}
-        onSelect={handleInternalModelChange}
-        onSettings={androidNavigation.openModelSettings}
-      />
+      <>
+        <AndroidModelPicker
+          trigger={(
+            <Button
+              type="button"
+              variant="ghost"
+              data-model-trigger=""
+              className={
+                setupLabel
+                  ? 'h-11'
+                  : 'h-11 min-w-0 max-w-[62vw] basis-[6rem] grow gap-1.5 rounded-none px-1 text-left text-xs'
+              }
+              title={triggerTitle}
+              disabled={disabled}
+            >
+              {triggerContent}
+            </Button>
+          )}
+          models={filteredModels}
+          recent={recentModelDetails}
+          selection={pairSelection}
+          query={searchQuery}
+          loading={loading}
+          enablementCounts={enablementCounts}
+          onQueryChange={setSearchQuery}
+          onOpenChange={handleOpenChange}
+          onSelect={handleInternalModelChange}
+          onSettings={androidNavigation.openModelSettings}
+          onOpenPanel={handleOpenPanel}
+        />
+        {enablementDialog}
+      </>
     );
   }
 
@@ -480,22 +506,7 @@ export function ModelSelector({
         />
       </Select>
 
-      {/*
-        The panel that decides which models are on offer, fed from the list the
-        chooser already holds - every visible provider with its full set of model
-        rows and their enablement flags, not the picked subset the dropdown shows.
-        Opening it therefore asks the network for nothing.
-      */}
-      <ModelEnablementDialog
-        open={chooserView.kind === 'panel'}
-        onOpenChange={(open) => {
-          if (!open) setChooserView(CHOOSER_CLOSED);
-        }}
-        providers={visibleProviders}
-        providerName={
-          chooserView.kind === 'panel' ? chooserView.providerName : null
-        }
-      />
+      {enablementDialog}
     </>
   );
 } 
