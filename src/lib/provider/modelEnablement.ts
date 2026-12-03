@@ -51,3 +51,59 @@ export function resolveModelEnablement<T extends { name: string }>(
     enabled: isModelEnabled(model.name, record, staticSeedIds),
   }));
 }
+
+/**
+ * A removal set bigger than this is not applied until the user confirms it. The
+ * other half of the guard is half of the current list, whichever asks first.
+ */
+export const MODEL_REMOVAL_CONFIRMATION_LIMIT = 20;
+
+/** What one endpoint answer decides for the stored model list. */
+export interface ModelListMergePlan {
+  /** ids the endpoint offers that the list does not have; they arrive unticked */
+  added: string[];
+  /** ids the endpoint no longer offers, built-in seeds excepted */
+  removed: string[];
+  /** the endpoint answered with no models at all: an outage, not a retirement */
+  empty: boolean;
+  /** the removal set is big enough that it must be confirmed before it applies */
+  needsConfirm: boolean;
+}
+
+/**
+ * The merge decision for one successful answer: which ids arrive, which go.
+ *
+ * The caller owns the list, so nothing here writes anything - the service applies
+ * the plan and cleans up the side records of the retired ids. A built-in seed is
+ * never a removal: it was written when the provider was enabled, not by the
+ * endpoint, and it would be re-seeded at the next start anyway.
+ */
+export function planModelListMerge(input: {
+  /** the ids the list holds today, in its own order */
+  current: readonly string[];
+  /** the ids the endpoint offered, in the order it offered them */
+  offered: readonly string[];
+  /** the provider's built-in ids, which no refresh may remove */
+  staticSeedIds?: readonly string[];
+}): ModelListMergePlan {
+  const offered = new Set(input.offered);
+  if (offered.size === 0) {
+    return { added: [], removed: [], empty: true, needsConfirm: false };
+  }
+
+  const held = new Set(input.current);
+  const seeds = new Set(input.staticSeedIds ?? []);
+  const added = [...offered].filter((id) => !held.has(id));
+  const removed = input.current.filter(
+    (id) => !offered.has(id) && !seeds.has(id),
+  );
+
+  return {
+    added,
+    removed,
+    empty: false,
+    needsConfirm:
+      removed.length > MODEL_REMOVAL_CONFIRMATION_LIMIT ||
+      removed.length > input.current.length / 2,
+  };
+}
