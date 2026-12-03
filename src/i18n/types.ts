@@ -111,6 +111,8 @@ export type TranslationKey =
   | 'modelChooser.defaultSet'
   | 'modelChooser.refreshed'
   | 'modelChooser.refreshFailed'
+  | 'modelEnablement.cleared.one'
+  | 'modelEnablement.cleared.other'
   | 'toolApproval.title'
   | 'toolApproval.scope'
   | 'toolApproval.defaultMode'

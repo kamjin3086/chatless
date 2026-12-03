@@ -117,6 +117,10 @@ const enUS: TranslationDict = {
   'modelChooser.defaultSet': '{0} set as the default model',
   'modelChooser.refreshed': 'Model list refreshed',
   'modelChooser.refreshFailed': 'Could not refresh the model list',
+  'modelEnablement.cleared.one':
+    'Turned off {0} model; the selection that used it is cleared',
+  'modelEnablement.cleared.other':
+    'Turned off {0} models; the selections that used them are cleared',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',
