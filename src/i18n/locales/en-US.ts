@@ -127,6 +127,20 @@ const enUS: TranslationDict = {
   'modelEnablement.panel.selectNone': 'Select none',
   'modelEnablement.panel.invert': 'Invert',
   'modelEnablement.panel.retired': 'No longer offered',
+  'modelEnablement.panel.refresh': 'Refresh now',
+  'modelEnablement.panel.lastUpdated': 'Last updated {0}',
+  'modelEnablement.refresh.failed':
+    'Refresh failed; the model list is unchanged',
+  'modelEnablement.refresh.empty':
+    'The endpoint returned no models, so the list is unchanged',
+  'modelEnablement.refresh.throttled': 'Just refreshed; try again in a moment',
+  'modelEnablement.refresh.removed.one':
+    'Removed {0} model the endpoint no longer offers',
+  'modelEnablement.refresh.removed.other':
+    'Removed {0} models the endpoint no longer offers',
+  'modelEnablement.confirm.title': 'Remove these models?',
+  'modelEnablement.confirm.description':
+    'The endpoint no longer offers {0} models. Confirming removes them with their label, strategy, parameters and capability overrides; cancelling leaves them in the list until the next refresh.',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',

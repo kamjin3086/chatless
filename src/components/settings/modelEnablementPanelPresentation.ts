@@ -1,10 +1,23 @@
+import { formatDistanceToNow } from 'date-fns';
+import { enUS, zhCN } from 'date-fns/locale';
+import type { Locale } from '@/i18n/types';
 import type {
   ModelEnablementRecord,
   ModelEnablementViewRow,
 } from '@/lib/provider/modelEnablement';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
+import type { ModelFetchResult } from '@/lib/provider/services/ProviderModelService';
 
 type Translate = (key: 'modelEnablement.panel.count') => string;
+
+type NoticeTranslate = (
+  key:
+    | 'modelEnablement.refresh.failed'
+    | 'modelEnablement.refresh.empty'
+    | 'modelEnablement.refresh.throttled'
+    | 'modelEnablement.refresh.removed.one'
+    | 'modelEnablement.refresh.removed.other',
+) => string;
 
 /**
  * One row of the enablement panel: what the user reads, and what is ticked.
@@ -39,6 +52,115 @@ export function writtenEnablementFlags(
     if (decided.has(row.name)) flags[row.name] = row.enabled === true;
     return flags;
   }, {});
+}
+
+/**
+ * When the list was last pulled, in the panel's own words: `上次更新：3 天前`.
+ *
+ * The timestamp is whatever the store holds - this never decides how current a list
+ * is, and it never nags. A provider that was never fetched has no line at all, which
+ * is what keeps a first list from looking out of date.
+ */
+export function formatModelListLastUpdated(
+  t: (key: 'modelEnablement.panel.lastUpdated') => string,
+  at: number | null,
+  locale: Locale,
+): string {
+  if (at == null) return '';
+  const ago = formatDistanceToNow(at, {
+    addSuffix: true,
+    locale: locale === 'en' ? enUS : zhCN,
+  });
+  return t('modelEnablement.panel.lastUpdated').replace('{0}', ago);
+}
+
+/**
+ * The one line a refresh answer owes the user, and nothing more.
+ *
+ * A failed pull, an endpoint that answered with no models and a click that came too
+ * soon after the last one are three different facts, so they are three different
+ * strings; a list that lost rows says how many. An answer waiting on the big-diff
+ * confirmation is not told here - the confirmation dialog names it instead.
+ */
+export function formatModelFetchNotice(
+  t: NoticeTranslate,
+  result: ModelFetchResult,
+): string {
+  switch (result.status) {
+    case 'failed':
+      return t('modelEnablement.refresh.failed');
+    case 'empty':
+      return t('modelEnablement.refresh.empty');
+    case 'throttled':
+      return t('modelEnablement.refresh.throttled');
+    case 'applied':
+      return result.removed.length
+        ? formatModelRemovalCount(t, result.removed.length)
+        : '';
+    case 'needs-confirmation':
+      return '';
+  }
+}
+
+/** `远端已移除 6 个模型（已清理）`, counted the way the enablement toast counts. */
+function formatModelRemovalCount(t: NoticeTranslate, removed: number): string {
+  return t(
+    removed === 1
+      ? 'modelEnablement.refresh.removed.one'
+      : 'modelEnablement.refresh.removed.other',
+  ).replace('{0}', String(removed));
+}
+
+/** The big-diff confirmation's line, naming how many ids are waiting to go. */
+export function formatModelRemovalDescription(
+  t: (key: 'modelEnablement.confirm.description') => string,
+  removed: number,
+): string {
+  return t('modelEnablement.confirm.description').replace(
+    '{0}',
+    String(removed),
+  );
+}
+
+/**
+ * One pending id as the confirmation names it: the display name the panel shows, the
+ * provider's model id where there is none. The id is what goes back to the service, so
+ * a rename in the list cannot make the confirmation retire the wrong model.
+ */
+export interface ModelRemovalRow {
+  id: string;
+  display: string;
+}
+
+/**
+ * The pending ids as the confirmation lists them, in the order the panel shows them.
+ *
+ * An id the list no longer has is named by its id: it is still waiting to be cleaned
+ * up, and a confirmation that quietly drops it would claim a smaller change than it
+ * is asking about.
+ */
+export function modelRemovalConfirmationRows(
+  models: readonly ModelMetadata[],
+  ids: readonly string[],
+): ModelRemovalRow[] {
+  const displayed = new Map(
+    models.map((model) => [model.name, model.label || model.name]),
+  );
+  return ids.map((id) => ({ id, display: displayed.get(id) ?? id }));
+}
+
+/**
+ * The ids a panel marks 远端已下线: what the entry says the endpoint stopped
+ * offering, plus what a fetch made inside the panel left waiting for the
+ * confirmation. A provider the panel itself fetched reads from that answer, because
+ * it is the newer one - and it empties when the confirmation is answered, which is
+ * what stops a retired badge outliving the answer that raised it.
+ */
+export function mergedRetiredModelIds(
+  entry: Record<string, readonly string[]> | undefined,
+  fetched: Record<string, readonly string[]>,
+): Record<string, readonly string[]> {
+  return { ...entry, ...fetched };
 }
 
 /** Everything one open panel shows, derived from what the entries handed in. */

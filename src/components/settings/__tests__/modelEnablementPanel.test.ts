@@ -10,7 +10,11 @@ import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelE
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
 import {
   formatModelEnablementCount,
+  formatModelListLastUpdated,
+  formatModelRemovalDescription,
+  mergedRetiredModelIds,
   modelEnablementPanelView,
+  modelRemovalConfirmationRows,
   writtenEnablementFlags,
 } from '../modelEnablementPanelPresentation';
 
@@ -20,8 +24,23 @@ const state = vi.hoisted(() => ({
   tickHandlers: [] as Array<(checked: boolean) => void>,
   /** every bulk handler the panel rendered, in button order: all, none, invert */
   bulkHandlers: [] as Array<() => void>,
+  /** the footer's 立即更新 handler, whatever else the panel rendered */
+  refreshHandler: null as null | (() => void),
+  /** every toast the panel raised, in the words it raised it */
+  toasts: [] as Array<{ tone: string; message: string }>,
   storageWrites: [] as string[],
   repositoryCalls: [] as string[],
+  fetchCalls: [] as Array<[string, unknown]>,
+  /** what the next fetch answers; a test replaces it to walk the result copy */
+  fetchResult: { status: 'applied', added: [], removed: [] } as Record<
+    string,
+    unknown
+  >,
+  /** the removal set the service is holding, per provider */
+  pendingRemovals: {} as Record<string, string[]>,
+  /** when each provider's list was last pulled; null means never */
+  lastFetchAt: null as number | null,
+  appliedPendingRemovals: [] as string[],
 }));
 
 vi.stubGlobal('React', React);
@@ -53,32 +72,77 @@ vi.mock('@/components/ui/dialog', () => {
 vi.mock('@/components/ui/checkbox', () => {
   const Checkbox = ({
     checked,
+    disabled,
     onCheckedChange,
   }: {
     checked?: boolean;
+    disabled?: boolean;
     onCheckedChange?: (checked: boolean) => void;
   }) => {
     if (onCheckedChange) state.tickHandlers.push(onCheckedChange);
     return createElement('input', {
       type: 'checkbox',
       'data-state': checked ? 'checked' : 'unchecked',
+      'data-disabled': disabled ? 'disabled' : undefined,
     });
   };
   return { Checkbox };
 });
 
-// A static render keeps no host-element handler, so the bulk buttons are mocked to
-// hand theirs back in the order the bar renders them: 全选, 全不选, 反选.
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-  }: {
-    children?: React.ReactNode;
-    onClick?: () => void;
-  }) => {
-    if (onClick) state.bulkHandlers.push(onClick);
-    return createElement('button', { type: 'button' }, children);
+// A static render keeps no host-element handler, so the buttons hand theirs back:
+// the bulk bar's three in render order (全选, 全不选, 反选) and the footer's 立即更新.
+vi.mock('@/components/ui/button', () => {
+  /** the text a button shows, whatever else it holds (the refresh button has an icon) */
+  const textOf = (node: React.ReactNode): string =>
+    Array.isArray(node)
+      ? node.map(textOf).join('')
+      : typeof node === 'string'
+        ? node
+        : '';
+  return {
+    Button: ({
+      children,
+      onClick,
+    }: {
+      children?: React.ReactNode;
+      onClick?: () => void;
+    }) => {
+      const label = textOf(children);
+      if (onClick && (label === '立即更新' || label === 'Refresh now')) {
+        state.refreshHandler = onClick;
+      }
+      if (onClick && ['全选', '全不选', '反选'].includes(label)) {
+        state.bulkHandlers.push(onClick);
+      }
+      return createElement('button', { type: 'button' }, children);
+    },
+  };
+});
+
+// The confirmation is the house alert dialog; inline it, but only while it is open -
+// a panel that has nothing to ask about renders no confirmation markup at all.
+vi.mock('@/components/ui/alert-dialog', () => {
+  const inline = ({ children }: PropsWithChildren) => children;
+  return {
+    AlertDialog: ({
+      open,
+      children,
+    }: PropsWithChildren & { open?: boolean }) => (open ? children : null),
+    AlertDialogContent: inline,
+    AlertDialogHeader: inline,
+    AlertDialogTitle: inline,
+    AlertDialogDescription: inline,
+    AlertDialogFooter: inline,
+    AlertDialogCancel: inline,
+    AlertDialogAction: ({ children }: PropsWithChildren) => children,
+  };
+});
+
+// The only notice a refresh raises goes through the house toast wrapper.
+vi.mock('@/components/ui/sonner', () => ({
+  toast: {
+    info: (message: string) => state.toasts.push({ tone: 'info', message }),
+    error: (message: string) => state.toasts.push({ tone: 'error', message }),
   },
 }));
 
@@ -113,6 +177,24 @@ vi.mock('@/lib/provider/ModelRepository', () => ({
     },
     setEnablement: () => {
       state.repositoryCalls.push('setEnablement');
+      return Promise.resolve();
+    },
+    getLastFetchAt: () => Promise.resolve(state.lastFetchAt),
+  },
+}));
+
+// The fetch seam is the service; the panel is what asks it for one answer, so it is
+// mocked here and answered per test.
+vi.mock('@/lib/provider/services/ProviderModelService', () => ({
+  providerModelService: {
+    fetchIfNeeded: (name: string, options?: unknown) => {
+      state.fetchCalls.push([name, options]);
+      return Promise.resolve(state.fetchResult);
+    },
+    getPendingRemovals: (name: string) => state.pendingRemovals[name] ?? [],
+    applyPendingRemovals: (name: string) => {
+      state.appliedPendingRemovals.push(name);
+      state.pendingRemovals[name] = [];
       return Promise.resolve();
     },
   },
@@ -166,8 +248,15 @@ beforeEach(() => {
   state.locale = 'zh';
   state.tickHandlers = [];
   state.bulkHandlers = [];
+  state.refreshHandler = null;
+  state.toasts = [];
   state.storageWrites = [];
   state.repositoryCalls = [];
+  state.fetchCalls = [];
+  state.fetchResult = { status: 'applied', added: [], removed: [] };
+  state.pendingRemovals = {};
+  state.lastFetchAt = null;
+  state.appliedPendingRemovals = [];
   execute.mockClear();
 });
 
@@ -313,6 +402,57 @@ describe('model enablement panel view', () => {
       formatModelEnablementCount((key) => translate('en', key), 2, 5),
     ).toBe('Enabled 2 of 5');
   });
+
+  it('says when the list was last pulled, and nothing at all when it never was', () => {
+    const now = Date.now();
+    const minutes = now - 5 * 60 * 1000;
+    const days = now - 3 * 24 * 60 * 60 * 1000;
+    expect(
+      formatModelListLastUpdated((key) => translate('zh', key), minutes, 'zh'),
+    ).toContain('上次更新：5 分钟前');
+    expect(
+      formatModelListLastUpdated((key) => translate('zh', key), days, 'zh'),
+    ).toContain('上次更新：3 天前');
+    expect(
+      formatModelListLastUpdated((key) => translate('en', key), days, 'en'),
+    ).toContain('Last updated 3 days ago');
+    // A provider nobody ever fetched gets no line - not "never updated", nothing.
+    expect(
+      formatModelListLastUpdated((key) => translate('zh', key), null, 'zh'),
+    ).toBe('');
+  });
+
+  it('names the models a big-diff answer wants back, by the name the panel shows', () => {
+    const rows = modelRemovalConfirmationRows(alpha.models ?? [], [
+      'gpt-3.5-turbo',
+      'o3',
+      'gone-already',
+    ]);
+    expect(rows).toEqual([
+      { id: 'gpt-3.5-turbo', display: 'GPT-3.5 Turbo' },
+      { id: 'o3', display: 'o3' },
+      // A row the list no longer has is still asked about, by its id.
+      { id: 'gone-already', display: 'gone-already' },
+    ]);
+    expect(
+      formatModelRemovalDescription((key) => translate('zh', key), 6),
+    ).toContain('不再提供 6 个模型');
+    expect(
+      formatModelRemovalDescription((key) => translate('en', key), 6),
+    ).toContain('no longer offers 6 models');
+  });
+
+  it('reads a panel self-made answer over what the entry handed in', () => {
+    // The entry may still be showing the list it loaded; a fetch the panel made is the
+    // newer answer, and an empty one is how a retired badge goes away.
+    expect(
+      mergedRetiredModelIds({ alpha: ['a'], beta: ['b'] }, { alpha: ['c'] }),
+    ).toEqual({ alpha: ['c'], beta: ['b'] });
+    expect(mergedRetiredModelIds({ alpha: ['a'] }, { alpha: [] })).toEqual({
+      alpha: [],
+    });
+    expect(mergedRetiredModelIds(undefined, {})).toEqual({});
+  });
 });
 
 describe('model enablement panel markup', () => {
@@ -352,8 +492,10 @@ describe('model enablement panel markup', () => {
       expect(button?.[0]).toBeTruthy();
       expect(button?.[0]).not.toContain('disabled');
     }
-    // one handler per button, in the order the bar renders them
+    // one handler per bulk button, in the order the bar renders them - the footer's
+    // 立即更新 is its own seam and is not counted here
     expect(state.bulkHandlers).toHaveLength(3);
+    expect(state.refreshHandler).toBeTypeOf('function');
   });
 
   it('opens straight on the tab an entry asked for', () => {
@@ -420,7 +562,7 @@ describe('model enablement panel writes', () => {
     });
   });
 
-  it('hooks the write and the broadcast up, with no toast and no fetch of its own', () => {
+  it('hooks the write and the broadcast up, with no toast and no fetch on a tick', () => {
     // A static render runs no effect, so what the panel hooks itself up to is read
     // from its own source - the gate shape of the composer height test.
     const source = readFileSync(
@@ -433,9 +575,137 @@ describe('model enablement panel writes', () => {
     // itself is the view test, the id scoping the use case test.
     const bulk = source.slice(source.indexOf('function bulk('));
     expect(bulk.slice(0, bulk.indexOf('}'))).toContain('view.rows');
-    // One toast, naming the count, is the use case's; the refresh is #285's.
-    expect(source).not.toContain("from '@/components/ui/sonner'");
-    expect(source).not.toMatch(/toast\w*\.|toast\(/);
-    expect(source).not.toMatch(/providerModelService|fetchIfNeeded|fetch\(/);
+    // #284's contract, still: a tick is the use case's write and notice, and it asks
+    // the endpoint nothing. One toast, naming the count, is the use case's.
+    const tick = source.slice(
+      source.indexOf('function write('),
+      source.indexOf('function bulk('),
+    );
+    expect(tick).not.toMatch(/toast|fetch/);
+    // #285's notice is the refresh's: the only toast and the only request the panel
+    // makes live in its refresh handler and nowhere else.
+    const refresh = source.slice(
+      source.indexOf('async function refresh('),
+      source.indexOf('function confirmRemovals('),
+    );
+    expect(refresh).toContain('providerModelService.fetchIfNeeded(');
+    expect(refresh).toContain('force: true');
+    expect(refresh).toContain('toast.');
+    const before = source.slice(0, source.indexOf('async function refresh('));
+    const after = source.slice(source.indexOf('function confirmRemovals('));
+    expect(before).not.toMatch(/toast\w*\.|toast\(/);
+    expect(after).not.toMatch(/toast\w*\.|toast\(/);
+  });
+});
+
+describe('model enablement panel refresh', () => {
+  it('puts 立即更新 in the footer and shows no last-updated line for a provider never fetched', () => {
+    state.lastFetchAt = null;
+    const html = renderPanel();
+    expect(html).toContain('>立即更新<');
+    expect(html).toContain('model-enablement-updated');
+    // Nothing is pulled on open, and no line claims an update that never happened.
+    expect(state.fetchCalls).toEqual([]);
+    expect(
+      html.match(/data-model-enablement-updated="true"[^>]*>([^<]*)/)?.[1],
+    ).toBe('');
+
+    state.locale = 'en';
+    expect(renderPanel()).toContain('>Refresh now<');
+  });
+
+  it('asks the open provider for one answer, with force', async () => {
+    renderPanel({ providerName: 'beta' });
+    await state.refreshHandler?.();
+    expect(state.fetchCalls).toEqual([['beta', { force: true }]]);
+  });
+
+  it('tells a failed pull, an empty answer and a too-soon click apart', async () => {
+    for (const [status, message] of [
+      ['failed', '更新失败，模型列表保持不变'],
+      ['empty', '端点没有返回任何模型，列表保持不变'],
+      ['throttled', '刚刚更新过，请稍后再试'],
+    ] as const) {
+      state.toasts = [];
+      state.fetchResult = { status };
+      renderPanel();
+      await state.refreshHandler?.();
+      expect(state.toasts.map((toast) => toast.message)).toEqual([message]);
+    }
+
+    // English says the same three things in three different strings.
+    state.toasts = [];
+    state.locale = 'en';
+    state.fetchResult = { status: 'empty' };
+    renderPanel();
+    await state.refreshHandler?.();
+    expect(state.toasts[0]?.message).toBe(
+      'The endpoint returned no models, so the list is unchanged',
+    );
+  });
+
+  it('names how many models an applied answer removed, and stays quiet when it removed none', async () => {
+    state.fetchResult = {
+      status: 'applied',
+      added: ['new-one'],
+      removed: ['gpt-3.5-turbo', 'o3'],
+    };
+    renderPanel();
+    await state.refreshHandler?.();
+    expect(state.toasts.map((toast) => toast.message)).toEqual([
+      '远端已移除 2 个模型（已清理）',
+    ]);
+
+    state.toasts = [];
+    state.fetchResult = { status: 'applied', added: ['new-one'], removed: [] };
+    renderPanel();
+    await state.refreshHandler?.();
+    expect(state.toasts).toEqual([]);
+  });
+
+  it('reads the stored timestamp back after a fetch that landed', async () => {
+    // The service stamps only the answers that count; the panel reads the stamp rather
+    // than assuming one, so a failed pull leaves the line saying what it said.
+    state.fetchResult = { status: 'failed' };
+    state.lastFetchAt = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    renderPanel();
+    await state.refreshHandler?.();
+    expect(state.fetchCalls).toHaveLength(1);
+  });
+
+  it('asks about a confirmation-worthy answer instead of telling the user it is done', async () => {
+    state.fetchResult = {
+      status: 'needs-confirmation',
+      added: [],
+      removed: ['gpt-3.5-turbo', 'o3'],
+      confirmRemovals: async () => {},
+    };
+    renderPanel();
+    await state.refreshHandler?.();
+    // The dialog is what names the removals, so a refresh that asks raises no toast,
+    // and nothing is retired until the answer comes back: the service still holds them.
+    expect(state.toasts).toEqual([]);
+    expect(state.appliedPendingRemovals).toEqual([]);
+    // And the question is the house dialog, naming the set and applying it in its own
+    // corner of the source: a static render cannot open it, so what it asks is read
+    // from where it is asked.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelEnablementDialog.tsx'),
+      'utf8',
+    );
+    expect(source).toContain("t('modelEnablement.confirm.title')");
+    const confirm = source.slice(
+      source.indexOf('function confirmRemovals('),
+      source.indexOf('function cancelRemovals('),
+    );
+    expect(confirm).toContain('providerModelService.applyPendingRemovals(');
+    // Cancelling is not an answer: it closes the dialog and touches nothing.
+    const cancel = source.slice(
+      source.indexOf('function cancelRemovals('),
+      source.indexOf('const lastUpdated'),
+    );
+    expect(cancel).not.toMatch(
+      /applyPendingRemovals|setEnablement|fetchIfNeeded/,
+    );
   });
 });
