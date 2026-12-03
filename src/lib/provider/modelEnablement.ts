@@ -107,3 +107,51 @@ export function planModelListMerge(input: {
       removed.length > input.current.length / 2,
   };
 }
+
+/**
+ * One model as a bulk operation sees it: its id, and whether it is ticked right now.
+ *
+ * `enabled` is the effective flag the panel is showing - what `resolveModelEnablement`
+ * or `ModelRepository` produced - because a bulk action has to flip what the user is
+ * looking at, not re-derive it somewhere else.
+ */
+export interface ModelEnablementViewRow {
+  name: string;
+  enabled?: boolean;
+}
+
+/** The bulk actions that write a tick, named after the buttons that run them. */
+export type ModelEnablementBulkOperation = 'all' | 'none' | 'invert';
+
+/**
+ * What select all / select none / invert writes, over the rows in view.
+ *
+ * A bulk action acts on the current filter of the current provider and on nothing
+ * else: an id outside the view keeps whatever it recorded, so "全选" in a filtered
+ * list never sweeps up the models scrolled out of sight. Absence of a tick is a
+ * false flag, never a missing key, which is what lets the panel write the result
+ * through the same merge `setEnablement` does.
+ */
+export function applyModelEnablementOperation(
+  view: readonly ModelEnablementViewRow[],
+  operation: ModelEnablementBulkOperation,
+): ModelEnablementRecord {
+  return view.reduce<ModelEnablementRecord>((entries, model) => {
+    const ticked = model.enabled === true;
+    entries[model.name] =
+      operation === 'all' ? true : operation === 'none' ? false : !ticked;
+    return entries;
+  }, {});
+}
+
+/**
+ * The "只看待选" filter: the rows of a view that are still waiting for a decision.
+ *
+ * A refresh that lands a hundred new ids is only survivable if the unticked ones can
+ * be looked at on their own; re-ticking a model the user already decided about is noise.
+ */
+export function onlyUntickedRows<T extends ModelEnablementViewRow>(
+  view: readonly T[],
+): T[] {
+  return view.filter((model) => model.enabled !== true);
+}
