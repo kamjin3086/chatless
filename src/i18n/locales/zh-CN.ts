@@ -88,6 +88,7 @@ const zhCN: TranslationDict = {
   'chatStarter.noProvider': '先添加一个模型服务',
   'chatStarter.noSelection': '选择这次会话使用的模型',
   'chatStarter.noModels': '暂无可选模型',
+  'chatStarter.nothingEnabled': '还没有启用任何模型',
   'chatStarter.addProvider': '添加模型服务',
   'chatStarter.chooseModel': '选择模型',
   'chatStarter.manageModels': '管理模型',

@@ -94,6 +94,7 @@ const enUS: TranslationDict = {
   'chatStarter.noProvider': 'Add a provider to start chatting',
   'chatStarter.noSelection': 'Choose a model for this conversation',
   'chatStarter.noModels': 'No models available',
+  'chatStarter.nothingEnabled': 'No models are enabled yet',
   'chatStarter.addProvider': 'Add provider',
   'chatStarter.chooseModel': 'Choose model',
   'chatStarter.manageModels': 'Manage models',

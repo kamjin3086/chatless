@@ -88,6 +88,7 @@ export type TranslationKey =
   | 'chatStarter.noProvider'
   | 'chatStarter.noSelection'
   | 'chatStarter.noModels'
+  | 'chatStarter.nothingEnabled'
   | 'chatStarter.addProvider'
   | 'chatStarter.chooseModel'
   | 'chatStarter.manageModels'
