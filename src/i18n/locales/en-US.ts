@@ -121,6 +121,12 @@ const enUS: TranslationDict = {
     'Turned off {0} model; the selection that used it is cleared',
   'modelEnablement.cleared.other':
     'Turned off {0} models; the selections that used them are cleared',
+  'modelEnablement.panel.title': 'Choose models',
+  'modelEnablement.panel.count': 'Enabled {0} of {1}',
+  'modelEnablement.panel.selectAll': 'Select all',
+  'modelEnablement.panel.selectNone': 'Select none',
+  'modelEnablement.panel.invert': 'Invert',
+  'modelEnablement.panel.retired': 'No longer offered',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',
