@@ -69,6 +69,41 @@ grant). The platform named in the prompt comes from `getRuntimePlatform()`, whic
 for the phone; its `runtime-environment` block has no `Shell:` line and no command examples, so
 the model is never told to reach for `bash` (ADR 0006).
 
+## Model list and enablement
+
+One flag decides whether a model may be picked, and one list is what every screen reads.
+The seam is that the endpoint, the disk and the open panels cannot each keep their own
+answer - #273 made the user's tick authoritative and the list only updated when asked.
+
+| Step | Where |
+|---|---|
+| The decision | `enabled` on a model row; the rules (absence is "no decision", built-in seeds read enabled) are in `src/lib/provider/modelEnablement.ts` |
+| Where it is stored | `<provider>_model_enabled` and `<provider>_models_last_fetch_at` in `provider-models-meta.json`, beside the label map - `setModelEnablement` and `setModelsLastFetchAt` in `src/lib/storage.ts` |
+| The list the app reads | `modelRepository` in `src/lib/provider/ModelRepository.ts` - `setEnablement` writes ticks and republishes; a written tick counts as a list change in `isSameModelList`, or the early return drops it before it reaches the disk |
+| The panel that writes | `src/components/settings/ModelEnablementDialog.tsx` (title 选择模型), opened from the model dropdown's 管理模型 row and from the phone chooser's count row |
+| The write | `ApplyModelEnablementUseCase` in `src/lib/provider/usecases/ApplyModelEnablement.ts` - one write, then a broadcast; only a selection that used a switched-off model is cleared (current conversation ends with no model, the global default is cleared, one toast counts them) |
+| The chooser's offer rule | `src/lib/provider/modelPickerVisibility.ts`, one spelling for desktop and phone: a provider with nothing enabled is still offered as a row that cannot be picked |
+
+**Nothing fetches on its own.** Opening the chooser, mounting the settings model list and a
+successful connection check used to each pull a list nobody asked for; all three are gone
+(`refreshAutoProviderModels` and `isAutoRefreshProvider` went with them). A list is pulled
+when the user presses 立即更新 in the panel or 刷新模型列表 in the model row, and once more
+by itself: enabling a provider whose list is empty pulls it (`EnsureProviderEnabled` in
+`src/lib/provider/usecases/EnsureProviderEnabled.ts`), because there is nothing to pick
+otherwise. A connection check takes models only when the caller asks with `withModels`
+(`src/lib/provider/check-controller.ts`) - passing it is now explicit, since a check answers
+one question and it is not "what does the endpoint offer".
+
+**A refresh merges; it never replaces.** `planModelListMerge` in `src/lib/provider/modelEnablement.ts`
+settles what one answer means: offered ids arrive unticked, ids the endpoint stopped offering
+are retired, an answer with nothing in it is an outage and keeps the list whole, and a fetch
+that failed touches nothing. A retirement is the only case that deletes side records -
+label, strategy, parameters and capability overrides go with the row, while a per-model API
+key is kept on purpose. A built-in seed is never retired, and a removal set bigger than
+`MODEL_REMOVAL_CONFIRMATION_LIMIT` (20) or bigger than half the stored list is held as
+pending state on the service until the panel's 确认移除这些模型 dialog is answered; the
+rows stay on the list, marked 远端已下线, until then.
+
 ## Parameters and the wire
 
 - The stored bag: `src/types/model-params.ts` (`ModelParameters`, twelve `enable*` flags).
