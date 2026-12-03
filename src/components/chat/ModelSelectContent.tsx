@@ -24,6 +24,8 @@ interface ModelSelectContentProps {
   onOpenChange: (open: boolean) => void; // Pass this down to manage focus
   onRefresh: () => void;
   onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
+  /** See ModelSelectorProps.loading: empty-because-loading vs empty-because-nothing-is-enabled. */
+  loading?: boolean;
 }
 
 export function ModelSelectContent({
@@ -38,6 +40,7 @@ export function ModelSelectContent({
   onOpenChange,
   onRefresh,
   onOpenParameters,
+  loading = false,
 }: ModelSelectContentProps) {
   const [activeTab, setActiveTab] = useState('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -136,7 +139,14 @@ export function ModelSelectContent({
           {filteredModels.length === 0 ? (
             <div className="p-6 text-center">
               <div className="text-sm text-slate-500 dark:text-slate-400">
-                {translate(locale, searchQuery ? 'modelChooser.noSearchResults' : 'modelChooser.loadingModels')}
+                {translate(
+                  locale,
+                  searchQuery
+                    ? 'modelChooser.noSearchResults'
+                    : loading
+                      ? 'modelChooser.loadingModels'
+                      : 'modelChooser.noModels',
+                )}
               </div>
               {searchQuery && (
                 <div className="text-xs text-slate-400 dark:text-slate-500 mt-2">

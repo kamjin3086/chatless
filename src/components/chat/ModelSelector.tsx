@@ -28,6 +28,12 @@ interface ModelSelectorProps {
   disabled?: boolean;
   currentProviderName?: string;
   setupLabel?: string;
+  /**
+   * True while the provider/model list is still being read. An empty list that is
+   * settled is not "loading": a fresh install legitimately has no model yet, and
+   * holding the label at "Loading…" there hides the state the user has to act on.
+   */
+  loading?: boolean;
 }
 
 export function ModelSelector({ 
@@ -37,6 +43,7 @@ export function ModelSelector({
   disabled = false,
   currentProviderName,
   setupLabel,
+  loading = false,
 }: ModelSelectorProps) {
   const locale = useLocaleStore((state) => state.locale);
   const androidNavigation = useAndroidChatNavigation();
@@ -329,7 +336,7 @@ export function ModelSelector({
     ? (currentProviderLabel ? `${currentModelName} · ${currentProviderLabel}` : currentModelName)
     : undefined;
 
-  const triggerPlaceholder = translate(locale, allMetadata.length === 0 ? 'modelChooser.loading' : 'chatStarter.chooseModel');
+  const triggerPlaceholder = translate(locale, loading ? 'modelChooser.loading' : 'chatStarter.chooseModel');
 
   const triggerContent = (
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -449,6 +456,7 @@ export function ModelSelector({
           onRefresh={handleRefreshModels}
           onOpenChange={handleOpenChange}
           onOpenParameters={handleOpenParameters}
+          loading={loading}
         />
       </Select>
 

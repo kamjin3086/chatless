@@ -39,6 +39,9 @@ export const useModelSelection = () => {
 
   // 确保 ProviderStore 已初始化（解决聊天界面首次不显示模型的问题）
   const providerStoreInit = useProviderStore((s)=>s.init);
+  // "still loading" and "loaded with nothing enabled" look the same in the list and mean
+  // opposite things to the user, so the chooser is told which one it is looking at.
+  const providersLoading = useProviderStore((s)=>s.isLoading);
   useEffect(()=>{ 
     // 只在组件首次挂载时初始化，避免重复初始化
     const initProviderStore = async () => {
@@ -316,6 +319,7 @@ export const useModelSelection = () => {
     allMetadata,
     selectedModelId,
     currentProviderName,
-    handleModelChange
+    handleModelChange,
+    modelsLoading: !llmInitialized || providersLoading,
   };
 }; 

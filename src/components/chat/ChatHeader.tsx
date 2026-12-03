@@ -59,6 +59,8 @@ interface ChatHeaderProps {
   onModelChange: (newModelId: string) => void;
   isModelSelectorDisabled?: boolean;
   hideModelSelector?: boolean;
+  /** Model list still loading; keeps the chooser label honest (see ModelSelectorProps.loading). */
+  modelSelectorLoading?: boolean;
   tokenCount?: number;
   /** 会话参数：入口从输入框迁移到右上角三点菜单 */
   hasSessionParameters?: boolean;
@@ -84,6 +86,7 @@ export function ChatHeader({
   onModelChange: handleModelChange,
   isModelSelectorDisabled = false,
   hideModelSelector = false,
+  modelSelectorLoading = false,
   tokenCount: _tokenCount = 0,
   hasSessionParameters,
   onOpenSessionParameters,
@@ -251,6 +254,7 @@ export function ChatHeader({
               currentProviderName={currentProviderName}
               onModelChange={handleModelChange}
               disabled={isModelSelectorDisabled}
+              loading={modelSelectorLoading}
             />
           )}
 

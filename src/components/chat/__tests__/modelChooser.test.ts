@@ -95,17 +95,19 @@ const provider: ProviderMetadata = {
 function renderSelector(
   allMetadata: ProviderMetadata[] = [],
   currentModelId: string | null = null,
+  loading = false,
 ) {
   return renderToStaticMarkup(
     createElement(ModelSelector, {
       currentModelId,
       allMetadata,
       onModelChange: vi.fn(),
+      loading,
     }),
   );
 }
 
-function renderContent(searchQuery: string) {
+function renderContent(searchQuery: string, loading = false) {
   return renderToStaticMarkup(
     createElement(ModelSelectContent, {
       filteredModels: [],
@@ -117,6 +119,7 @@ function renderContent(searchQuery: string) {
       onSetDefault: vi.fn(),
       onOpenChange: vi.fn(),
       onRefresh: vi.fn(),
+      loading,
     }),
   );
 }
@@ -163,18 +166,34 @@ describe('chat model chooser locale', () => {
           onSetDefault: vi.fn(),
         }),
       );
-    expect(renderContent('')).toContain('正在加载模型列表…');
+    expect(renderContent('', true)).toContain('正在加载模型列表…');
     expect(renderContent('missing')).toContain('无匹配结果');
     expect(recent()).toContain('暂无最近使用模型');
 
     mocks.locale = 'en';
-    expect(renderSelector()).toContain('aria-label="Loading…"');
-    expect(renderContent('')).toContain('Loading models…');
+    expect(renderSelector([], null, true)).toContain('aria-label="Loading…"');
+    expect(renderContent('', true)).toContain('Loading models…');
     const unmatched = renderContent('missing');
     expect(unmatched).toContain('No matching models');
     expect(unmatched).toContain('Try a different search term');
     expect(unmatched).not.toContain('Loading models…');
     expect(recent()).toContain('No recently used models');
+  });
+
+  /**
+   * A settled-but-empty list is the state a fresh install lands in once nothing is
+   * enabled, and "Loading…" there tells the user to wait for something that already
+   * arrived.
+   */
+  it('names a settled empty list as empty instead of loading', () => {
+    expect(renderSelector()).toContain('aria-label="选择模型"');
+    expect(renderSelector()).not.toContain('aria-label="加载中…"');
+    expect(renderContent('')).toContain('无可用模型数据');
+    expect(renderContent('')).not.toContain('正在加载模型列表…');
+
+    mocks.locale = 'en';
+    expect(renderSelector()).toContain('aria-label="Choose model"');
+    expect(renderContent('')).toContain('No models available');
   });
 
   it('keeps provider and model data verbatim while translating the ID label', () => {
