@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -12,12 +13,21 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useTranslation } from '@/i18n/useTranslation';
+import { modelRepository } from '@/lib/provider/ModelRepository';
 import type { ProviderMetadata } from '@/lib/metadata/types';
-import type { ModelEnablementRecord } from '@/lib/provider/modelEnablement';
-import type { ModelEnablementChange } from '@/lib/provider/usecases/ApplyModelEnablement';
+import type {
+  ModelEnablementBulkOperation,
+  ModelEnablementRecord,
+} from '@/lib/provider/modelEnablement';
+import {
+  applyModelEnablementUseCase,
+  onModelEnablementChanged,
+  type ModelEnablementChange,
+} from '@/lib/provider/usecases/ApplyModelEnablement';
 import {
   formatModelEnablementCount,
   modelEnablementPanelView,
+  writtenEnablementFlags,
 } from './modelEnablementPanelPresentation';
 
 interface ModelEnablementDialogProps {
@@ -29,24 +39,34 @@ interface ModelEnablementDialogProps {
   providerName?: string | null;
   /** Per provider, the ids the endpoint no longer offers, kept until removal is confirmed. */
   retiredModelIds?: Record<string, readonly string[]>;
-  /**
-   * The shape #284 will pass - `applyModelEnablementUseCase.execute(provider, change)`.
-   * This slice is display only: nothing here has been wired to it, and ticking a
-   * model neither persists nor sends a request.
-   */
-  onSubmit?: (providerName: string, change: ModelEnablementChange) => void;
 }
 
+/** The bulk bar, in the order the buttons appear; each one writes the view it can see. */
+const BULK_ACTIONS: Array<{
+  operation: ModelEnablementBulkOperation;
+  label:
+    | 'modelEnablement.panel.selectAll'
+    | 'modelEnablement.panel.selectNone'
+    | 'modelEnablement.panel.invert';
+}> = [
+  { operation: 'all', label: 'modelEnablement.panel.selectAll' },
+  { operation: 'none', label: 'modelEnablement.panel.selectNone' },
+  { operation: 'invert', label: 'modelEnablement.panel.invert' },
+];
+
 /**
- * The 选择模型 panel (#277): what a user has picked per provider, shown before
- * anything in it writes.
+ * The 选择模型 panel (#277), writing (#284).
  *
- * It reads: one tab per visible provider, the title count over the rows in view,
- * and a row per model with its display name, the provider's model id and a badge
- * for an id the endpoint has stopped offering. Writing is #284, the refresh and
- * its confirmation are #285, and the entries that open it are #282 and #286 -
- * which is why the panel takes its providers as props and keeps no data source
- * of its own.
+ * One tab per visible provider, the title count over the rows in view, and a row
+ * per model with its display name, the provider's model id and a badge for an id
+ * the endpoint has stopped offering. Every tick goes through
+ * `applyModelEnablementUseCase`: it persists, clears a selection that was sending
+ * with a model that just went off and raises the one toast that names the count,
+ * so the panel adds no notice of its own. What the write decided comes back through the
+ * broadcast and lands on the checkboxes, the count line and the title without
+ * reopening the dialog. The refresh and its confirmation are #285, and the entries
+ * that open it are #282 and #286 - which is why the panel takes its providers as
+ * props and reads a row only to follow a write.
  */
 export function ModelEnablementDialog({
   open,
@@ -54,12 +74,17 @@ export function ModelEnablementDialog({
   providers,
   providerName,
   retiredModelIds,
-  // Accepted for #284; nothing in this slice calls it.
-  onSubmit: _onSubmit,
 }: ModelEnablementDialogProps) {
   const t = useTranslation();
   const [query, setQuery] = useState('');
-  const [ticks, setTicks] = useState<Record<string, ModelEnablementRecord>>({});
+  /**
+   * Per provider, the flags the writes this session decided, for the ids they named.
+   * The entry's rows catch up through its own subscription; until they do, this is
+   * what keeps the panel showing what was written instead of what was loaded.
+   */
+  const [written, setWritten] = useState<Record<string, ModelEnablementRecord>>(
+    {},
+  );
   // The entry's tab wins until the user picks another one; closing hands it back,
   // so the next open lands on the provider that entry was clicked from.
   const [pickedTab, setPickedTab] = useState<string | null>(null);
@@ -68,31 +93,63 @@ export function ModelEnablementDialog({
     providers,
     providerName: pickedTab ?? providerName,
     query,
-    ticks,
+    ticks: written,
     retiredModelIds,
   });
 
+  useEffect(() => {
+    if (!open) return;
+    let listening = true;
+    const unsubscribe = onModelEnablementChanged((detail) => {
+      // The write is on disk before it is published, so re-reading the ids the
+      // broadcast names shows what was decided, whoever decided it.
+      void modelRepository.get(detail.providerName).then((rows) => {
+        if (!listening) return;
+        const flags = writtenEnablementFlags(rows ?? [], detail.modelIds);
+        if (Object.keys(flags).length === 0) return;
+        setWritten((prev) => ({
+          ...prev,
+          [detail.providerName]: { ...prev[detail.providerName], ...flags },
+        }));
+      });
+    });
+    return () => {
+      listening = false;
+      unsubscribe();
+    };
+  }, [open]);
+
   function changeOpen(next: boolean) {
     if (!next) {
-      // Nothing here was ever written, so a closed panel keeps no half-decided view.
+      // The stored rows are the whole truth again on the next open, so a closed
+      // panel keeps no half-decided view.
       setQuery('');
-      setTicks({});
+      setWritten({});
       setPickedTab(null);
     }
     onOpenChange(next);
   }
 
-  /**
-   * Move the tick on the screen and nothing else. The id is decided when #284
-   * routes it through the use case; until then a tick is a view state that cannot
-   * outlive the dialog.
-   */
+  /** The tick is the save: the use case writes, and nothing here fetches. */
+  function write(change: ModelEnablementChange) {
+    void applyModelEnablementUseCase.execute(view.activeProvider, change);
+  }
+
   function tick(modelId: string, checked: boolean) {
-    const provider = view.activeProvider;
-    setTicks((prev) => ({
-      ...prev,
-      [provider]: { ...prev[provider], [modelId]: checked },
-    }));
+    write({ kind: 'models', modelIds: [modelId], enabled: checked });
+  }
+
+  /**
+   * 全选 / 全不选 / 反选 over the rows the filter leaves on the open tab. The ids are
+   * what bounds the action: an id scrolled out of sight keeps what it recorded.
+   */
+  function bulk(operation: ModelEnablementBulkOperation) {
+    if (view.rows.length === 0) return;
+    write({
+      kind: 'bulk',
+      operation,
+      modelIds: view.rows.map((row) => row.id),
+    });
   }
 
   return (
@@ -147,28 +204,18 @@ export function ModelEnablementDialog({
                 className="h-8 w-full rounded-lg border border-slate-200/80 bg-slate-50/80 pr-2 pl-7 text-sm focus:border-blue-400/50 focus:outline-none focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700/70 dark:bg-slate-800/50"
               />
             </label>
-            {/* Inert until #284 wires them: a bulk action applies to this filter only. */}
-            <button
-              type="button"
-              disabled
-              className="h-8 shrink-0 rounded-md px-2 text-[11px] text-slate-400 disabled:cursor-not-allowed dark:text-slate-500"
-            >
-              {t('modelEnablement.panel.selectAll')}
-            </button>
-            <button
-              type="button"
-              disabled
-              className="h-8 shrink-0 rounded-md px-2 text-[11px] text-slate-400 disabled:cursor-not-allowed dark:text-slate-500"
-            >
-              {t('modelEnablement.panel.selectNone')}
-            </button>
-            <button
-              type="button"
-              disabled
-              className="h-8 shrink-0 rounded-md px-2 text-[11px] text-slate-400 disabled:cursor-not-allowed dark:text-slate-500"
-            >
-              {t('modelEnablement.panel.invert')}
-            </button>
+            {BULK_ACTIONS.map((action) => (
+              <Button
+                key={action.operation}
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => bulk(action.operation)}
+                className="h-8 shrink-0 px-2 text-[11px] text-slate-500 dark:text-slate-400"
+              >
+                {t(action.label)}
+              </Button>
+            ))}
           </div>
 
           <TabsContent

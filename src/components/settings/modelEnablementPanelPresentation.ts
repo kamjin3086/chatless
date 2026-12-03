@@ -1,5 +1,8 @@
+import type {
+  ModelEnablementRecord,
+  ModelEnablementViewRow,
+} from '@/lib/provider/modelEnablement';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
-import type { ModelEnablementRecord } from '@/lib/provider/modelEnablement';
 
 type Translate = (key: 'modelEnablement.panel.count') => string;
 
@@ -17,6 +20,25 @@ export interface ModelEnablementPanelRow {
   enabled: boolean;
   /** the endpoint no longer offers this id; the row is kept until removal is confirmed */
   retired: boolean;
+}
+
+/**
+ * What a broadcast leaves on the screen: the effective flag of the ids the write
+ * decided about, ready to overlay onto the rows a panel is already showing.
+ *
+ * The write reaches the disk before it is published, so a screen that re-reads the
+ * named ids reads the truth rather than a guess. An id the list no longer has is
+ * left out - there is no row to show it on.
+ */
+export function writtenEnablementFlags(
+  rows: readonly ModelEnablementViewRow[],
+  modelIds: readonly string[],
+): ModelEnablementRecord {
+  const decided = new Set(modelIds);
+  return rows.reduce<ModelEnablementRecord>((flags, row) => {
+    if (decided.has(row.name)) flags[row.name] = row.enabled === true;
+    return flags;
+  }, {});
 }
 
 /** Everything one open panel shows, derived from what the entries handed in. */
@@ -58,7 +80,11 @@ export function modelEnablementPanelView(input: {
   /** the tab an entry asks for; a provider that is not offered falls back to the first */
   providerName?: string | null;
   query?: string;
-  /** ticking this view session only, per provider: never persisted by this slice */
+  /**
+   * What the writes decided this session, per provider. A tick there wins over the
+   * flag the rows carry, which is what lets an open panel show a write that its
+   * entry has not re-read yet.
+   */
   ticks?: Record<string, ModelEnablementRecord>;
   /** per provider, the ids the endpoint stopped offering (#283 keeps them as state) */
   retiredModelIds?: Record<string, readonly string[]>;

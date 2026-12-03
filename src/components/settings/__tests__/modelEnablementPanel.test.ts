@@ -1,19 +1,25 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import React, { createElement, type PropsWithChildren } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n/types';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
+import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelEnablement';
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
 import {
   formatModelEnablementCount,
   modelEnablementPanelView,
+  writtenEnablementFlags,
 } from '../modelEnablementPanelPresentation';
 
 const state = vi.hoisted(() => ({
   locale: 'zh' as Locale,
   /** every tick handler the panel rendered, in row order */
   tickHandlers: [] as Array<(checked: boolean) => void>,
+  /** every bulk handler the panel rendered, in button order: all, none, invert */
+  bulkHandlers: [] as Array<() => void>,
   storageWrites: [] as string[],
   repositoryCalls: [] as string[],
 }));
@@ -44,8 +50,8 @@ vi.mock('@/components/ui/dialog', () => {
 
 // Keep the checkbox's checked/unchecked contract, and keep the tick handler for
 // the one test that has to run it without a DOM.
-vi.mock('@/components/ui/checkbox', () => ({
-  Checkbox: ({
+vi.mock('@/components/ui/checkbox', () => {
+  const Checkbox = ({
     checked,
     onCheckedChange,
   }: {
@@ -57,7 +63,36 @@ vi.mock('@/components/ui/checkbox', () => ({
       type: 'checkbox',
       'data-state': checked ? 'checked' : 'unchecked',
     });
+  };
+  return { Checkbox };
+});
+
+// A static render keeps no host-element handler, so the bulk buttons are mocked to
+// hand theirs back in the order the bar renders them: 全选, 全不选, 反选.
+vi.mock('@/components/ui/button', () => ({
+  Button: ({
+    children,
+    onClick,
+  }: {
+    children?: React.ReactNode;
+    onClick?: () => void;
+  }) => {
+    if (onClick) state.bulkHandlers.push(onClick);
+    return createElement('button', { type: 'button' }, children);
   },
+}));
+
+// The write seam is the use case (#276); the panel is only what hands it a change,
+// so it is mocked here and driven for real in its own test file.
+vi.mock('@/lib/provider/usecases/ApplyModelEnablement', () => ({
+  applyModelEnablementUseCase: {
+    execute: vi.fn(async () => ({
+      turnedOff: [],
+      clearedCurrentModel: false,
+      clearedDefault: false,
+    })),
+  },
+  onModelEnablementChanged: vi.fn(() => () => {}),
 }));
 
 vi.mock('@/lib/storage', () => ({
@@ -114,6 +149,7 @@ const beta: ProviderMetadata = {
 const providers = [alpha, beta];
 const retired = { alpha: ['gpt-3.5-turbo'] };
 const noop = () => {};
+const execute = vi.mocked(applyModelEnablementUseCase.execute);
 
 function renderPanel(props: Record<string, unknown> = {}) {
   return renderToStaticMarkup(
@@ -129,8 +165,10 @@ function renderPanel(props: Record<string, unknown> = {}) {
 beforeEach(() => {
   state.locale = 'zh';
   state.tickHandlers = [];
+  state.bulkHandlers = [];
   state.storageWrites = [];
   state.repositoryCalls = [];
+  execute.mockClear();
 });
 
 describe('model enablement panel view', () => {
@@ -234,6 +272,39 @@ describe('model enablement panel view', () => {
     ]);
   });
 
+  it('folds what a write decided into the rows on screen', () => {
+    // The broadcast names ids, so a screen re-reads them and shows what was decided:
+    // `gpt-4o` came off, `o1` went on, and an id the list no longer has is left out.
+    const reread = [
+      { name: 'gpt-4o', enabled: false },
+      { name: 'gpt-4o-mini', enabled: true },
+      { name: 'o1', enabled: true },
+      { name: 'retired-but-gone' },
+    ];
+    const flags = writtenEnablementFlags(reread, [
+      'gpt-4o',
+      'o1',
+      'retired-but-gone',
+      'never-seen',
+    ]);
+    expect(flags).toEqual({
+      'gpt-4o': false,
+      o1: true,
+      'retired-but-gone': false,
+    });
+
+    // Overlaid on the stored rows, the count line follows the write without reopening.
+    const view = modelEnablementPanelView({
+      providers,
+      ticks: { alpha: flags },
+    });
+    expect(view.rows.filter((row) => row.enabled).map((row) => row.id)).toEqual(
+      ['gpt-4o-mini', 'o1'],
+    );
+    expect(view.enabledCount).toBe(2);
+    expect(view.totalCount).toBe(5);
+  });
+
   it('formats the count line in both locales', () => {
     expect(
       formatModelEnablementCount((key) => translate('zh', key), 2, 5),
@@ -274,13 +345,15 @@ describe('model enablement panel markup', () => {
     expect(html).toContain('Filter models');
   });
 
-  it('keeps the three bulk actions present but inert in this slice', () => {
+  it('keeps the three bulk actions clickable and named', () => {
     const html = renderPanel();
     for (const label of ['全选', '全不选', '反选']) {
-      expect(html).toMatch(
-        new RegExp(`<button[^>]*disabled[^>]*>${label}</button>`),
-      );
+      const button = html.match(new RegExp(`<button[^>]*>${label}</button>`));
+      expect(button?.[0]).toBeTruthy();
+      expect(button?.[0]).not.toContain('disabled');
     }
+    // one handler per button, in the order the bar renders them
+    expect(state.bulkHandlers).toHaveLength(3);
   });
 
   it('opens straight on the tab an entry asked for', () => {
@@ -293,18 +366,76 @@ describe('model enablement panel markup', () => {
     expect(onAlpha).toMatch(/data-state="active"[^>]*>Alpha AI</);
   });
 
-  it('makes no write and no request while it is shown, and none on a tick', () => {
-    const onSubmit = vi.fn();
-    const html = renderPanel({ retiredModelIds: retired, onSubmit });
-    expect(state.tickHandlers.length).toBe(5);
-
-    state.tickHandlers[0](true);
-    state.tickHandlers[2](true);
-
-    expect(onSubmit).not.toHaveBeenCalled();
+  it('makes no write and no request while it is only shown', () => {
+    // The panel's own write path is the use case (#276); it raises no toast of its
+    // own, and it never reads a provider list or fetches one.
+    const html = renderPanel({ retiredModelIds: retired });
+    expect(state.tickHandlers).toHaveLength(5);
     expect(state.storageWrites).toEqual([]);
     expect(state.repositoryCalls).toEqual([]);
-    // the panel renders what the entries hand it; it reads nothing itself
+    expect(execute).not.toHaveBeenCalled();
     expect(html).toContain('已启用 2 / 共 5');
+  });
+});
+
+describe('model enablement panel writes', () => {
+  it('writes a tick through the use case, on the provider on screen', () => {
+    renderPanel();
+    expect(state.tickHandlers).toHaveLength(5);
+
+    // Row order is the panel's row order: index 2 is `o1`, index 0 is `gpt-4o`.
+    state.tickHandlers[2](true);
+    state.tickHandlers[0](false);
+
+    expect(execute.mock.calls).toEqual([
+      ['alpha', { kind: 'models', modelIds: ['o1'], enabled: true }],
+      ['alpha', { kind: 'models', modelIds: ['gpt-4o'], enabled: false }],
+    ]);
+    // Nothing writes behind the use case's back.
+    expect(state.storageWrites).toEqual([]);
+  });
+
+  it('hands each bulk action the rows the open tab shows, and no others', () => {
+    renderPanel();
+    state.bulkHandlers[0]();
+    state.bulkHandlers[1]();
+    state.bulkHandlers[2]();
+
+    const onAlpha = alpha.models.map((model) => model.name);
+    expect(execute.mock.calls).toEqual([
+      ['alpha', { kind: 'bulk', operation: 'all', modelIds: onAlpha }],
+      ['alpha', { kind: 'bulk', operation: 'none', modelIds: onAlpha }],
+      ['alpha', { kind: 'bulk', operation: 'invert', modelIds: onAlpha }],
+    ]);
+
+    // On the other tab the same buttons act on that provider's rows only.
+    execute.mockClear();
+    state.bulkHandlers = [];
+    renderPanel({ providerName: 'beta' });
+    state.bulkHandlers[0]();
+    expect(execute).toHaveBeenCalledWith('beta', {
+      kind: 'bulk',
+      operation: 'all',
+      modelIds: ['claude-x'],
+    });
+  });
+
+  it('hooks the write and the broadcast up, with no toast and no fetch of its own', () => {
+    // A static render runs no effect, so what the panel hooks itself up to is read
+    // from its own source - the gate shape of the composer height test.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelEnablementDialog.tsx'),
+      'utf8',
+    );
+    expect(source).toContain('applyModelEnablementUseCase.execute(');
+    expect(source).toContain('onModelEnablementChanged(');
+    // A bulk action is bounded by the view it can see, filter included; the filter
+    // itself is the view test, the id scoping the use case test.
+    const bulk = source.slice(source.indexOf('function bulk('));
+    expect(bulk.slice(0, bulk.indexOf('}'))).toContain('view.rows');
+    // One toast, naming the count, is the use case's; the refresh is #285's.
+    expect(source).not.toContain("from '@/components/ui/sonner'");
+    expect(source).not.toMatch(/toast\w*\.|toast\(/);
+    expect(source).not.toMatch(/providerModelService|fetchIfNeeded|fetch\(/);
   });
 });
