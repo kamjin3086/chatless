@@ -32,10 +32,9 @@ interface ModelListProps {
   currentSelection?: string | null;
   searchQuery: string;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
   /**
-   * The panel that decides which models are on offer (#282), asked for by the row
-   * that says a provider has nothing enabled. It names that provider's tab.
+   * The panel that decides which models are on offer (#282), asked for by the
+   * count row of a provider group. It names that provider's tab.
    */
   onOpenPanel?: (providerName: string) => void;
   /**
@@ -54,7 +53,6 @@ export function ModelList({
   currentSelection,
   searchQuery,
   onSetDefault,
-  onOpenParameters,
   onOpenPanel,
   onProviderInView,
 }: ModelListProps) {
@@ -180,7 +178,6 @@ export function ModelList({
                             : currentModelId === model.name
                         }
                         onSetDefault={onSetDefault}
-                        onOpenParameters={onOpenParameters}
                       />
                     </div>
                   </SelectItem>

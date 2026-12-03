@@ -25,8 +25,6 @@ import { RecentModelsList } from '../RecentModelsList';
 
 const mocks = vi.hoisted(() => ({
   locale: 'zh' as Locale,
-  getMetadata: vi.fn(),
-  setProviderList: vi.fn(),
   setLastSelectedModelPair: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -42,23 +40,12 @@ vi.mock('@/store/localeStore', () => {
   };
 });
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/lib/metadata/MetadataService', () => ({
-  metadataService: { get: mocks.getMetadata },
-}));
 vi.mock('@/lib/storage', () => ({
   specializedStorage: {
     models: { setLastSelectedModelPair: mocks.setLastSelectedModelPair },
   },
 }));
-vi.mock('@/store/providerMetaStore', () => ({
-  useProviderMetaStore: {
-    getState: () => ({ setList: mocks.setProviderList }),
-  },
-}));
 vi.mock('@/components/ui/sonner', () => ({ toast: mocks.toast }));
-vi.mock('../ModelParametersDialog', () => ({
-  ModelParametersDialog: () => null,
-}));
 vi.mock('@/components/settings/ModelEnablementDialog', () => ({
   ModelEnablementDialog: vi.fn(() => null),
 }));
@@ -136,7 +123,6 @@ function renderContent(
       setSearchQuery: vi.fn(),
       onSetDefault: vi.fn(),
       onOpenChange: vi.fn(),
-      onRefresh: vi.fn(),
       loading,
       ...extra,
     }),
@@ -552,35 +538,5 @@ describe('chat model chooser locale', () => {
     expect(mocks.toast.success).toHaveBeenCalledWith(
       'Model-$&-V1 set as the default model',
     );
-  });
-
-  it('localizes refresh feedback at completion without replacing the logged error', async () => {
-    const { onRefresh } = selectorContentProps();
-    mocks.getMetadata.mockReturnValueOnce([provider]);
-    await onRefresh();
-    expect(mocks.setProviderList).toHaveBeenCalledWith([provider]);
-    expect(mocks.toast.success).toHaveBeenCalledWith('模型列表已刷新');
-
-    const providerError = new Error('Provider-Custom: HTTP 503');
-    const consoleError = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => {});
-    try {
-      mocks.getMetadata.mockImplementationOnce(() => {
-        throw providerError;
-      });
-      const refresh = onRefresh();
-      mocks.locale = 'en';
-      await refresh;
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        'Could not refresh the model list',
-      );
-      expect(consoleError).toHaveBeenCalledWith(
-        '刷新模型列表失败',
-        providerError,
-      );
-    } finally {
-      consoleError.mockRestore();
-    }
   });
 });

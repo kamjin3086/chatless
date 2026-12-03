@@ -118,8 +118,6 @@ const enUS: TranslationDict = {
   'modelChooser.defaultMarker': 'Default',
   'modelChooser.defaultCleared': 'Default model cleared',
   'modelChooser.defaultSet': '{0} set as the default model',
-  'modelChooser.refreshed': 'Model list refreshed',
-  'modelChooser.refreshFailed': 'Could not refresh the model list',
   'modelEnablement.cleared.one':
     'Turned off {0} model; the selection that used it is cleared',
   'modelEnablement.cleared.other':

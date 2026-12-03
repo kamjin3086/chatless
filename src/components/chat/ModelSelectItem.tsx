@@ -15,7 +15,6 @@ interface ModelSelectItemProps {
   isSelected: boolean;
   showProviderIcon?: boolean;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
 }
 
 export function ModelSelectItem({

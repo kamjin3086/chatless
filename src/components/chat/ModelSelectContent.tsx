@@ -31,8 +31,6 @@ interface ModelSelectContentProps {
   setSearchQuery: (query: string) => void;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
   onOpenChange: (open: boolean) => void; // Pass this down to manage focus
-  onRefresh: () => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
   /**
    * Ask for the panel that decides which models are on offer (#282). The name is
    * the tab to open, `null` when nothing here points at one. Opening it is what
@@ -54,8 +52,6 @@ export function ModelSelectContent({
   setSearchQuery,
   onSetDefault,
   onOpenChange,
-  onRefresh,
-  onOpenParameters,
   onOpenPanel,
   loading = false,
 }: ModelSelectContentProps) {
@@ -192,7 +188,6 @@ export function ModelSelectContent({
               currentSelection={currentSelection}
               searchQuery={searchQuery}
               onSetDefault={onSetDefault}
-              onOpenParameters={onOpenParameters}
               onOpenPanel={onOpenPanel}
               onProviderInView={setProviderInView}
             />
@@ -204,7 +199,6 @@ export function ModelSelectContent({
             globalDefaultModel={globalDefaultModel}
             currentModelId={currentModelId}
             onSetDefault={onSetDefault}
-            onOpenParameters={onOpenParameters}
           />
         </TabsContent>
       </Tabs>

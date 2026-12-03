@@ -112,8 +112,6 @@ const zhCN: TranslationDict = {
   'modelChooser.defaultMarker': '默认',
   'modelChooser.defaultCleared': '默认模型已清除',
   'modelChooser.defaultSet': '{0} 已设为默认模型',
-  'modelChooser.refreshed': '模型列表已刷新',
-  'modelChooser.refreshFailed': '刷新模型列表失败',
   'modelEnablement.cleared.one': '已关闭 {0} 个模型，正在使用的模型选择已清除',
   'modelEnablement.cleared.other': '已关闭 {0} 个模型，正在使用的模型选择已清除',
   'modelEnablement.panel.title': '选择模型',

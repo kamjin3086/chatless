@@ -112,8 +112,6 @@ export type TranslationKey =
   | 'modelChooser.defaultMarker'
   | 'modelChooser.defaultCleared'
   | 'modelChooser.defaultSet'
-  | 'modelChooser.refreshed'
-  | 'modelChooser.refreshFailed'
   | 'modelEnablement.cleared.one'
   | 'modelEnablement.cleared.other'
   | 'modelEnablement.panel.title'

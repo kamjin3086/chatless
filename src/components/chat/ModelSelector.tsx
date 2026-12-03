@@ -3,7 +3,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Select, SelectTrigger } from "@/components/ui/select";
 import type { ProviderMetadata, ModelMetadata } from '@/lib/metadata/types';
-import { metadataService } from '@/lib/metadata/MetadataService';
 import { specializedStorage } from '@/lib/storage';
 import Image from "next/image";
 import { ModelBrandLogo } from './ModelBrandLogo';
@@ -11,7 +10,6 @@ import { ModelBrandLogo } from './ModelBrandLogo';
 import { toast } from "@/components/ui/sonner";
 import { ModelSelectContent } from './ModelSelectContent';
 import type { ModelEnablementCounts } from './ModelList';
-import { ModelParametersDialog } from './ModelParametersDialog';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
 import {
   CHOOSER_CLOSED,
@@ -62,14 +60,7 @@ export function ModelSelector({
   // const searchInputRef = useRef<HTMLInputElement>(null);
   // 读取并应用用户在设置中保存的 Provider 排序
   const [userOrder, setUserOrder] = useState<string[]>([]);
-  
-  // 模型参数设置弹窗状态
-  const [parametersDialogOpen, setParametersDialogOpen] = useState(false);
-  const [selectedModelForParams, setSelectedModelForParams] = useState<{
-    providerName: string;
-    modelId: string;
-    modelLabel?: string;
-  } | null>(null);
+
   /**
    * What the chooser is showing, in one value: the dropdown and the enablement
    * panel are never both up, and neither is closed by hand - see
@@ -320,25 +311,6 @@ export function ModelSelector({
     }
   };
 
-  // 手动刷新模型列表
-  const handleRefreshModels = async () => {
-    try {
-      const { useProviderMetaStore } = await import('@/store/providerMetaStore');
-      const merged = metadataService.get();
-      useProviderMetaStore.getState().setList(merged as any);
-      toast.success(translate(useLocaleStore.getState().locale, 'modelChooser.refreshed'));
-    } catch (e) {
-      console.error('刷新模型列表失败', e);
-      toast.error(translate(useLocaleStore.getState().locale, 'modelChooser.refreshFailed'));
-    }
-  };
-
-  // 处理打开模型参数设置弹窗
-  const handleOpenParameters = (providerName: string, modelId: string, modelLabel?: string) => {
-    setSelectedModelForParams({ providerName, modelId, modelLabel });
-    setParametersDialogOpen(true);
-  };
-
   /**
    * A dropdown entry asking for the enablement panel (#282). The one value shuts
    * the dropdown with it, and the search query goes with the dropdown so the next
@@ -502,22 +474,11 @@ export function ModelSelector({
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onSetDefault={handleSetDefault}
-          onRefresh={handleRefreshModels}
           onOpenChange={handleOpenChange}
-          onOpenParameters={handleOpenParameters}
           onOpenPanel={handleOpenPanel}
           loading={loading}
         />
       </Select>
-
-      {/* 模型参数设置弹窗 */}
-      <ModelParametersDialog
-        open={parametersDialogOpen && !!selectedModelForParams}
-        onOpenChange={setParametersDialogOpen}
-        providerName={selectedModelForParams?.providerName || ''}
-        modelId={selectedModelForParams?.modelId || ''}
-        modelLabel={selectedModelForParams?.modelLabel}
-      />
 
       {/*
         The panel that decides which models are on offer, fed from the list the
