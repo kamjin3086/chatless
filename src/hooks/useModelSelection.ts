@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useChatStore } from "@/store/chatStore";
 import { useProviderMetaStore } from '@/store/providerMetaStore';
 import { useProviderStore } from '@/store/providerStore';
+import { selectPickableModels } from '@/lib/provider/modelPickerVisibility';
 import type { ProviderMetadata } from '@/lib/metadata/types';
 
 // Helper: 校验模型是否在指定 provider 下有效（若未提供 provider，则在所有 provider 下查找）
@@ -32,8 +33,15 @@ export const useModelSelection = () => {
 
   // 统一来源：使用 providerMetaStore，并在读取时过滤不可见项，保证与设置页一致
   const allMetadataRaw = useProviderMetaStore((s)=>s.list as unknown as ProviderMetadata[]);
+  // A model the user turned off must stop being selectable here, not in the view: the
+  // list below also feeds `isModelValid`, the initial-model ladder, `handleModelChange`
+  // and the composer's model-label lookup, so filtering at the source is what keeps
+  // those from disagreeing about a disabled model. The rule itself lives in
+  // `modelPickerVisibility`, which the chooser reads with the same words.
   const allMetadata = useMemo(
-    () => (allMetadataRaw || []).filter((p: any) => p?.isVisible !== false),
+    () => (allMetadataRaw || [])
+      .filter((p: any) => p?.isVisible !== false)
+      .map((p) => ({ ...p, models: selectPickableModels(p.models) })),
     [allMetadataRaw]
   );
 
@@ -156,10 +164,13 @@ export const useModelSelection = () => {
 
       // 4) 默认第一个可用模型
       if (!targetModelId) {
-        if (allMetadata.length > 0 && allMetadata[0].models.length > 0) {
-          targetModelId = allMetadata[0].models[0].name;
+        // A provider that is visible with nothing enabled holds no model to fall back
+        // on, so the ladder takes the first enabled row anywhere in the list.
+        const fallbackProvider = allMetadata.find((p) => p.models.length > 0);
+        if (fallbackProvider) {
+          targetModelId = fallbackProvider.models[0].name;
           modelSource = 'First Available';
-          targetProviderName = allMetadata[0].name;
+          targetProviderName = fallbackProvider.name;
         } else {
           console.warn('[Model Selection] No models available in metadata.');
         }
