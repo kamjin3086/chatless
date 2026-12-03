@@ -95,8 +95,11 @@ interface OfferedModel {
  * What one fetch decided, in the words the caller needs to tell the user:
  * `applied` merged the answer, `empty` means the endpoint answered with no models
  * at all, `failed` means it did not answer, and `needs-confirmation` means the
- * additions are in but the removal set is big enough to be asked about - calling
- * `confirmRemovals` applies it, not calling it leaves the retired ids alone.
+ * additions are in but the removal set is big enough to be asked about - nothing
+ * is retired until the caller says so. The set waiting for that answer is held by
+ * the service as plain state (`getPendingRemovals`, `applyPendingRemovals`), which
+ * a panel can render and apply from separate calls; `confirmRemovals` is the same
+ * apply for a caller that still holds this result.
  */
 export type ModelFetchResult =
   | { status: 'applied'; added: string[]; removed: string[] }
@@ -146,6 +149,16 @@ function sortModelRows<T extends { name: string; label?: string }>(rows: T[]): T
 export class ProviderModelService {
   private inflight = new Map<string, Promise<ModelFetchResult>>();
   private lastFetchAt = new Map<string, number>();
+  /**
+   * The removal set a confirmation-worthy fetch left waiting, per provider.
+   *
+   * Kept as data rather than as a closure the caller has to carry, so a panel can
+   * read the ids and the count now and apply them from another action later. A
+   * provider holds one set: the answer that is waiting, in full - a fetch that
+   * lands while a confirmation is pending replaces it instead of stacking on it,
+   * so an answer nobody answered cannot be applied by accident afterwards.
+   */
+  private pendingRemovals = new Map<string, string[]>();
 
   /**
    * 拉取并合并该 provider 的模型列表，返回这次拉取到底定了什么（见 ModelFetchResult）。
@@ -396,15 +409,43 @@ export class ProviderModelService {
     await modelRepository.setLastFetchAt(name, Date.now());
 
     if (plan.needsConfirm) {
+      // The answer is the whole pending set, replacing whatever was waiting.
+      this.pendingRemovals.set(name, [...plan.removed]);
       return {
         status: 'needs-confirmation',
         added: plan.added,
         removed: plan.removed,
-        confirmRemovals: () => this.retireModels(name, plan.removed),
+        confirmRemovals: () => this.applyPendingRemovals(name),
       };
     }
+    // A set small enough to apply at once is still the latest answer, so it stands
+    // in place of anything left waiting rather than adding to it.
+    this.pendingRemovals.delete(name);
     await this.retireModels(name, plan.removed);
     return { status: 'applied', added: plan.added, removed: plan.removed };
+  }
+
+  /**
+   * The ids a confirmation is still waiting for, empty when nothing is pending.
+   *
+   * A copy: reading the set to render it must not let the caller edit it.
+   */
+  getPendingRemovals(name: string): string[] {
+    return [...(this.pendingRemovals.get(name) ?? [])];
+  }
+
+  /**
+   * Retire the pending ids with the side records a retirement cleans up, and stop
+   * holding them - so a second call has nothing left to do.
+   */
+  async applyPendingRemovals(name: string): Promise<void> {
+    const ids = this.getPendingRemovals(name);
+    if (!ids.length) return;
+    // Dropped before anything is awaited: a double click, or two callers answering
+    // the same confirmation, cannot retire the same ids twice or apply a set that a
+    // newer answer has already replaced.
+    this.pendingRemovals.delete(name);
+    await this.retireModels(name, ids);
   }
 
   /**

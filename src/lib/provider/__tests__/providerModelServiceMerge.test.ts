@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * what ends up stored, what gets deleted, what is kept, and what has to be
  * confirmed first. The endpoint, the store and the cache all stand in, so every
  * assertion is something an outside caller could observe - the list that comes
- * back, the side records, the per-model key - and none of them reaches inside the
- * service.
+ * back, the side records, the per-model key, the removal set still waiting for an
+ * answer - and none of them reaches inside the service.
  */
 const mocks = vi.hoisted(() => ({
   /** what the mocked endpoint answers; `null` stands for "no answer at all" */
@@ -195,6 +195,14 @@ const ticks = async (): Promise<Record<string, boolean>> => {
       .sort(([a], [b]) => a.localeCompare(b)),
   );
 };
+
+/**
+ * The removal set the service is holding, in a fixed order: the planner reports
+ * ids in stored-list order, which the list sorter decides, and it is the set - not
+ * its order - that a panel shows.
+ */
+const pendingIds = (): string[] =>
+  [...providerModelService.getPendingRemovals(PROVIDER)].sort();
 
 beforeEach(() => {
   mocks.answer = null;
@@ -404,5 +412,163 @@ describe('merging a fetched model list into the stored one', () => {
 
     expect(await storedNames()).toEqual(['m1', 'm2', 'newcomer']);
     expect(mocks.enablement.get(PROVIDER)).toEqual({ m1: true, m2: true });
+  });
+});
+
+describe('holding a big-diff removal as state', () => {
+  it('reads the pending removals as data, and applies them with their side records', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+    await modelRepository.setEnablement(PROVIDER, {
+      m1: true,
+      m2: true,
+      m3: true,
+      m4: true,
+      m5: true,
+    });
+    await specializedStorage.models.setModelLabel(PROVIDER, 'm5', '小M');
+    await specializedStorage.models.setModelStrategy(PROVIDER, 'm5', 'openai');
+    await specializedStorage.models.setModelParameters(PROVIDER, 'm5', {
+      temperature: 0.2,
+    });
+    await setModelCapabilityOverride(PROVIDER, 'm5', 'vision', true);
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }, { name: 'newcomer' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(result).toMatchObject({
+      status: 'needs-confirmation',
+      removed: ['m3', 'm4', 'm5'],
+    });
+    // The set is readable as data - a count line and three checkboxes are drawn
+    // from it - while the list itself is untouched.
+    expect(pendingIds()).toEqual(['m3', 'm4', 'm5']);
+    expect(await storedNames()).toEqual([
+      'm1',
+      'm2',
+      'm3',
+      'm4',
+      'm5',
+      'newcomer',
+    ]);
+
+    await providerModelService.applyPendingRemovals(PROVIDER);
+
+    expect(await storedNames()).toEqual(['m1', 'm2', 'newcomer']);
+    expect(mocks.enablement.get(PROVIDER)).toEqual({ m1: true, m2: true });
+    expect(await specializedStorage.models.getModelLabels(PROVIDER)).toEqual(
+      {},
+    );
+    expect(
+      await specializedStorage.models.getModelStrategy(PROVIDER, 'm5'),
+    ).toBeNull();
+    expect(
+      await specializedStorage.models.getModelParameters(PROVIDER, 'm5'),
+    ).toBeNull();
+    expect(await getModelCapabilityOverrides(PROVIDER, 'm5')).toEqual({});
+    expect(pendingIds()).toEqual([]);
+  });
+
+  it('replaces the pending set when a second fetch lands before it is applied', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }, { name: 'newcomer' }];
+    const first = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(first).toMatchObject({ status: 'needs-confirmation' });
+    expect(pendingIds()).toEqual(['m3', 'm4', 'm5']);
+
+    // The next answer re-offers one of the pending ids, retires a different set,
+    // and brings six arrivals of its own. What was waiting is replaced rather than
+    // stacked, so m3 is back and the first answer's arrival is now on the way out.
+    mocks.answer = [
+      { name: 'm1' },
+      { name: 'm3' },
+      { name: 'x1' },
+      { name: 'x2' },
+      { name: 'x3' },
+      { name: 'x4' },
+      { name: 'x5' },
+      { name: 'x6' },
+    ];
+    const second = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(second).toMatchObject({
+      status: 'needs-confirmation',
+      added: ['x1', 'x2', 'x3', 'x4', 'x5', 'x6'],
+      removed: ['m2', 'm4', 'm5', 'newcomer'],
+    });
+    expect(pendingIds()).toEqual(['m2', 'm4', 'm5', 'newcomer']);
+
+    await providerModelService.applyPendingRemovals(PROVIDER);
+
+    // m3 was in the first set and survived it, because the answer that replaced the
+    // set offered it again: only the latest answer is ever applied.
+    expect([...(await storedNames())].sort()).toEqual([
+      'm1',
+      'm3',
+      'x1',
+      'x2',
+      'x3',
+      'x4',
+      'x5',
+      'x6',
+    ]);
+    expect(pendingIds()).toEqual([]);
+  });
+
+  it('changes nothing when the pending set is applied twice', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+    await modelRepository.setEnablement(PROVIDER, {
+      m1: true,
+      m2: true,
+      m3: true,
+      m4: true,
+      m5: true,
+    });
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }, { name: 'newcomer' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    if (result.status !== 'needs-confirmation') {
+      throw new Error(`expected a confirmation first, got ${result.status}`);
+    }
+    // The wrapper and the call are the same thing: one pending set, one path.
+    await result.confirmRemovals();
+
+    const names = await storedNames();
+    const record = { ...(mocks.enablement.get(PROVIDER) ?? {}) };
+    expect(pendingIds()).toEqual([]);
+
+    await providerModelService.applyPendingRemovals(PROVIDER);
+    await result.confirmRemovals();
+
+    expect(await storedNames()).toEqual(names);
+    expect(mocks.enablement.get(PROVIDER)).toEqual(record);
   });
 });
