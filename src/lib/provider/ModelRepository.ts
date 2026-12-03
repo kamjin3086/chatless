@@ -1,6 +1,7 @@
 import { defaultCacheManager } from "@/lib/cache/CacheManager";
 import { ModelEntity } from "./types";
 import { specializedStorage } from "@/lib/storage";
+import { resolveModelEnablement, type ModelEnablementRecord } from "./modelEnablement";
 
 const MODEL_KEY_PREFIX = "models:"; // 每个 provider 独立缓存
 const DEFAULT_TTL = 24 * 60 * 60 * 1000; // 24 小时
@@ -31,38 +32,98 @@ export class ModelRepository {
     const inMem = await defaultCacheManager.get<ModelEntity[]>(this.key(provider));
     if (inMem) return inMem; // 允许为空数组作为已知状态
 
-    // 尝试读取持久化存储
+    const rows = await this.load(provider);
+    await defaultCacheManager.set(this.key(provider), rows);
+    return rows;
+  }
+
+  /**
+   * Rebuild a provider's rows from persisted storage: names, label overrides and
+   * the effective enablement flag. `get()` caches what this returns; the enablement
+   * writers call it again so a picker that is already open stops showing a stale tick.
+   */
+  private async load(provider: string): Promise<ModelEntity[]> {
     try {
       const names = await specializedStorage.models.getProviderModels(provider);
-      if (names && names.length) {
-        // 同步读取 label 覆盖，保证重启后仍能显示“名称”而非 id
-        const labelMap = await specializedStorage.models.getModelLabels?.(provider);
-        let arr: ModelEntity[] = names.map((n) => ({
-          provider,
-          name: n,
-          aliases: [n],
-          // @ts-ignore 保留 label 字段以便 UI 使用
-          label: labelMap && labelMap[n] ? labelMap[n] : undefined,
-        } as any));
+      if (!names || !names.length) return [];
 
-        // 进一步用静态模型的label进行补充（仅在 label 缺失时）
-        try {
-          const { getStaticModels } = await import('./staticModels');
-          const staticList = getStaticModels(provider) || [];
-          const labelById = new Map(staticList.map((m:any)=>[m.id, m.label]));
-          arr = arr.map((m:any)=> m.label ? m : ({ ...m, label: labelById.get(m.name) || m.label }));
-        } catch {}
-        await defaultCacheManager.set(this.key(provider), arr);
-        return arr;
-      }
+      // 同步读取 label 覆盖，保证重启后仍能显示“名称”而非 id
+      const labelMap = await specializedStorage.models.getModelLabels?.(provider);
+      let arr: ModelEntity[] = names.map((n) => ({
+        provider,
+        name: n,
+        aliases: [n],
+        // @ts-ignore 保留 label 字段以便 UI 使用
+        label: labelMap && labelMap[n] ? labelMap[n] : undefined,
+      } as any));
+
+      // 进一步用静态模型的label进行补充（仅在 label 缺失时）
+      const staticList = await this.staticModelsFor(provider);
+      const labelById = new Map(staticList.map((m) => [m.id, m.label]));
+      arr = arr.map((m: any) => (m.label ? m : { ...m, label: labelById.get(m.name) || m.label }));
+
+      // Enablement: no record means not enabled, the built-in seeds excepted
+      // (see modelEnablement).
+      const record = await this.getEnablement(provider);
+      return resolveModelEnablement(arr, record, staticList.map((m) => m.id));
     } catch (error) {
       console.error(`Failed to get models for provider ${provider}:`, error);
       // 不抛出错误，但记录日志以便调试
+      return [];
     }
+  }
 
-    // 不存在则返回空数组并写入缓存，减少上层判空复杂度
-    await defaultCacheManager.set(this.key(provider), []);
-    return [];
+  /** Built-in static models: they fill a missing label, and they are the ids that read as enabled by default. */
+  private async staticModelsFor(
+    provider: string,
+  ): Promise<Array<{ id: string; label: string }>> {
+    try {
+      const { getStaticModels } = await import('./staticModels');
+      return getStaticModels(provider) || [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The enablement record as stored: a missing key has no decision in it, and this
+   * does not add one. Callers that want the effective flag read `get()`.
+   */
+  async getEnablement(provider: string): Promise<ModelEnablementRecord> {
+    return (await specializedStorage.models.getModelEnablement?.(provider)) || {};
+  }
+
+  /**
+   * Record ticks for a provider and publish the refreshed list.
+   *
+   * Only the given ids are written; an id left out keeps whatever it recorded,
+   * which is what keeps absence meaningful. A provider with no record at all is
+   * still written as-is rather than filled with defaults.
+   */
+  async setEnablement(provider: string, entries: ModelEnablementRecord): Promise<void> {
+    const record = { ...(await this.getEnablement(provider)), ...entries };
+    await specializedStorage.models.setModelEnablement(provider, record);
+    await this.refresh(provider);
+  }
+
+  /** When this provider's list was last pulled from its endpoint; null means never. */
+  async getLastFetchAt(provider: string): Promise<number | null> {
+    return (await specializedStorage.models.getModelsLastFetchAt?.(provider)) ?? null;
+  }
+
+  async setLastFetchAt(provider: string, at: number): Promise<void> {
+    await specializedStorage.models.setModelsLastFetchAt(provider, at);
+  }
+
+  /**
+   * Re-read the rows from storage and publish them the same way `save` does: cache
+   * subscribers re-read the list, `subscribeAll` listeners - the metadata projection
+   * behind the chooser - rebuild from it.
+   */
+  private async refresh(provider: string): Promise<void> {
+    const rows = await this.load(provider);
+    await defaultCacheManager.set(this.key(provider), rows, { ttl: DEFAULT_TTL });
+    this.listeners.forEach((l) => l(provider));
   }
 
   async save(provider: string, models: ModelEntity[], ttl: number = DEFAULT_TTL) {
@@ -71,14 +132,13 @@ export class ModelRepository {
     for (const m of models as any[]) {
       if (!uniqueById.has(m.name)) uniqueById.set(m.name, m);
     }
-    const normalized = Array.from(uniqueById.values());
+    const normalized: ModelEntity[] = Array.from(uniqueById.values());
 
     const inMem = await defaultCacheManager.get<ModelEntity[]>(this.key(provider));
     if (isSameModelList(inMem, normalized)) {
       return;
     }
 
-    await defaultCacheManager.set(this.key(provider), normalized, { ttl });
     try {
       // 仅当 providerModels 变化时才写入
       const existingNames = await specializedStorage.models.getProviderModels(provider) || [];
@@ -99,6 +159,16 @@ export class ModelRepository {
       console.error(`Failed to save models for provider ${provider}:`, error);
       // 不抛出错误，但记录日志以便调试
     }
+
+    // The cached rows are what a picker reads, so they carry the enablement on
+    // record rather than whatever the caller happened to hand in.
+    const record = await this.getEnablement(provider);
+    const seedIds = (await this.staticModelsFor(provider)).map((m) => m.id);
+    await defaultCacheManager.set(
+      this.key(provider),
+      resolveModelEnablement(normalized, record, seedIds),
+      { ttl },
+    );
 
     // notify
     this.listeners.forEach(l=>l(provider));
@@ -128,4 +198,4 @@ export class ModelRepository {
   }
 }
 
-export const modelRepository = new ModelRepository(); 
+export const modelRepository = new ModelRepository();

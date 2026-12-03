@@ -447,6 +447,30 @@ export const specializedStorage = {
           return StorageUtil.setItem(key, record, 'provider-models-meta.json');
         },
 
+        // —— 模型启用状态（per-provider、per-model）——
+        // Which models of a provider the user picked, as `模型id -> true/false`.
+        // A missing key is an answer, not a gap: see src/lib/provider/modelEnablement.ts.
+        setModelEnablement: async (providerName: string, enabled: Record<string, boolean>) => {
+          const key = `${providerName.toLowerCase()}_model_enabled`;
+          return StorageUtil.setItem(key, enabled, 'provider-models-meta.json');
+        },
+        getModelEnablement: (providerName: string) => {
+          const key = `${providerName.toLowerCase()}_model_enabled`;
+          return StorageUtil.getItem<Record<string, boolean>>(key, {}, 'provider-models-meta.json');
+        },
+
+        // —— 模型列表上次拉取时间（per-provider）——
+        // When the list was last pulled from the endpoint; null means never, which is
+        // what the panel shows as “从未更新”.
+        setModelsLastFetchAt: (providerName: string, at: number) => {
+          const key = `${providerName.toLowerCase()}_models_last_fetch_at`;
+          return StorageUtil.setItem(key, at, 'provider-models-meta.json');
+        },
+        getModelsLastFetchAt: (providerName: string) => {
+          const key = `${providerName.toLowerCase()}_models_last_fetch_at`;
+          return StorageUtil.getItem<number>(key, null, 'provider-models-meta.json');
+        },
+
         // —— 模型请求策略（per-provider、per-model）——
         setModelStrategy: (providerName: string, modelId: string, strategy: 'openai' | 'openai-responses' | 'openai-compatible' | 'anthropic' | 'gemini' | 'deepseek') => {
           const key = `${providerName.toLowerCase()}_${modelId.toLowerCase()}_strategy`;

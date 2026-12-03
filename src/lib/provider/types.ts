@@ -57,4 +57,10 @@ export interface ModelEntity {
   contextWindow?: number;
   /** 可选：模型级别 API Key */
   apiKey?: string | null;
+  /**
+   * Whether the user enabled this model for the provider. Reads from
+   * `ModelRepository` always fill it in (see `modelEnablement`); a row built
+   * elsewhere may leave it out, which means "no opinion", not "disabled".
+   */
+  enabled?: boolean;
 }
