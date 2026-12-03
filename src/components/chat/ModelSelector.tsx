@@ -250,16 +250,6 @@ export function ModelSelector({
         // 忽略预热错误
         console.debug('logo prewarm skipped', e);
       }
-      // 免密 Provider（Ollama / LM Studio 等）与用户手动添加的 Provider
-      // 在打开面板时静默刷新模型列表
-      void (async () => {
-        try {
-          const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-          await providerModelService.refreshAutoProviders();
-        } catch (e) {
-          console.debug('auto refresh provider models skipped', e);
-        }
-      })();
     } else {
       // 关闭时清空搜索
       setSearchQuery('');
