@@ -10,7 +10,7 @@ import {
   SettingsIcon,
   SlidersHorizontal,
 } from 'lucide-react';
-import { ModelList } from './ModelList';
+import { ModelList, type ModelEnablementCounts } from './ModelList';
 import { RecentModelsList } from './RecentModelsList';
 import { providerNameFromSelection } from './modelChooserPanel';
 import type { ProviderMetadata, ModelMetadata } from '@/lib/metadata/types';
@@ -21,6 +21,8 @@ import { useLocaleStore } from '@/store/localeStore';
 
 interface ModelSelectContentProps {
   filteredModels: ProviderMetadata[];
+  /** Passed to the list so its count lines agree with the enablement panel. */
+  enablementCounts?: ModelEnablementCounts;
   recentModelDetails: { provider: ProviderMetadata, model: ModelMetadata }[];
   globalDefaultModel: string | null;
   currentModelId: string | null;
@@ -43,6 +45,7 @@ interface ModelSelectContentProps {
 
 export function ModelSelectContent({
   filteredModels,
+  enablementCounts,
   recentModelDetails,
   globalDefaultModel,
   currentModelId,
@@ -183,6 +186,7 @@ export function ModelSelectContent({
           ) : (
             <ModelList
               models={filteredModels}
+              enablementCounts={enablementCounts}
               globalDefaultModel={globalDefaultModel}
               currentModelId={currentModelId}
               currentSelection={currentSelection}

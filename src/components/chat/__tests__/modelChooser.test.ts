@@ -16,6 +16,7 @@ import type { Locale } from '@/i18n/types';
 import type { ProviderMetadata } from '@/lib/metadata/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
+import type { ModelEnablementCounts } from '../ModelList';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
@@ -165,13 +166,17 @@ function offeredGroups(allMetadata: ProviderMetadata[]): ProviderMetadata[] {
  * The dropdown body for the groups the chooser offers. A search query is what
  * expands every provider group in `ModelList`; the list itself does no filtering.
  */
-function renderModelList(models: ProviderMetadata[]): string {
+function renderModelList(
+  models: ProviderMetadata[],
+  enablementCounts?: ModelEnablementCounts,
+): string {
   return renderToStaticMarkup(
     createElement(
       TooltipProvider,
       null,
       createElement(ModelList, {
         models,
+        enablementCounts,
         globalDefaultModel: null,
         currentModelId: null,
         searchQuery: 'Model',
@@ -203,23 +208,47 @@ describe('chat model chooser enablement', () => {
     ]);
   });
 
-  it('keeps a provider with nothing enabled on offer as a row that cannot be picked', () => {
+  it('keeps a provider with nothing enabled on offer as a row that opens the panel', () => {
     const offered = offeredGroups(mixed);
+    const counts: ModelEnablementCounts = {
+      On: { enabled: 1, total: 2 },
+      Off: { enabled: 0, total: 1 },
+    };
 
     mocks.locale = 'zh';
-    const zh = renderModelList(offered);
+    const zh = renderModelList(offered, counts);
     expect(zh).toContain('data-model-value="On::Model-$&amp;-V1"');
     expect(zh).not.toContain('data-model-value="Off::Model-off"');
-    // The provider is still there, labelled as needing a choice, and the row now
-    // opens the panel for that provider - it is still not a selectable model.
+    // The provider is still there, and its row opens the panel that turns a model
+    // on - it is still not a selectable model.
     expect(zh).not.toContain('aria-disabled="true"');
     expect(zh).toContain('data-enablement-provider="Off"');
-    expect(zh).toContain('选择模型');
+    expect(zh).toContain('已启用 0 / 共 1');
+    expect(zh).toContain('已启用 1 / 共 2');
 
     mocks.locale = 'en';
-    const en = renderModelList(offered);
-    expect(en).toContain('Choose model');
-    expect(en).not.toContain('选择模型');
+    const en = renderModelList(offered, counts);
+    expect(en).toContain('Enabled 0 of 1');
+    expect(en).not.toContain('已启用 0 / 共 1');
+  });
+
+  /**
+   * The count is the panel's own line read over the provider's whole list, so the
+   * dropdown cannot show a number the panel contradicts - and a search that drops
+   * rows does not shrink 共.
+   */
+  it('shows the enablement count of every provider it offers', () => {
+    const offered = offeredGroups(mixed);
+    const markup = renderModelList(offered, {
+      On: { enabled: 1, total: 2 },
+      Off: { enabled: 0, total: 1 },
+    });
+    const providers = [
+      ...markup.matchAll(/data-enablement-provider="([^"]*)"/g),
+    ];
+    expect(providers.map((match) => match[1])).toEqual(['On', 'Off']);
+    expect(markup).toContain('已启用 1 / 共 2');
+    expect(markup).toContain('已启用 0 / 共 1');
   });
 });
 

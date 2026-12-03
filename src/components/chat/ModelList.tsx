@@ -9,11 +9,24 @@ import type { ProviderMetadata } from "@/lib/metadata/types";
 import { cn } from "@/lib/utils";
 import { ProviderGlyph } from "./ProviderGlyph";
 import { providerNameFromSelection } from "./modelChooserPanel";
+import { formatModelEnablementCount } from "@/components/settings/modelEnablementPanelPresentation";
 import { translate } from "@/i18n";
 import { useLocaleStore } from "@/store/localeStore";
 
+/** Per provider, how many models are on and how many the endpoint is known for. */
+export type ModelEnablementCounts = Record<
+  string,
+  { enabled: number; total: number }
+>;
+
 interface ModelListProps {
   models: ProviderMetadata[];
+  /**
+   * What the count line says for each provider, counted over the provider's whole
+   * model list rather than the search-filtered rows shown here. A group missing
+   * from the map reports the rows it can see.
+   */
+  enablementCounts?: ModelEnablementCounts;
   globalDefaultModel: string | null;
   currentModelId: string | null;
   currentSelection?: string | null;
@@ -35,6 +48,7 @@ interface ModelListProps {
 
 export function ModelList({
   models,
+  enablementCounts,
   globalDefaultModel,
   currentModelId,
   currentSelection,
@@ -104,6 +118,9 @@ export function ModelList({
       {models.map((provider) => {
         const expanded = searching || expandedProviders.has(provider.name);
         const providerLabel = (provider as { displayName?: string }).displayName || provider.name;
+        const counts =
+          enablementCounts?.[provider.name] ??
+          { enabled: provider.models.length, total: provider.models.length };
         return (
           <SelectGroup key={provider.name}>
             <button
@@ -125,23 +142,28 @@ export function ModelList({
                 )}
               />
             </button>
-            {expanded &&
-              (provider.models.length === 0 ? (
-                // A provider with nothing enabled stays on offer so the one the user
-                // configured does not look missing. The row says what is missing is a
-                // choice, and it opens the panel that makes it - the one thing left
-                // to do with that provider here. It is deliberately not a SelectItem:
-                // there is no model on this row to pick.
+            {expanded && (
+              <>
+                {/*
+                  What this provider is offering and how much of it is switched on -
+                  the same line the enablement panel titles itself with, so the two
+                  never disagree. It is the way in: it opens that panel on this
+                  provider's tab, which is also what a provider with nothing enabled
+                  needs. Deliberately not a SelectItem: it selects no model.
+                */}
                 <button
                   type="button"
                   data-enablement-provider={provider.name}
-                  className="flex w-full items-center h-8 pl-6 pr-2 rounded-md text-left text-[13px] text-slate-400 dark:text-slate-500 hover:bg-slate-100/80 dark:hover:bg-white/5 cursor-pointer"
+                  className="flex w-full items-center h-7 pl-6 pr-2 rounded-md text-left text-[11px] tabular-nums text-slate-400 dark:text-slate-500 hover:bg-slate-100/80 dark:hover:bg-white/5 cursor-pointer"
                   onClick={() => onOpenPanel?.(provider.name)}
                 >
-                  {translate(locale, 'chatStarter.chooseModel')}
+                  {formatModelEnablementCount(
+                    (key) => translate(locale, key),
+                    counts.enabled,
+                    counts.total,
+                  )}
                 </button>
-              ) : (
-                provider.models.map((model) => (
+                {provider.models.map((model) => (
                   <SelectItem
                     key={`${provider.name}::${model.name}`}
                     value={`${provider.name}::${model.name}`}
@@ -162,8 +184,8 @@ export function ModelList({
                       />
                     </div>
                   </SelectItem>
-                ))
-              )
+                ))}
+              </>
             )}
           </SelectGroup>
         );

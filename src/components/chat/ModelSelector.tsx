@@ -10,6 +10,7 @@ import { ModelBrandLogo } from './ModelBrandLogo';
 // import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { ModelSelectContent } from './ModelSelectContent';
+import type { ModelEnablementCounts } from './ModelList';
 import { ModelParametersDialog } from './ModelParametersDialog';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
 import {
@@ -215,6 +216,23 @@ export function ModelSelector({
       )
     })).filter(provider => provider.models.length > 0);
   }, [visibleProviders, searchQuery, android]);
+
+  /**
+   * The count line each provider group shows: what is on out of what the provider
+   * is known for. Counted over the full list rather than the enabled subset the
+   * dropdown offers, and over the same rows the enablement panel is fed, so the
+   * two counts are one number read two ways.
+   */
+  const enablementCounts = useMemo(() => {
+    const counts: ModelEnablementCounts = {};
+    for (const provider of visibleProviders) {
+      counts[provider.name] = {
+        enabled: selectPickableModels(provider.models).length,
+        total: provider.models.length,
+      };
+    }
+    return counts;
+  }, [visibleProviders]);
 
   const recentModelDetails = useMemo(() => {
     const result: { provider: ProviderMetadata, model: ModelMetadata }[] = [];
@@ -476,6 +494,7 @@ export function ModelSelector({
         
         <ModelSelectContent
           filteredModels={filteredModels}
+          enablementCounts={enablementCounts}
           recentModelDetails={recentModelDetails}
           globalDefaultModel={globalDefaultModel}
           currentModelId={currentModelId}
