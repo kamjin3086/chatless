@@ -1,12 +1,25 @@
 import { defaultCacheManager } from "@/lib/cache/CacheManager";
 import { ModelEntity } from "./types";
 import { specializedStorage } from "@/lib/storage";
-import { resolveModelEnablement, type ModelEnablementRecord } from "./modelEnablement";
+import {
+  isModelEnabled,
+  resolveModelEnablement,
+  type ModelEnablementRecord,
+} from "./modelEnablement";
 
 const MODEL_KEY_PREFIX = "models:"; // 每个 provider 独立缓存
 const DEFAULT_TTL = 24 * 60 * 60 * 1000; // 24 小时
 
 type Listener = (provider: string) => void;
+
+/**
+ * `undefined` means the caller has no enablement opinion for the row - it defers
+ * to what is stored, so it can never disagree with the stored value.
+ */
+function sameEnablement(a: ModelEntity, b: ModelEntity): boolean {
+  if (a.enabled === undefined || b.enabled === undefined) return true;
+  return a.enabled === b.enabled;
+}
 
 function isSameModelList(a: ModelEntity[] | undefined, b: ModelEntity[]): boolean {
   if (!a || a.length !== b.length) return false;
@@ -16,6 +29,9 @@ function isSameModelList(a: ModelEntity[] | undefined, b: ModelEntity[]): boolea
     // A newly reported context window must reach the in-memory list, otherwise
     // the output budget would keep treating the model as unknown.
     if ((a[i] as any).contextWindow !== (b[i] as any).contextWindow) return false;
+    // Enabling a model is a change to the list too: without this the early return
+    // below would drop the tick before it ever reached the disk.
+    if (!sameEnablement(a[i], b[i])) return false;
   }
   return true;
 }
@@ -139,6 +155,21 @@ export class ModelRepository {
       return;
     }
 
+    // A row with no enablement opinion keeps whatever the record already says, so
+    // reading a list back and saving it again cannot rewrite the user's ticks.
+    const staticList = await this.staticModelsFor(provider);
+    const seedIds = staticList.map((m) => m.id);
+    const record = await this.getEnablement(provider);
+    let nextRecord = record;
+    for (const m of normalized) {
+      if (m.enabled === undefined) continue;
+      // Only write what absence does not already say: a fetched model that arrives
+      // unticked needs no key, a static seed turned off does.
+      if (m.enabled === isModelEnabled(m.name, record, seedIds)) continue;
+      if (nextRecord === record) nextRecord = { ...record };
+      nextRecord[m.name] = m.enabled;
+    }
+
     try {
       // 仅当 providerModels 变化时才写入
       const existingNames = await specializedStorage.models.getProviderModels(provider) || [];
@@ -155,18 +186,19 @@ export class ModelRepository {
           try { await specializedStorage.models.setModelLabel(provider, m.name, label); } catch {}
         }
       }
+      if (nextRecord !== record) {
+        await specializedStorage.models.setModelEnablement(provider, nextRecord);
+      }
     } catch (error) {
       console.error(`Failed to save models for provider ${provider}:`, error);
       // 不抛出错误，但记录日志以便调试
     }
 
-    // The cached rows are what a picker reads, so they carry the enablement on
-    // record rather than whatever the caller happened to hand in.
-    const record = await this.getEnablement(provider);
-    const seedIds = (await this.staticModelsFor(provider)).map((m) => m.id);
+    // The cached rows are the ones a picker reads, so they carry the enablement
+    // that was just decided rather than whatever the caller handed in.
     await defaultCacheManager.set(
       this.key(provider),
-      resolveModelEnablement(normalized, record, seedIds),
+      resolveModelEnablement(normalized, nextRecord, seedIds),
       { ttl },
     );
 

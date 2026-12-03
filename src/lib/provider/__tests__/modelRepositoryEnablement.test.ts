@@ -149,6 +149,29 @@ describe('model enablement through the repository', () => {
     });
   });
 
+  it('writes a tick-only change even though the names are unchanged', async () => {
+    const provider = providerName('tick_only');
+    await modelRepository.save(provider, [
+      row(provider, 'm1', { enabled: true }),
+      row(provider, 'm2', { enabled: false }),
+    ]);
+    expect(store.enablement.get(provider)).toEqual({ m1: true });
+
+    // Same names, same labels, different ticks: still not the same list.
+    await modelRepository.save(provider, [
+      row(provider, 'm1', { enabled: false }),
+      row(provider, 'm2', { enabled: true }),
+    ]);
+
+    expect(store.enablement.get(provider)).toEqual({ m1: false, m2: true });
+    await defaultCacheManager.evict(`models:${provider}`);
+    const rows = await modelRepository.get(provider);
+    expect(rows?.map((m: any) => [m.name, m.enabled])).toEqual([
+      ['m1', false],
+      ['m2', true],
+    ]);
+  });
+
   it('tells an open picker about a tick without a reload', async () => {
     const provider = providerName('broadcast');
     await modelRepository.save(provider, [
