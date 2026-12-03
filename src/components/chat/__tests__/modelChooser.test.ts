@@ -1,4 +1,4 @@
-import React, { createElement } from 'react';
+import React, { createElement, isValidElement } from 'react';
 import type { ComponentProps, MouseEvent, PropsWithChildren } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ import type { ProviderMetadata } from '@/lib/metadata/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
 import type { ModelEnablementCounts } from '../ModelList';
+import { ModelSelectItem } from '../ModelSelectItem';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
@@ -338,6 +339,113 @@ describe('opening the enablement panel from the chooser (#282)', () => {
     // Only the view factory asks for the panel, so no entry can shut the popper
     // by hand and miss it.
     expect(source).toContain('setChooserView(modelPanelView(');
+  });
+});
+
+describe('setting the default model from the dropdown (#287)', () => {
+  const second = { name: 'Model-two', label: 'Second model', aliases: [] };
+  const twoModels: ProviderMetadata = {
+    ...provider,
+    models: [model, second],
+  };
+
+  function renderRows(globalDefaultModel: string | null): string {
+    return renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ModelList, {
+          models: [twoModels],
+          globalDefaultModel,
+          currentModelId: null,
+          searchQuery: 'Model-',
+          onSetDefault: vi.fn(),
+        }),
+      ),
+    );
+  }
+
+  it('marks the default row and offers 设为默认 on the rest', () => {
+    const zh = renderRows(`${provider.name}/${model.name}`);
+    expect(zh.match(/data-default-state="default"/g)).toHaveLength(1);
+    expect(zh.match(/data-default-state="unset"/g)).toHaveLength(1);
+    expect(zh).toContain('设为默认');
+    // The marker sits on the row that is the default, not on its neighbour.
+    expect(zh.indexOf('data-default-state="default"')).toBeGreaterThan(
+      zh.indexOf('data-model-value="Provider-Custom::Model-$&amp;-V1"'),
+    );
+    expect(zh.indexOf('data-default-state="default"')).toBeLessThan(
+      zh.indexOf('data-model-value="Provider-Custom::Model-two"'),
+    );
+
+    mocks.locale = 'en';
+    const en = renderRows(null);
+    expect(en).toContain('Set as default');
+    expect(en).not.toContain('设为默认');
+  });
+
+  /**
+   * The row's own action, taken out of what the row renders and run by hand:
+   * it is the only new thing here, and where it points is the whole claim.
+   */
+  function rowAction(
+    props: ComponentProps<typeof ModelSelectItem>,
+  ): (event: MouseEvent) => void {
+    // The row is a plain function of its props, so calling it hands over the
+    // tree it would render - no renderer in between to lose the handler in.
+    const queue: unknown[] = [ModelSelectItem(props)];
+    while (queue.length > 0) {
+      const node = queue.shift();
+      if (!isValidElement(node)) continue;
+      const nodeProps = node.props as {
+        children?: unknown;
+        onClick?: (event: MouseEvent) => void;
+        'data-default-state'?: string;
+      };
+      if (typeof nodeProps['data-default-state'] === 'string') {
+        if (!nodeProps.onClick)
+          throw new Error('the default action cannot be clicked');
+        return (event) => nodeProps.onClick?.(event);
+      }
+      const children = Array.isArray(nodeProps.children)
+        ? nodeProps.children
+        : [nodeProps.children];
+      queue.push(...children);
+    }
+    throw new Error('the row has no default action');
+  }
+
+  it('hands the provider and the model to the default path the chooser already has', () => {
+    const onSetDefault = vi.fn();
+    const event = {
+      stopPropagation: vi.fn(),
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
+    rowAction({
+      provider,
+      model,
+      isDefault: false,
+      isSelected: false,
+      onSetDefault,
+    })(event);
+    expect(onSetDefault).toHaveBeenCalledWith(event, provider.name, model.name);
+  });
+
+  /** `handleSetDefault` clears the default when it is clicked on the default. */
+  it('lets the marker click back out of the default', () => {
+    const onSetDefault = vi.fn();
+    const event = {
+      stopPropagation: vi.fn(),
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
+    rowAction({
+      provider,
+      model,
+      isDefault: true,
+      isSelected: false,
+      onSetDefault,
+    })(event);
+    expect(onSetDefault).toHaveBeenCalledWith(event, provider.name, model.name);
   });
 });
 
