@@ -12,6 +12,10 @@ export interface ManualModelInput {
  * 返回新数组，绝不改动 `existing`：`modelRepository.get()` 交出的是缓存里的数组本身，
  * 原地 push 会让紧随其后的 `save()` 比对出“没有变化”，从而既不落盘也不通知订阅者，
  * 于是添加成功后列表仍然显示为空。
+ *
+ * 新追加的行带着 `enabled: true` 出去：手输一个 ID 就是用它的决定，`save()` 会把这个勾
+ * 写进启用记录，选择器于是无需先去模型面板勾选。已存在的行原样带回自己的 `enabled`，
+ * 重复添加因此只是改名，不会把一个已关闭的模型重新打开——那是面板的事。
  */
 export function mergeManualModels(
   provider: string,
@@ -36,6 +40,7 @@ export function mergeManualModels(
       name: input.id,
       label: input.label || undefined,
       aliases: [input.id],
+      enabled: true,
     });
   }
 
