@@ -17,7 +17,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { inferStrategyFromModelId, type StrategyValue } from "@/lib/provider/strategyInference";
-import { isNoKeyProvider, NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS } from "@/lib/provider/modelFetchPolicy";
 
 interface ProviderModelListProps {
   provider: ProviderWithStatus;
@@ -167,21 +166,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     // modelsForDisplay 用 id 签名，避免同列表新数组引用导致整表重刷
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider.name, modelIdsKey]);
-
-  // 免密（本地）Provider：展开模型列表时静默拉取，2 分钟内不重复
-  React.useEffect(() => {
-    if (!isNoKeyProvider(provider)) return;
-    void (async () => {
-      try {
-        const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-        await providerModelService.fetchIfNeeded(provider.name, {
-          minIntervalMs: NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS,
-        });
-      } catch (e) {
-        console.debug('auto refresh no-key models skipped', e);
-      }
-    })();
-  }, [provider.name, provider.requiresApiKey]);
 
   const renderItem = (model: ModelMetadata) => (
     <div key={model.name} className="flex items-center gap-2 w-full">

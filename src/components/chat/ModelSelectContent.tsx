@@ -3,9 +3,16 @@
 import { useRef, useState, useEffect } from 'react';
 import { SelectContent } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Search, Clock, X, SettingsIcon } from 'lucide-react';
-import { ModelList } from './ModelList';
+import {
+  Search,
+  Clock,
+  X,
+  SettingsIcon,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { ModelList, type ModelEnablementCounts } from './ModelList';
 import { RecentModelsList } from './RecentModelsList';
+import { providerNameFromSelection } from './modelChooserPanel';
 import type { ProviderMetadata, ModelMetadata } from '@/lib/metadata/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useRouter } from 'next/navigation';
@@ -14,6 +21,8 @@ import { useLocaleStore } from '@/store/localeStore';
 
 interface ModelSelectContentProps {
   filteredModels: ProviderMetadata[];
+  /** Passed to the list so its count lines agree with the enablement panel. */
+  enablementCounts?: ModelEnablementCounts;
   recentModelDetails: { provider: ProviderMetadata, model: ModelMetadata }[];
   globalDefaultModel: string | null;
   currentModelId: string | null;
@@ -22,12 +31,19 @@ interface ModelSelectContentProps {
   setSearchQuery: (query: string) => void;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
   onOpenChange: (open: boolean) => void; // Pass this down to manage focus
-  onRefresh: () => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
+  /**
+   * Ask for the panel that decides which models are on offer (#282). The name is
+   * the tab to open, `null` when nothing here points at one. Opening it is what
+   * shuts the dropdown - see `modelChooserPanel`.
+   */
+  onOpenPanel?: (providerName: string | null) => void;
+  /** See ModelSelectorProps.loading: empty-because-loading vs empty-because-nothing-is-enabled. */
+  loading?: boolean;
 }
 
 export function ModelSelectContent({
   filteredModels,
+  enablementCounts,
   recentModelDetails,
   globalDefaultModel,
   currentModelId,
@@ -36,10 +52,15 @@ export function ModelSelectContent({
   setSearchQuery,
   onSetDefault,
   onOpenChange,
-  onRefresh,
-  onOpenParameters,
+  onOpenPanel,
+  loading = false,
 }: ModelSelectContentProps) {
   const [activeTab, setActiveTab] = useState('all');
+  // The provider group the user opened last is the one they are looking at: the
+  // list is grouped by provider and a group shows its models only when opened.
+  // The dropdown unmounts its content when it closes, so this starts fresh with
+  // every open.
+  const [providerInView, setProviderInView] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const locale = useLocaleStore((state) => state.locale);
@@ -66,6 +87,13 @@ export function ModelSelectContent({
       searchInputRef.current?.focus();
     }
   };
+
+  /**
+   * The tab the footer entry asks for: the group in view, else the provider the
+   * current model belongs to, else none - the panel opens on its first tab.
+   */
+  const panelProvider =
+    providerInView ?? providerNameFromSelection(currentSelection);
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -136,7 +164,14 @@ export function ModelSelectContent({
           {filteredModels.length === 0 ? (
             <div className="p-6 text-center">
               <div className="text-sm text-slate-500 dark:text-slate-400">
-                {translate(locale, searchQuery ? 'modelChooser.noSearchResults' : 'modelChooser.loadingModels')}
+                {translate(
+                  locale,
+                  searchQuery
+                    ? 'modelChooser.noSearchResults'
+                    : loading
+                      ? 'modelChooser.loadingModels'
+                      : 'modelChooser.noModels',
+                )}
               </div>
               {searchQuery && (
                 <div className="text-xs text-slate-400 dark:text-slate-500 mt-2">
@@ -147,12 +182,14 @@ export function ModelSelectContent({
           ) : (
             <ModelList
               models={filteredModels}
+              enablementCounts={enablementCounts}
               globalDefaultModel={globalDefaultModel}
               currentModelId={currentModelId}
               currentSelection={currentSelection}
               searchQuery={searchQuery}
               onSetDefault={onSetDefault}
-              onOpenParameters={onOpenParameters}
+              onOpenPanel={onOpenPanel}
+              onProviderInView={setProviderInView}
             />
           )}
         </TabsContent>
@@ -162,10 +199,31 @@ export function ModelSelectContent({
             globalDefaultModel={globalDefaultModel}
             currentModelId={currentModelId}
             onSetDefault={onSetDefault}
-            onOpenParameters={onOpenParameters}
           />
         </TabsContent>
       </Tabs>
+
+      {/*
+        The dropdown's own entry to the panel that decides which models are on
+        offer. It names the provider in front of the user - the group they opened,
+        or the one the current model belongs to - so the panel opens on what they
+        are looking at. It sits under both tabs and is deliberately not a
+        SelectItem: it selects no model.
+      */}
+      <button
+        type="button"
+        data-enablement-provider={panelProvider ?? ''}
+        className="flex w-full items-center gap-2 h-9 px-3 border-t border-slate-200/40 dark:border-slate-700/40 text-[13px] text-slate-500 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-white/5 cursor-pointer"
+        onClick={() => onOpenPanel?.(panelProvider)}
+      >
+        <SlidersHorizontal
+          className="w-3.5 h-3.5 shrink-0"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 truncate text-left">
+          {translate(locale, 'chatStarter.manageModels')}
+        </span>
+      </button>
       </SelectContent>
     </TooltipProvider>
   );

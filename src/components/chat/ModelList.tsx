@@ -8,34 +8,60 @@ import { Bot, Search } from "lucide-react";
 import type { ProviderMetadata } from "@/lib/metadata/types";
 import { cn } from "@/lib/utils";
 import { ProviderGlyph } from "./ProviderGlyph";
+import { providerNameFromSelection } from "./modelChooserPanel";
+import { formatModelEnablementCount } from "@/components/settings/modelEnablementPanelPresentation";
 import { translate } from "@/i18n";
 import { useLocaleStore } from "@/store/localeStore";
 
+/** Per provider, how many models are on and how many the endpoint is known for. */
+export type ModelEnablementCounts = Record<
+  string,
+  { enabled: number; total: number }
+>;
+
 interface ModelListProps {
   models: ProviderMetadata[];
+  /**
+   * What the count line says for each provider, counted over the provider's whole
+   * model list rather than the search-filtered rows shown here. A group missing
+   * from the map reports the rows it can see.
+   */
+  enablementCounts?: ModelEnablementCounts;
   globalDefaultModel: string | null;
   currentModelId: string | null;
   currentSelection?: string | null;
   searchQuery: string;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
+  /**
+   * The panel that decides which models are on offer (#282), asked for by the
+   * count row of a provider group. It names that provider's tab.
+   */
+  onOpenPanel?: (providerName: string) => void;
+  /**
+   * Which provider group the user opened, so the entry that opens the panel can
+   * open the tab they are looking at. Only an opening is reported: a closed group
+   * is not what is in view, and collapsing one leaves the last opened standing.
+   */
+  onProviderInView?: (providerName: string) => void;
 }
 
 export function ModelList({
   models,
+  enablementCounts,
   globalDefaultModel,
   currentModelId,
   currentSelection,
   searchQuery,
   onSetDefault,
-  onOpenParameters,
+  onOpenPanel,
+  onProviderInView,
 }: ModelListProps) {
   const locale = useLocaleStore((state) => state.locale);
   const [expandedProviders, setExpandedProviders] = useState<Set<string>>(() => {
     const initial = new Set<string>();
-    if (currentSelection && currentSelection.includes("::")) {
-      const providerName = currentSelection.split("::")[0];
-      if (providerName) initial.add(providerName);
+    const selectedProvider = providerNameFromSelection(currentSelection);
+    if (selectedProvider) {
+      initial.add(selectedProvider);
     } else if (currentModelId) {
       const provider = models.find((p) => p.models.some((m) => m.name === currentModelId));
       if (provider) initial.add(provider.name);
@@ -44,8 +70,7 @@ export function ModelList({
   });
 
   React.useEffect(() => {
-    if (!currentSelection || !currentSelection.includes("::")) return;
-    const providerName = currentSelection.split("::")[0];
+    const providerName = providerNameFromSelection(currentSelection);
     if (!providerName) return;
     setExpandedProviders((prev) => {
       if (prev.has(providerName)) return prev;
@@ -56,6 +81,8 @@ export function ModelList({
   }, [currentSelection]);
 
   const toggleProvider = (name: string) => {
+    const opening = !expandedProviders.has(name);
+    if (opening) onProviderInView?.(name);
     setExpandedProviders((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -89,6 +116,9 @@ export function ModelList({
       {models.map((provider) => {
         const expanded = searching || expandedProviders.has(provider.name);
         const providerLabel = (provider as { displayName?: string }).displayName || provider.name;
+        const counts =
+          enablementCounts?.[provider.name] ??
+          { enabled: provider.models.length, total: provider.models.length };
         return (
           <SelectGroup key={provider.name}>
             <button
@@ -110,29 +140,50 @@ export function ModelList({
                 )}
               />
             </button>
-            {expanded &&
-              provider.models.map((model) => (
-                <SelectItem
-                  key={`${provider.name}::${model.name}`}
-                  value={`${provider.name}::${model.name}`}
-                  className="p-0 m-0 pr-7 rounded-md"
+            {expanded && (
+              <>
+                {/*
+                  What this provider is offering and how much of it is switched on -
+                  the same line the enablement panel titles itself with, so the two
+                  never disagree. It is the way in: it opens that panel on this
+                  provider's tab, which is also what a provider with nothing enabled
+                  needs. Deliberately not a SelectItem: it selects no model.
+                */}
+                <button
+                  type="button"
+                  data-enablement-provider={provider.name}
+                  className="flex w-full items-center h-7 pl-6 pr-2 rounded-md text-left text-[11px] tabular-nums text-slate-400 dark:text-slate-500 hover:bg-slate-100/80 dark:hover:bg-white/5 cursor-pointer"
+                  onClick={() => onOpenPanel?.(provider.name)}
                 >
-                  <div className="pl-6 w-full">
-                    <ModelSelectItem
-                      provider={provider}
-                      model={model}
-                      isDefault={globalDefaultModel === `${provider.name}/${model.name}`}
-                      isSelected={
-                        currentSelection
-                          ? currentSelection === `${provider.name}::${model.name}`
-                          : currentModelId === model.name
-                      }
-                      onSetDefault={onSetDefault}
-                      onOpenParameters={onOpenParameters}
-                    />
-                  </div>
-                </SelectItem>
-              ))}
+                  {formatModelEnablementCount(
+                    (key) => translate(locale, key),
+                    counts.enabled,
+                    counts.total,
+                  )}
+                </button>
+                {provider.models.map((model) => (
+                  <SelectItem
+                    key={`${provider.name}::${model.name}`}
+                    value={`${provider.name}::${model.name}`}
+                    className="p-0 m-0 pr-7 rounded-md"
+                  >
+                    <div className="pl-6 w-full">
+                      <ModelSelectItem
+                        provider={provider}
+                        model={model}
+                        isDefault={globalDefaultModel === `${provider.name}/${model.name}`}
+                        isSelected={
+                          currentSelection
+                            ? currentSelection === `${provider.name}::${model.name}`
+                            : currentModelId === model.name
+                        }
+                        onSetDefault={onSetDefault}
+                      />
+                    </div>
+                  </SelectItem>
+                ))}
+              </>
+            )}
           </SelectGroup>
         );
       })}

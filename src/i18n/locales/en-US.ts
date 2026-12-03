@@ -94,6 +94,7 @@ const enUS: TranslationDict = {
   'chatStarter.noProvider': 'Add a provider to start chatting',
   'chatStarter.noSelection': 'Choose a model for this conversation',
   'chatStarter.noModels': 'No models available',
+  'chatStarter.nothingEnabled': 'No models are enabled yet',
   'chatStarter.addProvider': 'Add provider',
   'chatStarter.chooseModel': 'Choose model',
   'chatStarter.manageModels': 'Manage models',
@@ -112,10 +113,35 @@ const enUS: TranslationDict = {
   'modelChooser.noModels': 'No models available',
   'modelChooser.noRecentModels': 'No recently used models',
   'modelChooser.modelId': 'Model ID',
+  'modelChooser.setDefault': 'Set as default',
+  'modelChooser.clearDefault': 'Clear default',
+  'modelChooser.defaultMarker': 'Default',
   'modelChooser.defaultCleared': 'Default model cleared',
   'modelChooser.defaultSet': '{0} set as the default model',
-  'modelChooser.refreshed': 'Model list refreshed',
-  'modelChooser.refreshFailed': 'Could not refresh the model list',
+  'modelEnablement.cleared.one':
+    'Turned off {0} model; the selection that used it is cleared',
+  'modelEnablement.cleared.other':
+    'Turned off {0} models; the selections that used them are cleared',
+  'modelEnablement.panel.title': 'Choose models',
+  'modelEnablement.panel.count': 'Enabled {0} of {1}',
+  'modelEnablement.panel.selectAll': 'Select all',
+  'modelEnablement.panel.selectNone': 'Select none',
+  'modelEnablement.panel.invert': 'Invert',
+  'modelEnablement.panel.retired': 'No longer offered',
+  'modelEnablement.panel.refresh': 'Refresh now',
+  'modelEnablement.panel.lastUpdated': 'Last updated {0}',
+  'modelEnablement.refresh.failed':
+    'Refresh failed; the model list is unchanged',
+  'modelEnablement.refresh.empty':
+    'The endpoint returned no models, so the list is unchanged',
+  'modelEnablement.refresh.throttled': 'Just refreshed; try again in a moment',
+  'modelEnablement.refresh.removed.one':
+    'Removed {0} model the endpoint no longer offers',
+  'modelEnablement.refresh.removed.other':
+    'Removed {0} models the endpoint no longer offers',
+  'modelEnablement.confirm.title': 'Remove these models?',
+  'modelEnablement.confirm.description':
+    'The endpoint no longer offers {0} models. Confirming removes them with their label, strategy, parameters and capability overrides; cancelling leaves them in the list until the next refresh.',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',

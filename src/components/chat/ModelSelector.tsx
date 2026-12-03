@@ -3,17 +3,24 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Select, SelectTrigger } from "@/components/ui/select";
 import type { ProviderMetadata, ModelMetadata } from '@/lib/metadata/types';
-import { metadataService } from '@/lib/metadata/MetadataService';
 import { specializedStorage } from '@/lib/storage';
 import Image from "next/image";
 import { ModelBrandLogo } from './ModelBrandLogo';
 // import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { ModelSelectContent } from './ModelSelectContent';
-import { ModelParametersDialog } from './ModelParametersDialog';
+import type { ModelEnablementCounts } from './ModelList';
+import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
+import {
+  CHOOSER_CLOSED,
+  CHOOSER_DROPDOWN,
+  chooserModelMatches,
+  modelPanelView,
+  type ModelChooserView,
+} from './modelChooserPanel';
 import { PROVIDER_ICON_EXTS, getResolvedUrlForBase, isUrlKnownMissing, getModelBrandLogoSrc, prewarmModelBrandLogos } from '@/lib/utils/logoService';
 import { generateAvatarDataUrl } from '@/lib/avatar';
-import { selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
+import { selectPickableModels, isModelPickable, selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
 import { translate } from '@/i18n';
 import { useLocaleStore } from '@/store/localeStore';
 
@@ -28,6 +35,12 @@ interface ModelSelectorProps {
   disabled?: boolean;
   currentProviderName?: string;
   setupLabel?: string;
+  /**
+   * True while the provider/model list is still being read. An empty list that is
+   * settled is not "loading": a fresh install legitimately has no model yet, and
+   * holding the label at "Loading…" there hides the state the user has to act on.
+   */
+  loading?: boolean;
 }
 
 export function ModelSelector({ 
@@ -37,6 +50,7 @@ export function ModelSelector({
   disabled = false,
   currentProviderName,
   setupLabel,
+  loading = false,
 }: ModelSelectorProps) {
   const locale = useLocaleStore((state) => state.locale);
   const androidNavigation = useAndroidChatNavigation();
@@ -47,14 +61,14 @@ export function ModelSelector({
   // const searchInputRef = useRef<HTMLInputElement>(null);
   // 读取并应用用户在设置中保存的 Provider 排序
   const [userOrder, setUserOrder] = useState<string[]>([]);
-  
-  // 模型参数设置弹窗状态
-  const [parametersDialogOpen, setParametersDialogOpen] = useState(false);
-  const [selectedModelForParams, setSelectedModelForParams] = useState<{
-    providerName: string;
-    modelId: string;
-    modelLabel?: string;
-  } | null>(null);
+
+  /**
+   * What the chooser is showing, in one value: the dropdown and the enablement
+   * panel are never both up, and neither is closed by hand - see
+   * `modelChooserPanel`.
+   */
+  const [chooserView, setChooserView] =
+    useState<ModelChooserView>(CHOOSER_CLOSED);
 
   useEffect(() => {
     (async () => {
@@ -174,25 +188,49 @@ export function ModelSelector({
   }, [sortedMetadata]);
 
   const filteredModels = useMemo(() => {
-    const query = searchQuery.toLowerCase();
-    if (!query) return visibleProviders;
+    // Only the models the user left enabled are on offer. A provider that is left
+    // with none is still listed: `ModelList` renders its group as the row that says
+    // nothing is enabled yet, which keeps a configured provider from vanishing.
+    const offered = visibleProviders.map(provider => ({
+      ...provider,
+      models: selectPickableModels(provider.models)
+    }));
 
-    return visibleProviders.map(provider => ({
+    const query = searchQuery.toLowerCase();
+    if (!query) return offered;
+
+    return offered.map(provider => ({
       ...provider,
       models: provider.models.filter(modelMeta =>
-        modelMeta.name.toLowerCase().includes(query) ||
-        provider.name.toLowerCase().includes(query) ||
-        (android && (provider.displayName?.toLowerCase().includes(query) || modelMeta.label?.toLowerCase().includes(query)))
+        chooserModelMatches(query, provider, modelMeta, android)
       )
     })).filter(provider => provider.models.length > 0);
   }, [visibleProviders, searchQuery, android]);
+
+  /**
+   * The count line each provider group shows: what is on out of what the provider
+   * is known for. Counted over the full list rather than the enabled subset the
+   * dropdown offers, and over the same rows the enablement panel is fed, so the
+   * two counts are one number read two ways.
+   */
+  const enablementCounts = useMemo(() => {
+    const counts: ModelEnablementCounts = {};
+    for (const provider of visibleProviders) {
+      counts[provider.name] = {
+        enabled: selectPickableModels(provider.models).length,
+        total: provider.models.length,
+      };
+    }
+    return counts;
+  }, [visibleProviders]);
 
   const recentModelDetails = useMemo(() => {
     const result: { provider: ProviderMetadata, model: ModelMetadata }[] = [];
     if (!visibleProviders) return result;
     recentModels.forEach(({ provider, modelId }) => {
       const p = visibleProviders.find(v => v.name === provider);
-      const m = p?.models.find(mm => mm.name === modelId);
+      // A model that has since been turned off is not something to offer again.
+      const m = p?.models.find(mm => mm.name === modelId && isModelPickable(mm));
       if (p && m) result.push({ provider: p, model: m });
     });
     return result;
@@ -232,6 +270,12 @@ export function ModelSelector({
   const [useProviderIcon] = useState(false);
 
   const handleOpenChange = (open: boolean) => {
+    setChooserView((current) => {
+      // A panel request already shut the dropdown; the popper closing itself on
+      // the way out is not the panel going away.
+      if (!open && current.kind === 'panel') return current;
+      return open ? CHOOSER_DROPDOWN : CHOOSER_CLOSED;
+    });
     if (open) {
       // 后台预热当前可见 provider 的品牌 logo（非阻塞）
       try {
@@ -243,16 +287,6 @@ export function ModelSelector({
         // 忽略预热错误
         console.debug('logo prewarm skipped', e);
       }
-      // 免密 Provider（Ollama / LM Studio 等）与用户手动添加的 Provider
-      // 在打开面板时静默刷新模型列表
-      void (async () => {
-        try {
-          const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-          await providerModelService.refreshAutoProviders();
-        } catch (e) {
-          console.debug('auto refresh provider models skipped', e);
-        }
-      })();
     } else {
       // 关闭时清空搜索
       setSearchQuery('');
@@ -276,23 +310,14 @@ export function ModelSelector({
     }
   };
 
-  // 手动刷新模型列表
-  const handleRefreshModels = async () => {
-    try {
-      const { useProviderMetaStore } = await import('@/store/providerMetaStore');
-      const merged = metadataService.get();
-      useProviderMetaStore.getState().setList(merged as any);
-      toast.success(translate(useLocaleStore.getState().locale, 'modelChooser.refreshed'));
-    } catch (e) {
-      console.error('刷新模型列表失败', e);
-      toast.error(translate(useLocaleStore.getState().locale, 'modelChooser.refreshFailed'));
-    }
-  };
-
-  // 处理打开模型参数设置弹窗
-  const handleOpenParameters = (providerName: string, modelId: string, modelLabel?: string) => {
-    setSelectedModelForParams({ providerName, modelId, modelLabel });
-    setParametersDialogOpen(true);
+  /**
+   * A dropdown entry asking for the enablement panel (#282). The one value shuts
+   * the dropdown with it, and the search query goes with the dropdown so the next
+   * open shows the whole list again.
+   */
+  const handleOpenPanel = (providerName: string | null) => {
+    setSearchQuery('');
+    setChooserView(modelPanelView(providerName));
   };
 
   // const getCurrentModelDisplayText = () => {
@@ -329,7 +354,28 @@ export function ModelSelector({
     ? (currentProviderLabel ? `${currentModelName} · ${currentProviderLabel}` : currentModelName)
     : undefined;
 
-  const triggerPlaceholder = translate(locale, allMetadata.length === 0 ? 'modelChooser.loading' : 'chatStarter.chooseModel');
+  const triggerPlaceholder = translate(locale, loading ? 'modelChooser.loading' : 'chatStarter.chooseModel');
+
+  /*
+   * The panel that decides which models are on offer, fed from the list the
+   * chooser already holds - every visible provider with its full set of model
+   * rows and their enablement flags, not the picked subset the dropdown shows.
+   * Opening it therefore asks the network for nothing. It renders on both
+   * surfaces: on the phone the count row of the full-screen chooser opens it,
+   * below `sm` where the dialog itself is full-screen.
+   */
+  const enablementDialog = (
+    <ModelEnablementDialog
+      open={chooserView.kind === 'panel'}
+      onOpenChange={(open) => {
+        if (!open) setChooserView(CHOOSER_CLOSED);
+      }}
+      providers={visibleProviders}
+      providerName={
+        chooserView.kind === 'panel' ? chooserView.providerName : null
+      }
+    />
+  );
 
   const triggerContent = (
     <span className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -391,32 +437,38 @@ export function ModelSelector({
 
   if (androidNavigation) {
     return (
-      <AndroidModelPicker
-        trigger={(
-          <Button
-            type="button"
-            variant="ghost"
-            data-model-trigger=""
-            className={
-              setupLabel
-                ? 'h-11'
-                : 'h-11 min-w-0 max-w-[62vw] basis-[6rem] grow gap-1.5 rounded-none px-1 text-left text-xs'
-            }
-            title={triggerTitle}
-            disabled={disabled}
-          >
-            {triggerContent}
-          </Button>
-        )}
-        models={filteredModels}
-        recent={recentModelDetails}
-        selection={pairSelection}
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        onOpenChange={handleOpenChange}
-        onSelect={handleInternalModelChange}
-        onSettings={androidNavigation.openModelSettings}
-      />
+      <>
+        <AndroidModelPicker
+          trigger={(
+            <Button
+              type="button"
+              variant="ghost"
+              data-model-trigger=""
+              className={
+                setupLabel
+                  ? 'h-11'
+                  : 'h-11 min-w-0 max-w-[62vw] basis-[6rem] grow gap-1.5 rounded-none px-1 text-left text-xs'
+              }
+              title={triggerTitle}
+              disabled={disabled}
+            >
+              {triggerContent}
+            </Button>
+          )}
+          models={filteredModels}
+          recent={recentModelDetails}
+          selection={pairSelection}
+          query={searchQuery}
+          loading={loading}
+          enablementCounts={enablementCounts}
+          onQueryChange={setSearchQuery}
+          onOpenChange={handleOpenChange}
+          onSelect={handleInternalModelChange}
+          onSettings={androidNavigation.openModelSettings}
+          onOpenPanel={handleOpenPanel}
+        />
+        {enablementDialog}
+      </>
     );
   }
 
@@ -424,6 +476,7 @@ export function ModelSelector({
     <>
       <Select
         value={selectValue}
+        open={chooserView.kind === 'dropdown'}
         onValueChange={handleInternalModelChange}
         disabled={disabled}
         onOpenChange={handleOpenChange}
@@ -439,6 +492,7 @@ export function ModelSelector({
         
         <ModelSelectContent
           filteredModels={filteredModels}
+          enablementCounts={enablementCounts}
           recentModelDetails={recentModelDetails}
           globalDefaultModel={globalDefaultModel}
           currentModelId={currentModelId}
@@ -446,20 +500,13 @@ export function ModelSelector({
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           onSetDefault={handleSetDefault}
-          onRefresh={handleRefreshModels}
           onOpenChange={handleOpenChange}
-          onOpenParameters={handleOpenParameters}
+          onOpenPanel={handleOpenPanel}
+          loading={loading}
         />
       </Select>
 
-      {/* 模型参数设置弹窗 */}
-      <ModelParametersDialog
-        open={parametersDialogOpen && !!selectedModelForParams}
-        onOpenChange={setParametersDialogOpen}
-        providerName={selectedModelForParams?.providerName || ''}
-        modelId={selectedModelForParams?.modelId || ''}
-        modelLabel={selectedModelForParams?.modelLabel}
-      />
+      {enablementDialog}
     </>
   );
 } 

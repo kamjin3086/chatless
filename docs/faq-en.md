@@ -34,7 +34,7 @@ If `429` persists, check the provider dashboard for rate limits, remaining quota
    ollama list
    ```
 
-3. If the model is missing, install it in Ollama and refresh the model list in Chatless. If the command cannot connect, check whether Ollama is running. If you use a remote instance, check the models on the configured server instead of checking the local list.
+3. If the model is missing, install it in Ollama, then pull the list again in Chatless: open the model dropdown in the chat and choose **Manage models** (`管理模型`) to open the **Choose models** (`选择模型`) panel, then press **Refresh now** (`立即更新`). Nothing refreshes the list by itself - it is fetched when you press that button. A model that arrives from a refresh is **not ticked**; tick it in the panel before it shows up in the picker. If the command cannot connect, check whether Ollama is running. If you use a remote instance, check the models on the configured server instead of checking the local list.
 
 ## How do I report a problem that I couldn't resolve?
 

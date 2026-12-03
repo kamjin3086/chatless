@@ -40,6 +40,11 @@ export function mapToProviderWithStatus(
       aliases: m.aliases,
       label: m.label || idToLabel.get(m.name) || m.name,
       api_key: (m as any).apiKey ?? null,
+      // Enablement rides through unchanged. This is the projection the chat chooser
+      // reads, so a tick dropped here is a model the user turned off that stays on
+      // offer; a row that carries no flag stays without one, which is not the same
+      // thing as a disabled row.
+      enabled: m.enabled,
     })),
     // 透传运行时显示状态（若存在）
     isConnected: entity.status === ProviderStatus.CONNECTED,

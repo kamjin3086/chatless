@@ -12,7 +12,15 @@ vi.mock('../ProviderRepository', () => ({
   },
 }));
 vi.mock('../ModelRepository', () => ({
-  modelRepository: { save: async () => {} },
+  modelRepository: {
+    save: async () => {},
+    // Enabling reads the current list to decide whether it may fetch; this test is
+    // about the status written, so the list is simply empty here.
+    get: async () => [],
+  },
+}));
+vi.mock('../services/ProviderModelService', () => ({
+  providerModelService: { fetchIfNeeded: async () => {} },
 }));
 vi.mock('@/lib/llm', () => ({ syncDynamicProviders: async () => {} }));
 

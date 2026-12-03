@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isProviderSelectable, selectSelectableProviders } from '../modelPickerVisibility';
+import {
+  hasPickableModels,
+  isModelPickable,
+  isProviderSelectable,
+  selectPickableModels,
+  selectSelectableProviders,
+} from '../modelPickerVisibility';
 
 const base = { name: 'Provider' };
 
@@ -49,5 +55,37 @@ describe('model picker provider visibility', () => {
   it('tolerates missing input', () => {
     expect(selectSelectableProviders(undefined)).toEqual([]);
     expect(isProviderSelectable(null)).toBe(false);
+  });
+});
+
+describe('model picker row enablement', () => {
+  it('takes a model out of the chooser only when the user turned it off', () => {
+    expect(isModelPickable({ enabled: false })).toBe(false);
+    expect(isModelPickable({ enabled: true })).toBe(true);
+    // A projection that says nothing about enablement records no decision, so the
+    // row stays on offer: absence is not an opt-out.
+    expect(isModelPickable({})).toBe(true);
+    expect(isModelPickable(undefined)).toBe(false);
+  });
+
+  it('keeps the enabled rows of a provider in its own order', () => {
+    const rows: Array<{ name: string; enabled?: boolean }> = [
+      { name: 'enabled', enabled: true },
+      { name: 'disabled', enabled: false },
+      { name: 'untouched' },
+    ];
+    expect(selectPickableModels(rows).map((model) => model.name)).toEqual([
+      'enabled',
+      'untouched',
+    ]);
+    expect(selectPickableModels(undefined)).toEqual([]);
+  });
+
+  it('tells a provider with nothing enabled apart from one with a model to pick', () => {
+    expect(hasPickableModels({ name: 'P', models: [{ name: 'm', enabled: false }] })).toBe(false);
+    expect(hasPickableModels({ name: 'P', models: [{ name: 'm', enabled: true }] })).toBe(true);
+    expect(hasPickableModels({ name: 'P', models: [] })).toBe(false);
+    expect(hasPickableModels({ name: 'P' })).toBe(false);
+    expect(hasPickableModels(null)).toBe(false);
   });
 });

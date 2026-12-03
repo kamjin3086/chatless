@@ -50,13 +50,39 @@ export async function setModelCapabilityOverride(
     capability,
     value,
   );
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(MODEL_CAPABILITIES_CHANGED, {
-        detail: { providerName, modelId, capability },
-      }),
-    );
+  broadcastCapabilityChange(providerName, modelId, capability);
+}
+
+/**
+ * 清掉一个模型的全部能力覆盖，用在模型被移除时：覆盖是按模型 id 存的行为
+ * 决定，id 被复用不能把上一世的设置带进来。广播的是被清掉的那几项，没有覆盖
+ * 的模型不会因此多发事件。
+ */
+export async function clearModelCapabilityOverrides(
+  providerName: string,
+  modelId: string,
+): Promise<void> {
+  const overrides = await getModelCapabilityOverrides(providerName, modelId);
+  await specializedStorage.models.removeModelCapabilityOverrides(
+    providerName,
+    modelId,
+  );
+  for (const capability of Object.keys(overrides) as OverrideableCapability[]) {
+    broadcastCapabilityChange(providerName, modelId, capability);
   }
+}
+
+function broadcastCapabilityChange(
+  providerName: string,
+  modelId: string,
+  capability: OverrideableCapability,
+): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(MODEL_CAPABILITIES_CHANGED, {
+      detail: { providerName, modelId, capability },
+    }),
+  );
 }
 
 /**

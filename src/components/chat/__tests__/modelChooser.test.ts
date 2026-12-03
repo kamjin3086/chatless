@@ -1,6 +1,8 @@
-import React, { createElement } from 'react';
+import React, { createElement, isValidElement } from 'react';
 import type { ComponentProps, MouseEvent, PropsWithChildren } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   afterAll,
   beforeAll,
@@ -14,14 +16,15 @@ import type { Locale } from '@/i18n/types';
 import type { ProviderMetadata } from '@/lib/metadata/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
+import type { ModelEnablementCounts } from '../ModelList';
+import { ModelSelectItem } from '../ModelSelectItem';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';
+import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
 import { RecentModelsList } from '../RecentModelsList';
 
 const mocks = vi.hoisted(() => ({
   locale: 'zh' as Locale,
-  getMetadata: vi.fn(),
-  setProviderList: vi.fn(),
   setLastSelectedModelPair: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -37,22 +40,14 @@ vi.mock('@/store/localeStore', () => {
   };
 });
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('@/lib/metadata/MetadataService', () => ({
-  metadataService: { get: mocks.getMetadata },
-}));
 vi.mock('@/lib/storage', () => ({
   specializedStorage: {
     models: { setLastSelectedModelPair: mocks.setLastSelectedModelPair },
   },
 }));
-vi.mock('@/store/providerMetaStore', () => ({
-  useProviderMetaStore: {
-    getState: () => ({ setList: mocks.setProviderList }),
-  },
-}));
 vi.mock('@/components/ui/sonner', () => ({ toast: mocks.toast }));
-vi.mock('../ModelParametersDialog', () => ({
-  ModelParametersDialog: () => null,
+vi.mock('@/components/settings/ModelEnablementDialog', () => ({
+  ModelEnablementDialog: vi.fn(() => null),
 }));
 
 // Render the portalled copy in Node while keeping the chooser components and tabs real.
@@ -84,6 +79,12 @@ beforeEach(() => {
 });
 
 const model = { name: 'Model-$&-V1', label: 'My model label', aliases: [] };
+const offModel = {
+  name: 'Model-off',
+  label: 'My disabled model',
+  aliases: [],
+  enabled: false,
+};
 const provider: ProviderMetadata = {
   name: 'Provider-Custom',
   displayName: 'My provider label',
@@ -95,17 +96,23 @@ const provider: ProviderMetadata = {
 function renderSelector(
   allMetadata: ProviderMetadata[] = [],
   currentModelId: string | null = null,
+  loading = false,
 ) {
   return renderToStaticMarkup(
     createElement(ModelSelector, {
       currentModelId,
       allMetadata,
       onModelChange: vi.fn(),
+      loading,
     }),
   );
 }
 
-function renderContent(searchQuery: string) {
+function renderContent(
+  searchQuery: string,
+  loading = false,
+  extra: Partial<ComponentProps<typeof ModelSelectContent>> = {},
+) {
   return renderToStaticMarkup(
     createElement(ModelSelectContent, {
       filteredModels: [],
@@ -116,7 +123,8 @@ function renderContent(searchQuery: string) {
       setSearchQuery: vi.fn(),
       onSetDefault: vi.fn(),
       onOpenChange: vi.fn(),
-      onRefresh: vi.fn(),
+      loading,
+      ...extra,
     }),
   );
 }
@@ -128,6 +136,304 @@ function selectorContentProps(): ComponentProps<typeof ModelSelectContent> {
     throw new Error('ModelSelector did not render ModelSelectContent');
   return props;
 }
+
+/**
+ * What the chooser is offering right now, taken from the props it hands its own
+ * dropdown - the list the user scrolls is this and nothing else.
+ */
+function offeredGroups(allMetadata: ProviderMetadata[]): ProviderMetadata[] {
+  renderSelector(allMetadata);
+  const props = vi.mocked(ModelSelectContent).mock.lastCall?.[0];
+  if (!props)
+    throw new Error('ModelSelector did not render ModelSelectContent');
+  return props.filteredModels;
+}
+
+/**
+ * The dropdown body for the groups the chooser offers. A search query is what
+ * expands every provider group in `ModelList`; the list itself does no filtering.
+ */
+function renderModelList(
+  models: ProviderMetadata[],
+  enablementCounts?: ModelEnablementCounts,
+): string {
+  return renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(ModelList, {
+        models,
+        enablementCounts,
+        globalDefaultModel: null,
+        currentModelId: null,
+        searchQuery: 'Model',
+        onSetDefault: vi.fn(),
+      }),
+    ),
+  );
+}
+
+describe('chat model chooser enablement', () => {
+  /** One provider with a model on, one with nothing enabled, one hidden. */
+  const mixed: Array<ProviderMetadata & { isVisible?: boolean }> = [
+    { ...provider, name: 'On', models: [model, { ...offModel }] },
+    { ...provider, name: 'Off', models: [{ ...offModel }] },
+    {
+      ...provider,
+      name: 'Hidden',
+      isVisible: false,
+      models: [{ ...model }],
+    },
+  ];
+
+  it('offers enabled models and drops the ones the user turned off', () => {
+    const offered = offeredGroups(mixed);
+    expect(offered.map((group) => group.name)).toEqual(['On', 'Off']);
+    expect(offered.map((group) => group.models.map((m) => m.name))).toEqual([
+      ['Model-$&-V1'],
+      [],
+    ]);
+  });
+
+  it('keeps a provider with nothing enabled on offer as a row that opens the panel', () => {
+    const offered = offeredGroups(mixed);
+    const counts: ModelEnablementCounts = {
+      On: { enabled: 1, total: 2 },
+      Off: { enabled: 0, total: 1 },
+    };
+
+    mocks.locale = 'zh';
+    const zh = renderModelList(offered, counts);
+    expect(zh).toContain('data-model-value="On::Model-$&amp;-V1"');
+    expect(zh).not.toContain('data-model-value="Off::Model-off"');
+    // The provider is still there, and its row opens the panel that turns a model
+    // on - it is still not a selectable model.
+    expect(zh).not.toContain('aria-disabled="true"');
+    expect(zh).toContain('data-enablement-provider="Off"');
+    expect(zh).toContain('已启用 0 / 共 1');
+    expect(zh).toContain('已启用 1 / 共 2');
+
+    mocks.locale = 'en';
+    const en = renderModelList(offered, counts);
+    expect(en).toContain('Enabled 0 of 1');
+    expect(en).not.toContain('已启用 0 / 共 1');
+  });
+
+  /**
+   * The count is the panel's own line read over the provider's whole list, so the
+   * dropdown cannot show a number the panel contradicts - and a search that drops
+   * rows does not shrink 共.
+   */
+  it('shows the enablement count of every provider it offers', () => {
+    const offered = offeredGroups(mixed);
+    const markup = renderModelList(offered, {
+      On: { enabled: 1, total: 2 },
+      Off: { enabled: 0, total: 1 },
+    });
+    const providers = [
+      ...markup.matchAll(/data-enablement-provider="([^"]*)"/g),
+    ];
+    expect(providers.map((match) => match[1])).toEqual(['On', 'Off']);
+    expect(markup).toContain('已启用 1 / 共 2');
+    expect(markup).toContain('已启用 0 / 共 1');
+  });
+});
+
+describe('opening the enablement panel from the chooser (#282)', () => {
+  /** The same offer as above: one provider with a model on, one with nothing on. */
+  const mixed: ProviderMetadata[] = [
+    { ...provider, name: 'On', models: [model, { ...offModel }] },
+    { ...provider, name: 'Off', models: [{ ...offModel }] },
+  ];
+
+  function renderList(models: ProviderMetadata[]): string {
+    return renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ModelList, {
+          models,
+          globalDefaultModel: null,
+          currentModelId: null,
+          searchQuery: 'Model',
+          onSetDefault: vi.fn(),
+          onOpenPanel: vi.fn(),
+        }),
+      ),
+    );
+  }
+
+  /** The tab the footer entry asks for, read off the rendered row. */
+  function footerProvider(markup: string): string {
+    const match = markup.match(/data-enablement-provider="([^"]*)"/);
+    if (!match) throw new Error('the dropdown has no row that opens the panel');
+    return match[1] ?? '';
+  }
+
+  it('names the provider of the current model when nothing else does', () => {
+    mocks.locale = 'en';
+    expect(
+      footerProvider(
+        renderContent('', false, { currentSelection: 'Off::Model-off' }),
+      ),
+    ).toBe('Off');
+    // No current model, so no tab: the panel opens on its first provider.
+    expect(footerProvider(renderContent(''))).toBe('');
+    expect(renderContent('')).toContain('Manage models');
+  });
+
+  it('opens the greyed row on its own provider', () => {
+    const markup = renderList(
+      mixed.map((group) => ({
+        ...group,
+        models: group.name === 'Off' ? [] : group.models,
+      })),
+    );
+    expect(markup).toContain('data-enablement-provider="Off"');
+    // Still nothing to pick: the row is not a SelectItem.
+    expect(markup).not.toContain('data-model-value="Off::Model-off"');
+  });
+
+  /**
+   * The panel is fed from what the chooser already holds - every visible provider
+   * with its full rows, including the ones the dropdown hides - so opening it
+   * asks for nothing.
+   */
+  it('hands the panel the loaded list, enablement flags included', () => {
+    renderSelector(mixed);
+    const props = vi.mocked(ModelEnablementDialog).mock.lastCall?.[0];
+    if (!props) throw new Error('the chooser does not hold the panel');
+
+    expect(props.open).toBe(false);
+    expect(props.providers.map((entry) => entry.name)).toEqual(['On', 'Off']);
+    expect(
+      props.providers
+        .find((entry) => entry.name === 'On')
+        ?.models.map((entry) => entry.name),
+    ).toEqual(['Model-$&-V1', 'Model-off']);
+  });
+
+  it('opens one of them at a time, from one value', () => {
+    // The popper and the dialog read the same value, and neither is held in a
+    // second piece of state: asking for the panel is what shuts the dropdown.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelSelector.tsx'),
+      'utf8',
+    );
+    expect(source).toContain("open={chooserView.kind === 'dropdown'}");
+    expect(source).toContain("open={chooserView.kind === 'panel'}");
+    // Only the view factory asks for the panel, so no entry can shut the popper
+    // by hand and miss it.
+    expect(source).toContain('setChooserView(modelPanelView(');
+  });
+});
+
+describe('setting the default model from the dropdown (#287)', () => {
+  const second = { name: 'Model-two', label: 'Second model', aliases: [] };
+  const twoModels: ProviderMetadata = {
+    ...provider,
+    models: [model, second],
+  };
+
+  function renderRows(globalDefaultModel: string | null): string {
+    return renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ModelList, {
+          models: [twoModels],
+          globalDefaultModel,
+          currentModelId: null,
+          searchQuery: 'Model-',
+          onSetDefault: vi.fn(),
+        }),
+      ),
+    );
+  }
+
+  it('marks the default row and offers 设为默认 on the rest', () => {
+    const zh = renderRows(`${provider.name}/${model.name}`);
+    expect(zh.match(/data-default-state="default"/g)).toHaveLength(1);
+    expect(zh.match(/data-default-state="unset"/g)).toHaveLength(1);
+    expect(zh).toContain('设为默认');
+    // The marker sits on the row that is the default, not on its neighbour.
+    expect(zh.indexOf('data-default-state="default"')).toBeGreaterThan(
+      zh.indexOf('data-model-value="Provider-Custom::Model-$&amp;-V1"'),
+    );
+    expect(zh.indexOf('data-default-state="default"')).toBeLessThan(
+      zh.indexOf('data-model-value="Provider-Custom::Model-two"'),
+    );
+
+    mocks.locale = 'en';
+    const en = renderRows(null);
+    expect(en).toContain('Set as default');
+    expect(en).not.toContain('设为默认');
+  });
+
+  /**
+   * The row's own action, taken out of what the row renders and run by hand:
+   * it is the only new thing here, and where it points is the whole claim.
+   */
+  function rowAction(
+    props: ComponentProps<typeof ModelSelectItem>,
+  ): (event: MouseEvent) => void {
+    // The row is a plain function of its props, so calling it hands over the
+    // tree it would render - no renderer in between to lose the handler in.
+    const queue: unknown[] = [ModelSelectItem(props)];
+    while (queue.length > 0) {
+      const node = queue.shift();
+      if (!isValidElement(node)) continue;
+      const nodeProps = node.props as {
+        children?: unknown;
+        onClick?: (event: MouseEvent) => void;
+        'data-default-state'?: string;
+      };
+      if (typeof nodeProps['data-default-state'] === 'string') {
+        if (!nodeProps.onClick)
+          throw new Error('the default action cannot be clicked');
+        return (event) => nodeProps.onClick?.(event);
+      }
+      const children = Array.isArray(nodeProps.children)
+        ? nodeProps.children
+        : [nodeProps.children];
+      queue.push(...children);
+    }
+    throw new Error('the row has no default action');
+  }
+
+  it('hands the provider and the model to the default path the chooser already has', () => {
+    const onSetDefault = vi.fn();
+    const event = {
+      stopPropagation: vi.fn(),
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
+    rowAction({
+      provider,
+      model,
+      isDefault: false,
+      isSelected: false,
+      onSetDefault,
+    })(event);
+    expect(onSetDefault).toHaveBeenCalledWith(event, provider.name, model.name);
+  });
+
+  /** `handleSetDefault` clears the default when it is clicked on the default. */
+  it('lets the marker click back out of the default', () => {
+    const onSetDefault = vi.fn();
+    const event = {
+      stopPropagation: vi.fn(),
+      preventDefault: vi.fn(),
+    } as unknown as MouseEvent;
+    rowAction({
+      provider,
+      model,
+      isDefault: true,
+      isSelected: false,
+      onSetDefault,
+    })(event);
+    expect(onSetDefault).toHaveBeenCalledWith(event, provider.name, model.name);
+  });
+});
 
 describe('chat model chooser locale', () => {
   it('renders trigger, tab, and accessible search action copy in the selected language', () => {
@@ -163,18 +469,34 @@ describe('chat model chooser locale', () => {
           onSetDefault: vi.fn(),
         }),
       );
-    expect(renderContent('')).toContain('正在加载模型列表…');
+    expect(renderContent('', true)).toContain('正在加载模型列表…');
     expect(renderContent('missing')).toContain('无匹配结果');
     expect(recent()).toContain('暂无最近使用模型');
 
     mocks.locale = 'en';
-    expect(renderSelector()).toContain('aria-label="Loading…"');
-    expect(renderContent('')).toContain('Loading models…');
+    expect(renderSelector([], null, true)).toContain('aria-label="Loading…"');
+    expect(renderContent('', true)).toContain('Loading models…');
     const unmatched = renderContent('missing');
     expect(unmatched).toContain('No matching models');
     expect(unmatched).toContain('Try a different search term');
     expect(unmatched).not.toContain('Loading models…');
     expect(recent()).toContain('No recently used models');
+  });
+
+  /**
+   * A settled-but-empty list is the state a fresh install lands in once nothing is
+   * enabled, and "Loading…" there tells the user to wait for something that already
+   * arrived.
+   */
+  it('names a settled empty list as empty instead of loading', () => {
+    expect(renderSelector()).toContain('aria-label="选择模型"');
+    expect(renderSelector()).not.toContain('aria-label="加载中…"');
+    expect(renderContent('')).toContain('无可用模型数据');
+    expect(renderContent('')).not.toContain('正在加载模型列表…');
+
+    mocks.locale = 'en';
+    expect(renderSelector()).toContain('aria-label="Choose model"');
+    expect(renderContent('')).toContain('No models available');
   });
 
   it('keeps provider and model data verbatim while translating the ID label', () => {
@@ -216,35 +538,5 @@ describe('chat model chooser locale', () => {
     expect(mocks.toast.success).toHaveBeenCalledWith(
       'Model-$&-V1 set as the default model',
     );
-  });
-
-  it('localizes refresh feedback at completion without replacing the logged error', async () => {
-    const { onRefresh } = selectorContentProps();
-    mocks.getMetadata.mockReturnValueOnce([provider]);
-    await onRefresh();
-    expect(mocks.setProviderList).toHaveBeenCalledWith([provider]);
-    expect(mocks.toast.success).toHaveBeenCalledWith('模型列表已刷新');
-
-    const providerError = new Error('Provider-Custom: HTTP 503');
-    const consoleError = vi
-      .spyOn(console, 'error')
-      .mockImplementation(() => {});
-    try {
-      mocks.getMetadata.mockImplementationOnce(() => {
-        throw providerError;
-      });
-      const refresh = onRefresh();
-      mocks.locale = 'en';
-      await refresh;
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        'Could not refresh the model list',
-      );
-      expect(consoleError).toHaveBeenCalledWith(
-        '刷新模型列表失败',
-        providerError,
-      );
-    } finally {
-      consoleError.mockRestore();
-    }
   });
 });
