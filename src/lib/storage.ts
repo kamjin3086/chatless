@@ -517,6 +517,11 @@ export const specializedStorage = {
           const key = `${providerName.toLowerCase()}_${modelId.toLowerCase()}_capabilities`;
           return StorageUtil.getItem<Record<string, boolean>>(key, {}, 'model-capabilities.json');
         },
+        /** 模型被移除时整条抹掉，不留下空对象（见 modelCapabilityOverrides.clearModelCapabilityOverrides） */
+        removeModelCapabilityOverrides: (providerName: string, modelId: string) => {
+          const key = `${providerName.toLowerCase()}_${modelId.toLowerCase()}_capabilities`;
+          return StorageUtil.removeItem(key, 'model-capabilities.json');
+        },
 
         // —— Provider 模型获取调试规则 ——
         /**

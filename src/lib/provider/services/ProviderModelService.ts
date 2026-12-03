@@ -1,6 +1,6 @@
 import { modelRepository } from "../ModelRepository";
 import { providerRepository } from "../ProviderRepository";
-import { ProviderStatus } from "../types";
+import { ProviderStatus, type ModelEntity } from "../types";
 import { defaultCacheManager } from "@/lib/cache/CacheManager";
 import { EVENTS } from "../events/keys";
 import { getStaticModels } from "../staticModels";
@@ -9,8 +9,9 @@ import { specializedStorage } from "@/lib/storage";
 import { MODEL_FETCH_RULES, type ModelFetchRule } from "@/config/modelFetchRules";
 import { tauriFetch } from "@/lib/request";
 import { readContextWindow } from '@/lib/llm/modelWindow';
+import { planModelListMerge } from "@/lib/provider/modelEnablement";
+import { clearModelCapabilityOverrides } from "@/lib/provider/modelCapabilityOverrides";
 import {
-  refreshAutoProviderModels,
   shouldSkipModelFetch,
   type FetchModelsOptions,
 } from "@/lib/provider/modelFetchPolicy";
@@ -82,29 +83,88 @@ function parseModelNameForSort(name: string, label?: string): {
   }
 }
 
+/** 一次拉取里端点报出来的那一行：`/models` 能给出的字段都在这里。 */
+interface OfferedModel {
+  name: string;
+  label?: string;
+  aliases?: string[];
+  contextWindow?: number;
+}
+
+/**
+ * What one fetch decided, in the words the caller needs to tell the user:
+ * `applied` merged the answer, `empty` means the endpoint answered with no models
+ * at all, `failed` means it did not answer, and `needs-confirmation` means the
+ * additions are in but the removal set is big enough to be asked about - calling
+ * `confirmRemovals` applies it, not calling it leaves the retired ids alone.
+ */
+export type ModelFetchResult =
+  | { status: 'applied'; added: string[]; removed: string[] }
+  | { status: 'empty' }
+  | { status: 'failed' }
+  | { status: 'throttled' }
+  | {
+      status: 'needs-confirmation';
+      added: string[];
+      removed: string[];
+      confirmRemovals: () => Promise<void>;
+    };
+
+/**
+ * 把一份模型列表排成用户习惯的顺序：
+ * 1) 同系列按规模分数降序，再按是否 latest（latest 次于更大规模），再按完整小写名升序
+ * 2) 不同系列按系列名升序
+ */
+function sortModelRows<T extends { name: string; label?: string }>(rows: T[]): T[] {
+  try {
+    const keyCache = new Map<string, ReturnType<typeof parseModelNameForSort>>();
+    const getKey = (n: string, lbl?: string) => {
+      const key = lbl ? `${n}|${lbl}` : n;
+      if (!keyCache.has(key)) keyCache.set(key, parseModelNameForSort(n, lbl));
+      return keyCache.get(key)!;
+    };
+    return rows.sort((a, b) => {
+      const ka = getKey(a.name, a.label);
+      const kb = getKey(b.name, b.label);
+      if (ka.brand !== kb.brand) return ka.brand.localeCompare(kb.brand);
+      if (ka.versionScore !== kb.versionScore) return kb.versionScore - ka.versionScore; // 新版本靠前
+      if (ka.variantRank !== kb.variantRank) return kb.variantRank - ka.variantRank; // pro/flash 等权重
+      if (ka.isLatest !== kb.isLatest) return Number(kb.isLatest) - Number(ka.isLatest); // latest 靠前
+      if (ka.sizeScore !== kb.sizeScore) return kb.sizeScore - ka.sizeScore; // 大模型靠前
+      if (ka.revisionScore !== kb.revisionScore) return kb.revisionScore - ka.revisionScore; // 010 > 002
+      return ka.lower.localeCompare(kb.lower);
+    });
+  } catch {
+    // 排序异常则保持原始顺序，避免影响功能
+    return rows;
+  }
+}
+
 /**
  * 负责按需拉取模型列表，带 TTL 与错误降级。
  */
 export class ProviderModelService {
-  private inflight = new Map<string, Promise<void>>();
+  private inflight = new Map<string, Promise<ModelFetchResult>>();
   private lastFetchAt = new Map<string, number>();
 
   /**
-   * 拉取并写入该 provider 的模型列表。
+   * 拉取并合并该 provider 的模型列表，返回这次拉取到底定了什么（见 ModelFetchResult）。
    * 语义约定：
-   * - 若策略实现了 fetchModels 且返回数组：该数组即为“权威列表”（允许为空），直接覆盖保存；
-   * - 若 fetchModels 返回 null：视为暂不支持/失败，回退到“现有缓存 ∪ 静态模型”的并集；
-   * - 排序与去重由本服务统一完成，策略无需关心；
-   * - 保存后通过事件总线通知订阅者（provider 模型变化）。
+   * - 端点答了（fetchModels 返回数组）就按它合并：新 id 以未勾选状态进来，端点不再提供的
+   *   id 连同它的 label / 策略覆盖 / 参数 / 能力覆盖一起清掉（模型级 API Key 保留），
+   *   静态种子不会被这条路删掉；空数组是“端点没答上话”，什么都删不掉；
+   * - fetchModels 返回 null：视为失败/暂不支持，现有列表一格不少，只并入静态模型补空白；
+   * - 一次下线太多（超过列表的一半，或超过 20 个）时先等确认，`confirmRemovals()` 才动手；
+   * - 排序与去重由本服务统一完成，策略无需关心；保存后通过事件总线通知订阅者（provider 模型变化）。
    * 兼容旧调用：第二个参数可以是 TTL 毫秒数，或 { ttl, force, minIntervalMs }。
    */
-  async fetchIfNeeded(name: string, ttlOrOptions: number | FetchModelsOptions = DEFAULT_TTL): Promise<void> {
+  async fetchIfNeeded(name: string, ttlOrOptions: number | FetchModelsOptions = DEFAULT_TTL): Promise<ModelFetchResult> {
     const options: FetchModelsOptions = typeof ttlOrOptions === 'number'
       ? { ttl: ttlOrOptions }
       : (ttlOrOptions || {});
     const ttl = options.ttl ?? DEFAULT_TTL;
     if (shouldSkipModelFetch(this.lastFetchAt.get(name), Date.now(), options)) {
-      return;
+      return { status: 'throttled' };
     }
     if (this.inflight.has(name)) return this.inflight.get(name)!;
     const p = this._fetchImpl(name, ttl).finally(() => {
@@ -115,17 +175,7 @@ export class ProviderModelService {
     return p;
   }
 
-  /** 静默刷新免密 Provider 与用户手动添加的 Provider 的模型列表（带默认节流；force 时立即拉取）。 */
-  async refreshAutoProviders(options?: { force?: boolean }): Promise<void> {
-    const list = await providerRepository.getAll();
-    await refreshAutoProviderModels(
-      list,
-      (providerName, fetchOptions) => this.fetchIfNeeded(providerName, fetchOptions),
-      options
-    );
-  }
-
-  private async _fetchImpl(name: string, ttl: number): Promise<void> {
+  private async _fetchImpl(name: string, ttl: number): Promise<ModelFetchResult> {
     // 0) 若存在“用户覆盖/调试规则”或“内置规则（纳入版本控制）”，优先按规则拉取
     try {
       const userRule = await specializedStorage.models.getProviderFetchDebugRule(name);
@@ -213,18 +263,15 @@ export class ProviderModelService {
           } catch {}
         }
         if (ruleSuccess) {
-          // 规则存在即认为其为权威来源（允许空数组）
-          await modelRepository.save(name, onlineList as any, ttl);
-          await this.recordObservedContextWindows(name, onlineList);
-          await defaultCacheManager.set(EVENTS.providerModels(name), true);
-          return;
+          // 规则存在即认为其为权威来源；空数组按“端点答了但没模型”处理，不是“全部下线”。
+          return await this.applyAnswer(name, onlineList, ttl);
         }
       }
     } catch {}
 
     // 1) 在线拉取（若策略支持），优先使用网络结果
     //    目前 OllamaProvider 实现了 fetchModels，会访问 /api/tags。
-    let online: Array<{ name: string; label?: string; aliases?: string[] }> | null = null;
+    let online: OfferedModel[] | null = null;
     try {
       const providers = await providerRepository.getAll();
       const target = providers.find((p) => p.name === name);
@@ -260,69 +307,174 @@ export class ProviderModelService {
       console.warn(`[ProviderModelService] 在线拉取 ${name} 模型失败，使用降级策略`, e);
     }
 
-    // 2) 生成权威列表（authoritative）：
-    //    - 若在线结果存在（即使为空数组），则使用在线结果作为唯一来源（解决 A→B 换地址后旧模型残留的问题）
-    //    - 若在线结果为 null（网络/实现缺失），则回退：existing ∪ static
+    // 2) 端点答了就把它当权威列表（即使是空数组）：只有真的没答上才回退到
+    //    “现有缓存 ∪ 静态模型”，因为拉取失败不能删掉用户列表里的任何一格。
+    if (Array.isArray(online)) {
+      return await this.applyAnswer(name, online, ttl);
+    }
+
     const staticList = getStaticModels(name) || [];
     const existing = (await modelRepository.get(name)) || [];
-
-    const byName = new Map<string, { provider: string; name: string; label?: string; aliases: string[]; contextWindow?: number }>();
-
-    if (Array.isArray(online)) {
-      // 在线结果为权威来源：仅以在线结果构建列表
-      for (const m of online) {
-        const key = m.name;
-        const contextWindow = Number((m as { contextWindow?: number }).contextWindow);
-        byName.set(key, {
-          provider: name,
-          name: key,
-          label: m.label,
-          aliases: m.aliases || [key],
-          ...(Number.isFinite(contextWindow) && contextWindow > 0 ? { contextWindow: Math.floor(contextWindow) } : null),
-        });
-      }
-    } else {
-      // 在线失败：使用现有缓存与静态模型的并集，避免界面空白
-      for (const m of existing as any[]) {
-        // 缓存文件里存的是模型名字符串数组；早期版本直接读 m.name 会得到 undefined，
-        // 既丢模型也丢窗口信息。
-        const entry = typeof m === 'string'
-          ? { provider: name, name: m, label: m, aliases: [m] }
-          : m;
-        if (entry?.name) byName.set(entry.name, entry);
-      }
-      for (const s of staticList) {
-        if (!byName.has(s.id)) byName.set(s.id, { provider: name, name: s.id, label: s.label, aliases: [s.id] });
-      }
+    const byName = new Map<string, ModelEntity>();
+    for (const m of existing as any[]) {
+      // 缓存文件里存的是模型名字符串数组；早期版本直接读 m.name 会得到 undefined，
+      // 既丢模型也丢窗口信息。
+      const entry = typeof m === 'string'
+        ? { provider: name, name: m, label: m, aliases: [m] }
+        : m;
+      if (entry?.name) byName.set(entry.name, entry);
+    }
+    for (const s of staticList) {
+      if (!byName.has(s.id)) byName.set(s.id, { provider: name, name: s.id, label: s.label, aliases: [s.id] });
     }
 
-    let merged = Array.from(byName.values());
-    // ---- 稳健排序：
-    // 1) 同 baseName 按规模分数降序，再按是否 latest（latest 次于更大规模），再按完整小写名升序
-    // 2) 不同 baseName 按 baseName 升序
-    try {
-      const keyCache = new Map<string, ReturnType<typeof parseModelNameForSort>>();
-      const getKey = (n: string, lbl?: string) => {
-        const key = lbl ? `${n}|${lbl}` : n;
-        if (!keyCache.has(key)) keyCache.set(key, parseModelNameForSort(n, lbl));
-        return keyCache.get(key)!;
+    await this.commitModelList(name, sortModelRows(Array.from(byName.values())), ttl);
+    return { status: 'failed' };
+  }
+
+  /**
+   * Merge one authoritative answer into the stored list: what the endpoint offers
+   * arrives - unticked, per `modelEnablement` - what it stopped offering goes, and
+   * the ticks the user made ride along on the rows that stay.
+   */
+  private async applyAnswer(
+    name: string,
+    offered: OfferedModel[],
+    ttl: number,
+  ): Promise<ModelFetchResult> {
+    const staticSeedIds = (getStaticModels(name) || []).map((m) => m.id);
+    const existing = ((await modelRepository.get(name)) || []) as ModelEntity[];
+    const plan = planModelListMerge({
+      current: existing.map((m) => m.name),
+      offered: offered.map((m) => m.name),
+      staticSeedIds,
+    });
+    if (plan.empty) {
+      // 空答案是端点没答上话，不是端点把模型全撤了：列表原样留着，
+      // 上一次成功拉取的时间也不算更新。
+      return { status: 'empty' };
+    }
+
+    const offeredById = new Map(offered.map((m) => [m.name, m]));
+    // 一次下线太多的时候先问一声：没得到确认之前，这些行还留在列表里。
+    const droppedNow = plan.needsConfirm ? new Set<string>() : new Set(plan.removed);
+    const kept: ModelEntity[] = [];
+    for (const row of existing) {
+      if (droppedNow.has(row.name)) continue;
+      const fresh = offeredById.get(row.name);
+      const contextWindow = Number(fresh?.contextWindow);
+      kept.push(
+        fresh
+          ? {
+              ...row,
+              label: fresh.label ?? row.label,
+              ...(Number.isFinite(contextWindow) && contextWindow > 0
+                ? { contextWindow: Math.floor(contextWindow) }
+                : null),
+            }
+          : row,
+      );
+    }
+    const added: ModelEntity[] = plan.added.map((id) => {
+      const fresh = offeredById.get(id);
+      const contextWindow = Number(fresh?.contextWindow);
+      return {
+        provider: name,
+        name: id,
+        label: fresh?.label,
+        aliases: fresh?.aliases?.length ? fresh.aliases : [id],
+        ...(Number.isFinite(contextWindow) && contextWindow > 0
+          ? { contextWindow: Math.floor(contextWindow) }
+          : null),
+        // A new id arrives unticked. A built-in seed is the one id the read rule
+        // enables by itself, so its row keeps no opinion instead of a written tick.
+        enabled: staticSeedIds.includes(id) ? undefined : false,
       };
-      merged = merged.sort((a, b) => {
-        const ka = getKey(a.name, (a as any).label);
-        const kb = getKey(b.name, (b as any).label);
-        if (ka.brand !== kb.brand) return ka.brand.localeCompare(kb.brand);
-        if (ka.versionScore !== kb.versionScore) return kb.versionScore - ka.versionScore; // 新版本靠前
-        if (ka.variantRank !== kb.variantRank) return kb.variantRank - ka.variantRank; // pro/flash 等权重
-        if (ka.isLatest !== kb.isLatest) return Number(kb.isLatest) - Number(ka.isLatest); // latest 靠前
-        if (ka.sizeScore !== kb.sizeScore) return kb.sizeScore - ka.sizeScore; // 大模型靠前
-        if (ka.revisionScore !== kb.revisionScore) return kb.revisionScore - ka.revisionScore; // 010 > 002
-        return ka.lower.localeCompare(kb.lower);
-      });
-    } catch {
-      // 排序异常则保持合并后的原始顺序，避免影响功能
+    });
+
+    await this.commitModelList(name, sortModelRows([...kept, ...added]), ttl);
+    await modelRepository.setLastFetchAt(name, Date.now());
+
+    if (plan.needsConfirm) {
+      return {
+        status: 'needs-confirmation',
+        added: plan.added,
+        removed: plan.removed,
+        confirmRemovals: () => this.retireModels(name, plan.removed),
+      };
     }
-    await modelRepository.save(name, merged, ttl);
-    await this.recordObservedContextWindows(name, merged);
+    await this.retireModels(name, plan.removed);
+    return { status: 'applied', added: plan.added, removed: plan.removed };
+  }
+
+  /**
+   * Take retired ids out of the list and out of every record keyed by model id.
+   *
+   * A retired id is dropped from the enablement record rather than turned off -
+   * `setModelEnablement` writes the record whole, so retiring is deleting the key.
+   * The per-model API key stays on purpose: a stored secret cannot misbehave, and
+   * losing one only costs the user a retype.
+   */
+  private async retireModels(
+    provider: string,
+    ids: readonly string[],
+  ): Promise<void> {
+    if (!ids.length) return;
+
+    const record = await modelRepository.getEnablement(provider);
+    let pruned = record;
+    for (const id of ids) {
+      if (!Object.prototype.hasOwnProperty.call(pruned, id)) continue;
+      if (pruned === record) pruned = { ...record };
+      delete pruned[id];
+    }
+    if (pruned !== record) {
+      await specializedStorage.models.setModelEnablement(provider, pruned);
+    }
+    for (const id of ids) {
+      await this.dropModelRecords(provider, id);
+    }
+
+    const list = ((await modelRepository.get(provider)) || []) as ModelEntity[];
+    const retired = new Set(ids);
+    // `get()` hands back the cached array itself, so the rows are filtered into a
+    // new list rather than spliced in place.
+    await modelRepository.save(
+      provider,
+      list.filter((m) => !retired.has(m.name)),
+    );
+  }
+
+  /** The per-model records that describe behaviour, which a reused id must not inherit. */
+  private async dropModelRecords(
+    provider: string,
+    modelId: string,
+  ): Promise<void> {
+    const { ModelParametersService } = await import('@/lib/model-parameters');
+    const removals: Array<[string, () => Promise<unknown>]> = [
+      ['label', () => specializedStorage.models.removeModelLabel(provider, modelId)],
+      ['strategy', () => specializedStorage.models.removeModelStrategy(provider, modelId)],
+      ['parameters', () => ModelParametersService.removeModelParameters(provider, modelId)],
+      ['capabilities', () => clearModelCapabilityOverrides(provider, modelId)],
+    ];
+    for (const [what, remove] of removals) {
+      try {
+        await remove();
+      } catch (error) {
+        // A stale record left behind is worth a log line, not a failed refresh.
+        console.warn(`[ProviderModelService] 清理已下线模型的${what}记录失败`, provider, modelId, error);
+      }
+    }
+  }
+
+  /** Persist a list the same way every successful path does: rows, windows, broadcast. */
+  private async commitModelList(
+    name: string,
+    rows: ModelEntity[],
+    ttl: number,
+  ): Promise<void> {
+    await modelRepository.save(name, rows as any, ttl);
+    await this.recordObservedContextWindows(name, rows);
     await defaultCacheManager.set(EVENTS.providerModels(name), true);
   }
 
