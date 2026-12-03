@@ -34,6 +34,9 @@ class MetadataService {
           aliases: m.aliases || [],
           label: m.label || m.name,
           api_key: m.apiKey ?? null,
+          // Enablement rides through unchanged: the chooser filters on it, and a
+          // row that carries no flag is not the same thing as a disabled one.
+          enabled: m.enabled,
         }));
 
         return {
