@@ -799,6 +799,60 @@ describe('model enablement panel pagination and layout', () => {
     expect(clampPage(9, 3)).toBe(3);
   });
 
+  it('grows the page into the room a list area leaves', async () => {
+    const { measuredPageSize } = await import('../useModelListPage');
+    // The browser numbers that broke the first cut: a 600px list area whose
+    // rendered rows fill 180px - five 36px rows - reports scrollHeight 600,
+    // because scrollHeight is never smaller than the area itself. A decision
+    // read against scrollHeight took that room for a content hug, and the
+    // page shrank but never grew. The decision reads the rendered list's own
+    // height instead: with 8px of spare the area holds floor((600 - 8) / 36)
+    // = 16 rows, so a pack with more than a dozen matches spreads over pages
+    // of 16 and what is left instead of staying at 12.
+    expect(measuredPageSize(600, 180, 36, 8)).toBe(16);
+  });
+
+  it('shrinks the page when the rows overflow and caps it however tall the area grows', async () => {
+    const { measuredPageSize } = await import('../useModelListPage');
+    // 25 rows of 36px overflow a 200px area: the page falls to what fits,
+    // floor((200 - 8) / 36) = 5 rows.
+    expect(measuredPageSize(200, 900, 36, 8)).toBe(5);
+    // However tall the area grows, a page never holds more than the cap.
+    expect(measuredPageSize(5000, 180, 36, 8)).toBe(30);
+  });
+
+  it('leaves a hugging or exactly filled area alone', async () => {
+    const { measuredPageSize } = await import('../useModelListPage');
+    // An area whose height is its content - a dialog collapsed onto the list -
+    // is not a constraint: measuring it would shrink the page one row at a
+    // time down to a single row. The same goes for a page that fills the area
+    // to within the hug tolerance: measuring again changes nothing, so there
+    // is no successive shrink.
+    expect(measuredPageSize(180, 180, 36, 8)).toBeNull();
+    expect(measuredPageSize(440, 432, 36, 8)).toBeNull();
+    // An area too small to paginate, or a row height nothing has measured yet,
+    // hold the last good page size too.
+    expect(measuredPageSize(60, 180, 36, 8)).toBeNull();
+    expect(measuredPageSize(600, 0, 0, 8)).toBeNull();
+  });
+
+  it('observes the list area through its real element lifecycle', () => {
+    // The panel's list area lives in a dialog portal that mounts when the
+    // dialog opens and is replaced whenever the portal rebuilds. A ref object
+    // read once per effect would leave the observer watching a detached node;
+    // the container ref is a callback that records the attached node, the
+    // measurement effect keys on that node, and its cleanup disconnects when
+    // the node detaches.
+    const source = readFileSync(
+      path.resolve(__dirname, '../useModelListPage.ts'),
+      'utf8',
+    );
+    expect(source).toMatch(/containerRef = React\.useCallback/);
+    expect(source).toMatch(/setContainerNode\(/);
+    expect(source).toMatch(/containerNode,\s*resetKey,\s*rows\.length/);
+    expect(source).toMatch(/ro\.disconnect\(\)/);
+  });
+
   it('says no match when the unticked lens empties a provider that has models', () => {
     // The lens narrowing a provider with models to nothing is a filter result,
     // in the lens's own words, not a claim that the provider holds no data.
