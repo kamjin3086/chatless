@@ -167,7 +167,7 @@ export const useProviderStore = create<ProviderState>((set, get) => ({
   },
 
   refresh: async (name: string) => {
-    await refreshProviderUseCase.execute(name, { withModels: true });
+    await refreshProviderUseCase.execute(name);
   },
 
   refreshAll: async () => {

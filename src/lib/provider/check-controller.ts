@@ -15,6 +15,10 @@ export type CheckResult = {
 
 interface RequestOptions {
   reason: CheckReason;
+  /**
+   * 检查连通成功后顺手拉一次模型列表。默认不拉：#273 把“模型列表只在用户要的
+   * 时候拉”定为规则，一次连通检查并不是对模型列表提要求。调用方明确要拉时才传 true。
+   */
   withModels?: boolean;
   debounceMs?: number;
   minIntervalMs?: number;
@@ -135,7 +139,8 @@ class CheckController {
         }, false);
       } catch { /* noop */ }
 
-      if (status === 'CONNECTED' && (opts.withModels ?? true)) {
+      // 只有明确要求才拉模型：默认不拉，否则“检查连接”会变成一次隐式刷新。
+      if (status === 'CONNECTED' && (opts.withModels ?? false)) {
         const lastFetch = this.lastModelFetchAt.get(name) || 0;
         if (Date.now() - lastFetch > 60_000) {
           this.lastModelFetchAt.set(name, Date.now());

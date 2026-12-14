@@ -169,7 +169,6 @@ describe('Provider model settings i18n', () => {
       'zh',
       '添加模型',
       '删除该行',
-      '刷新模型列表',
       '仅显示支持视觉的模型',
       '未归类',
       '1 个模型',
@@ -180,7 +179,6 @@ describe('Provider model settings i18n', () => {
       'en',
       'Add models',
       'Remove this row',
-      'Refresh model list',
       'Show only vision models',
       'Uncategorized',
       '1 model',
@@ -193,7 +191,6 @@ describe('Provider model settings i18n', () => {
       locale,
       add,
       removeRow,
-      refresh,
       vision,
       uncategorized,
       count,
@@ -204,7 +201,6 @@ describe('Provider model settings i18n', () => {
       const html = renderList();
       for (const text of [
         add,
-        refresh,
         vision,
         uncategorized,
         count,
