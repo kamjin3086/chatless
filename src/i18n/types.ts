@@ -122,6 +122,8 @@ export type TranslationKey =
   | 'modelEnablement.panel.retired'
   | 'modelEnablement.panel.refresh'
   | 'modelEnablement.panel.lastUpdated'
+  | 'modelEnablement.panel.neverUpdated'
+  | 'modelEnablement.panel.onlyUnticked'
   | 'modelEnablement.refresh.failed'
   | 'modelEnablement.refresh.empty'
   | 'modelEnablement.refresh.throttled'

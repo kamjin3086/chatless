@@ -1,9 +1,10 @@
 import { formatDistanceToNow } from 'date-fns';
 import { enUS, zhCN } from 'date-fns/locale';
 import type { Locale } from '@/i18n/types';
-import type {
-  ModelEnablementRecord,
-  ModelEnablementViewRow,
+import {
+  onlyUntickedRows,
+  type ModelEnablementRecord,
+  type ModelEnablementViewRow,
 } from '@/lib/provider/modelEnablement';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import type { ModelFetchResult } from '@/lib/provider/services/ProviderModelService';
@@ -58,15 +59,20 @@ export function writtenEnablementFlags(
  * When the list was last pulled, in the panel's own words: `上次更新：3 天前`.
  *
  * The timestamp is whatever the store holds - this never decides how current a list
- * is, and it never nags. A provider that was never fetched has no line at all, which
- * is what keeps a first list from looking out of date.
+ * is, and it never nags. A provider that was never fetched has no timestamp to dress
+ * up, so the line says so in as many words - `从未更新` - rather than showing
+ * nothing a reader could mistake for a missing seam.
  */
 export function formatModelListLastUpdated(
-  t: (key: 'modelEnablement.panel.lastUpdated') => string,
+  t: (
+    key:
+      | 'modelEnablement.panel.lastUpdated'
+      | 'modelEnablement.panel.neverUpdated',
+  ) => string,
   at: number | null,
   locale: Locale,
 ): string {
-  if (at == null) return '';
+  if (at == null) return t('modelEnablement.panel.neverUpdated');
   const ago = formatDistanceToNow(at, {
     addSuffix: true,
     locale: locale === 'en' ? enUS : zhCN,
@@ -183,9 +189,16 @@ export interface ModelEnablementPanelView {
   tabs: Array<{ name: string; display: string }>;
   /** the tab that is open: the asked-for provider, else the first one offered */
   activeProvider: string;
-  /** the rows the filter leaves on the open tab, in the stored order */
+  /**
+   * the rows the search and the 只看待选 lens leave on the open tab, in the stored
+   * order - what the list shows and what a bulk action reaches
+   */
   rows: ModelEnablementPanelRow[];
-  /** the count line, counted over `rows`: what a bulk action would reach */
+  /**
+   * The count line, counted over the rows the search leaves - the provider's own
+   * totals for the open tab. The lens narrows what is shown, but it never moves
+   * these: a filtered list still tells the reader what the provider holds.
+   */
   enabledCount: number;
   totalCount: number;
 }
@@ -207,9 +220,10 @@ export function formatModelEnablementCount(
  *
  * The rows already carry the effective enablement flag - `ModelRepository.get`
  * fills it in - so this only projects, filters and counts; it decides nothing
- * about what is enabled and writes nothing. The count is taken over the rows the
- * filter leaves, which is what makes the count line and a bulk action agree with
- * the visible list.
+ * about what is enabled and writes nothing. The rows are the search's and the
+ * 只看待选 lens's intersection on the open tab, which is what a bulk action
+ * reaches; the count is taken over the rows the search leaves, so the count line
+ * keeps telling the provider's story while the lens decides what is shown.
  */
 export function modelEnablementPanelView(input: {
   /** every visible provider, each model row carrying its effective flag */
@@ -217,6 +231,11 @@ export function modelEnablementPanelView(input: {
   /** the tab an entry asks for; a provider that is not offered falls back to the first */
   providerName?: string | null;
   query?: string;
+  /**
+   * The 只看待选 lens: when set, the rows narrow to the unticked ones the search
+   * left. The counts stay the provider's - the lens is a viewing filter.
+   */
+  onlyUnticked?: boolean;
   /**
    * What the writes decided this session, per provider. A tick there wins over the
    * flag the rows carry, which is what lets an open panel show a write that its
@@ -242,7 +261,7 @@ export function modelEnablementPanelView(input: {
   const localTicks = input.ticks?.[activeProvider];
   const query = (input.query ?? '').trim().toLowerCase();
 
-  const rows = (active?.models ?? []).reduce<ModelEnablementPanelRow[]>(
+  const searched = (active?.models ?? []).reduce<ModelEnablementPanelRow[]>(
     (kept, model) => {
       const display = model.label || model.name;
       if (query && !matchesFilter(model, display, query)) return kept;
@@ -261,14 +280,33 @@ export function modelEnablementPanelView(input: {
     },
     [],
   );
+  const rows = input.onlyUnticked ? untickedOnly(searched) : searched;
 
   return {
     tabs,
     activeProvider,
     rows,
-    enabledCount: rows.filter((row) => row.enabled).length,
-    totalCount: rows.length,
+    enabledCount: searched.filter((row) => row.enabled).length,
+    totalCount: searched.length,
   };
+}
+
+/**
+ * The 只看待选 lens over the rows the search left, through the library's own
+ * predicate: `onlyUntickedRows` keys a row by `name`, while a panel row is keyed
+ * by `id`, so the lens keeps the ids it decides and the rows are read back by
+ * them. The flag it reads is the effective one - local ticks included - because
+ * the lens has to show what the user sees, not what was stored.
+ */
+function untickedOnly(
+  rows: readonly ModelEnablementPanelRow[],
+): ModelEnablementPanelRow[] {
+  const keep = new Set(
+    onlyUntickedRows(
+      rows.map((row) => ({ name: row.id, enabled: row.enabled })),
+    ).map((row) => row.name),
+  );
+  return rows.filter((row) => keep.has(row.id));
 }
 
 /**

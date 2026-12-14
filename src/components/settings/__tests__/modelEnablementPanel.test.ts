@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   tickHandlers: [] as Array<(checked: boolean) => void>,
   /** every bulk handler the panel rendered, in button order: all, none, invert */
   bulkHandlers: [] as Array<() => void>,
+  /** the 只看待选 lens handler, whenever the panel rendered the toggle */
+  untickedHandlers: [] as Array<() => void>,
   /** the footer's 立即更新 handler, whatever else the panel rendered */
   refreshHandler: null as null | (() => void),
   /** every toast the panel raised, in the words it raised it */
@@ -104,9 +106,11 @@ vi.mock('@/components/ui/button', () => {
     Button: ({
       children,
       onClick,
+      'aria-pressed': ariaPressed,
     }: {
       children?: React.ReactNode;
       onClick?: () => void;
+      'aria-pressed'?: boolean;
     }) => {
       const label = textOf(children);
       if (onClick && (label === '立即更新' || label === 'Refresh now')) {
@@ -115,7 +119,14 @@ vi.mock('@/components/ui/button', () => {
       if (onClick && ['全选', '全不选', '反选'].includes(label)) {
         state.bulkHandlers.push(onClick);
       }
-      return createElement('button', { type: 'button' }, children);
+      if (onClick && ['只看待选', 'Show unchecked only'].includes(label)) {
+        state.untickedHandlers.push(onClick);
+      }
+      return createElement(
+        'button',
+        { type: 'button', 'aria-pressed': ariaPressed },
+        children,
+      );
     },
   };
 });
@@ -253,6 +264,7 @@ beforeEach(() => {
   state.locale = 'zh';
   state.tickHandlers = [];
   state.bulkHandlers = [];
+  state.untickedHandlers = [];
   state.refreshHandler = null;
   state.toasts = [];
   state.storageWrites = [];
@@ -366,6 +378,67 @@ describe('model enablement panel view', () => {
     ]);
   });
 
+  it('narrows the open tab to the unticked rows and keeps the provider counts', () => {
+    const all = modelEnablementPanelView({ providers });
+    const lens = modelEnablementPanelView({ providers, onlyUnticked: true });
+    // Two of the five are ticked; the lens shows the three that are not.
+    expect(lens.rows.map((row) => row.id)).toEqual([
+      'o1',
+      'o3',
+      'gpt-3.5-turbo',
+    ]);
+    expect(lens.rows.every((row) => !row.enabled)).toBe(true);
+    // The lens is a viewing filter, not a new scope: the count line stays the
+    // provider's, exactly what it said without the lens.
+    expect(lens.enabledCount).toBe(all.enabledCount);
+    expect(lens.totalCount).toBe(all.totalCount);
+  });
+
+  it('intersects the open tab, the search and the unticked lens', () => {
+    const view = modelEnablementPanelView({
+      providers,
+      query: 'gpt',
+      onlyUnticked: true,
+    });
+    // 'gpt' leaves three rows on the open tab, two of them ticked.
+    expect(view.rows.map((row) => row.id)).toEqual(['gpt-3.5-turbo']);
+    // The counts stay the searched provider's: three match, two are ticked.
+    expect(view.enabledCount).toBe(2);
+    expect(view.totalCount).toBe(3);
+    // The other tab keeps its own answer: its only row is ticked, so the lens
+    // empties the view while the count line still tells the provider's story.
+    const onBeta = modelEnablementPanelView({
+      providers,
+      providerName: 'beta',
+      query: 'claude',
+      onlyUnticked: true,
+    });
+    expect(onBeta.rows).toEqual([]);
+    expect(onBeta.enabledCount).toBe(1);
+    expect(onBeta.totalCount).toBe(1);
+  });
+
+  it('drops a newly ticked match from the lens without touching the provider total', () => {
+    const before = modelEnablementPanelView({
+      providers,
+      query: 'gpt-3',
+      onlyUnticked: true,
+    });
+    expect(before.rows.map((row) => row.id)).toEqual(['gpt-3.5-turbo']);
+    const after = modelEnablementPanelView({
+      providers,
+      query: 'gpt-3',
+      onlyUnticked: true,
+      ticks: { alpha: { 'gpt-3.5-turbo': true } },
+    });
+    // The tick lands through the broadcast, and the row leaves the lens at once.
+    expect(after.rows).toEqual([]);
+    // The provider still holds the model: the total is untouched, and the tick
+    // still shows in the count it belongs to.
+    expect(after.totalCount).toBe(before.totalCount);
+    expect(after.enabledCount).toBe(before.enabledCount + 1);
+  });
+
   it('folds what a write decided into the rows on screen', () => {
     // The broadcast names ids, so a screen re-reads them and shows what was decided:
     // `gpt-4o` came off, `o1` went on, and an id the list no longer has is left out.
@@ -408,7 +481,7 @@ describe('model enablement panel view', () => {
     ).toBe('Enabled 2 of 5');
   });
 
-  it('says when the list was last pulled, and nothing at all when it never was', () => {
+  it('says when the list was last pulled, and 从未更新 when it never was', () => {
     const now = Date.now();
     const minutes = now - 5 * 60 * 1000;
     const days = now - 3 * 24 * 60 * 60 * 1000;
@@ -421,10 +494,13 @@ describe('model enablement panel view', () => {
     expect(
       formatModelListLastUpdated((key) => translate('en', key), days, 'en'),
     ).toContain('Last updated 3 days ago');
-    // A provider nobody ever fetched gets no line - not "never updated", nothing.
+    // A provider nobody ever fetched says so in its own words, not with silence.
     expect(
       formatModelListLastUpdated((key) => translate('zh', key), null, 'zh'),
-    ).toBe('');
+    ).toBe('从未更新');
+    expect(
+      formatModelListLastUpdated((key) => translate('en', key), null, 'en'),
+    ).toBe('Never updated');
   });
 
   it('names the models a big-diff answer wants back, by the name the panel shows', () => {
@@ -526,6 +602,22 @@ describe('model enablement panel markup', () => {
     expect(state.refreshHandler).toBeTypeOf('function');
   });
 
+  it('renders the 只看待选 toggle with its pressed state, in both languages', () => {
+    const html = renderPanel();
+    expect(html).toMatch(/aria-pressed="false"[^>]*>只看待选</);
+    // Toggling the lens is a viewing decision: it writes nothing, stores nothing
+    // and asks the endpoint nothing.
+    expect(state.untickedHandlers).toHaveLength(1);
+    state.untickedHandlers[0]?.();
+    expect(state.storageWrites).toEqual([]);
+    expect(state.repositoryCalls).toEqual([]);
+    expect(state.fetchCalls).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+
+    state.locale = 'en';
+    expect(renderPanel()).toMatch(/>Show unchecked only<\/button>/);
+  });
+
   it('opens straight on the tab an entry asked for', () => {
     const onBeta = renderPanel({ providerName: 'beta' });
     expect(onBeta).toMatch(/data-state="active"[^>]*>beta</);
@@ -603,6 +695,13 @@ describe('model enablement panel writes', () => {
     // itself is the view test, the id scoping the use case test.
     const bulk = source.slice(source.indexOf('function bulk('));
     expect(bulk.slice(0, bulk.indexOf('}'))).toContain('view.rows');
+    // The 只看待选 lens reaches the view the way the query does: the rows the lens
+    // leaves are what the list shows and the bulk actions reach.
+    const viewCall = source.slice(
+      source.indexOf('modelEnablementPanelView({'),
+      source.indexOf('});', source.indexOf('modelEnablementPanelView({')),
+    );
+    expect(viewCall).toContain('onlyUnticked');
     // #284's contract, still: a tick is the use case's write and notice, and it asks
     // the endpoint nothing. One toast, naming the count, is the use case's.
     const tick = source.slice(
@@ -634,19 +733,23 @@ describe('model enablement panel writes', () => {
 });
 
 describe('model enablement panel refresh', () => {
-  it('puts 立即更新 in the footer and shows no last-updated line for a provider never fetched', () => {
+  it('puts 立即更新 in the footer and shows 从未更新 for a provider never fetched', () => {
     state.lastFetchAt = null;
     const html = renderPanel();
     expect(html).toContain('>立即更新<');
     expect(html).toContain('model-enablement-updated');
-    // Nothing is pulled on open, and no line claims an update that never happened.
+    // Nothing is pulled on open, and the line says what is true: never updated.
     expect(state.fetchCalls).toEqual([]);
     expect(
       html.match(/data-model-enablement-updated="true"[^>]*>([^<]*)/)?.[1],
-    ).toBe('');
+    ).toBe('从未更新');
 
     state.locale = 'en';
-    expect(renderPanel()).toContain('>Refresh now<');
+    const en = renderPanel();
+    expect(en).toContain('>Refresh now<');
+    expect(
+      en.match(/data-model-enablement-updated="true"[^>]*>([^<]*)/)?.[1],
+    ).toBe('Never updated');
   });
 
   it('asks the open provider for one answer, with force', async () => {

@@ -130,6 +130,8 @@ const enUS: TranslationDict = {
   'modelEnablement.panel.retired': 'No longer offered',
   'modelEnablement.panel.refresh': 'Refresh now',
   'modelEnablement.panel.lastUpdated': 'Last updated {0}',
+  'modelEnablement.panel.neverUpdated': 'Never updated',
+  'modelEnablement.panel.onlyUnticked': 'Show unchecked only',
   'modelEnablement.refresh.failed':
     'Refresh failed; the model list is unchanged',
   'modelEnablement.refresh.empty':

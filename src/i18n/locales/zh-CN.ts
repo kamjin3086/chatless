@@ -122,6 +122,8 @@ const zhCN: TranslationDict = {
   'modelEnablement.panel.retired': '远端已下线',
   'modelEnablement.panel.refresh': '立即更新',
   'modelEnablement.panel.lastUpdated': '上次更新：{0}',
+  'modelEnablement.panel.neverUpdated': '从未更新',
+  'modelEnablement.panel.onlyUnticked': '只看待选',
   'modelEnablement.refresh.failed': '更新失败，模型列表保持不变',
   'modelEnablement.refresh.empty': '端点没有返回任何模型，列表保持不变',
   'modelEnablement.refresh.throttled': '刚刚更新过，请稍后再试',

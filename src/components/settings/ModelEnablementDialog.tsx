@@ -77,9 +77,11 @@ const BULK_ACTIONS: Array<{
 /**
  * The 选择模型 panel (#277), writing (#284) and refreshing (#285).
  *
- * One tab per visible provider, the title count over the rows in view, and a row
- * per model with its display name, the provider's model id and a badge for an id
- * the endpoint has stopped offering. Every tick goes through
+ * One tab per visible provider, the title count over the provider's own list, and
+ * a row per model with its display name, the provider's model id and a badge for
+ * an id the endpoint has stopped offering. The search box and the 只看待选 lens
+ * narrow the rows - and what the three bulk actions reach - without moving the
+ * count line, which stays the provider's. Every tick goes through
  * `applyModelEnablementUseCase`: it persists, clears a selection that was sending
  * with a model that just went off and raises the one toast that names the count,
  * so the panel adds no notice of its own. What the write decided comes back through the
@@ -104,6 +106,12 @@ export function ModelEnablementDialog({
   const t = useTranslation();
   const locale = useLocaleStore((state) => state.locale);
   const [query, setQuery] = useState('');
+  /**
+   * The 只看待选 lens: a viewing filter over the rows, like the search box. It
+   * narrows what the list shows and what the bulk actions reach, and it never
+   * writes - the count line stays the provider's.
+   */
+  const [onlyUnticked, setOnlyUnticked] = useState(false);
   /**
    * Per provider, the flags the writes this session decided, for the ids they named.
    * The entry's rows catch up through its own subscription; until they do, this is
@@ -133,6 +141,7 @@ export function ModelEnablementDialog({
     providers,
     providerName: pickedTab ?? providerName,
     query,
+    onlyUnticked,
     ticks: written,
     retiredModelIds: mergedRetiredModelIds(retiredModelIds, pendingRemovals),
   });
@@ -192,6 +201,7 @@ export function ModelEnablementDialog({
       // The stored rows are the whole truth again on the next open, so a closed
       // panel keeps no half-decided view.
       setQuery('');
+      setOnlyUnticked(false);
       setWritten({});
       setPickedTab(null);
       // An unanswered confirmation goes with the panel: the pending set is the
@@ -364,6 +374,16 @@ export function ModelEnablementDialog({
                   {t(action.label)}
                 </Button>
               ))}
+              <Button
+                type="button"
+                variant={onlyUnticked ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={onlyUnticked}
+                onClick={() => setOnlyUnticked((pressed) => !pressed)}
+                className="h-8 shrink-0 px-2 text-[11px] text-slate-500 dark:text-slate-400"
+              >
+                {t('modelEnablement.panel.onlyUnticked')}
+              </Button>
             </div>
 
             <TabsContent
