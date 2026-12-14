@@ -293,7 +293,7 @@ describe('model enablement panel view', () => {
     );
   });
 
-  it('counts what the filter leaves in view, not the whole provider', () => {
+  it('counts the provider whole while the search only narrows the rows', () => {
     const all = modelEnablementPanelView({ providers });
     expect(all.enabledCount).toBe(2);
     expect(all.totalCount).toBe(5);
@@ -310,17 +310,20 @@ describe('model enablement panel view', () => {
       'gpt-4o',
       'gpt-4o-mini',
     ]);
+    // The search decides what the list shows, not what the provider holds: the
+    // count line stays the provider's whole story.
     expect(filtered.enabledCount).toBe(2);
-    expect(filtered.totalCount).toBe(2);
+    expect(filtered.totalCount).toBe(5);
 
-    // A filter that matches nothing leaves an empty view, not the whole list.
+    // A filter that matches nothing leaves an empty view - and the count line
+    // still tells the provider's own totals.
     const none = modelEnablementPanelView({
       providers,
       query: 'no-such-model',
     });
     expect(none.rows).toEqual([]);
-    expect(none.enabledCount).toBe(0);
-    expect(none.totalCount).toBe(0);
+    expect(none.enabledCount).toBe(2);
+    expect(none.totalCount).toBe(5);
   });
 
   it('matches the filter on the display name and the model id, either case', () => {
@@ -402,9 +405,10 @@ describe('model enablement panel view', () => {
     });
     // 'gpt' leaves three rows on the open tab, two of them ticked.
     expect(view.rows.map((row) => row.id)).toEqual(['gpt-3.5-turbo']);
-    // The counts stay the searched provider's: three match, two are ticked.
+    // The counts stay the provider's whole story - five rows, two of them
+    // ticked - whatever the search leaves in view.
     expect(view.enabledCount).toBe(2);
-    expect(view.totalCount).toBe(3);
+    expect(view.totalCount).toBe(5);
     // The other tab keeps its own answer: its only row is ticked, so the lens
     // empties the view while the count line still tells the provider's story.
     const onBeta = modelEnablementPanelView({
@@ -416,6 +420,58 @@ describe('model enablement panel view', () => {
     expect(onBeta.rows).toEqual([]);
     expect(onBeta.enabledCount).toBe(1);
     expect(onBeta.totalCount).toBe(1);
+  });
+
+  it('counts the open tab whole when the search and the lens meet on one row', () => {
+    const trio: ProviderMetadata = {
+      name: 'trio',
+      displayName: 'Trio',
+      api_base_url: 'https://trio.example/v1',
+      requiresApiKey: false,
+      models: [
+        model('trio-one', 'Trio One', true),
+        model('trio-two', 'Trio Two', false),
+        model('trio-three', 'Trio Three', false),
+      ],
+    };
+    // Both providers are on offer, so a count that leaked across tabs would
+    // read 3 / 8 instead of this tab's own story.
+    const both = [trio, alpha];
+    const lens = modelEnablementPanelView({
+      providers: both,
+      providerName: 'trio',
+      query: 'trio-two',
+      onlyUnticked: true,
+    });
+    // The search matches one unticked row and the lens keeps it in view, while
+    // the count line still says what the provider holds: one of three on.
+    expect(lens.rows.map((row) => row.id)).toEqual(['trio-two']);
+    expect(lens.enabledCount).toBe(1);
+    expect(lens.totalCount).toBe(3);
+
+    // Ticking the visible row moves the count and empties the lens at once:
+    // the row leaves the view, the provider keeps it.
+    const ticked = modelEnablementPanelView({
+      providers: both,
+      providerName: 'trio',
+      query: 'trio-two',
+      onlyUnticked: true,
+      ticks: { trio: { 'trio-two': true } },
+    });
+    expect(ticked.rows).toEqual([]);
+    expect(ticked.enabledCount).toBe(2);
+    expect(ticked.totalCount).toBe(3);
+
+    // The count follows the open tab: the other provider tells its own story.
+    const onAlpha = modelEnablementPanelView({
+      providers: both,
+      providerName: 'alpha',
+      query: 'trio-two',
+      onlyUnticked: true,
+    });
+    expect(onAlpha.rows).toEqual([]);
+    expect(onAlpha.enabledCount).toBe(2);
+    expect(onAlpha.totalCount).toBe(5);
   });
 
   it('drops a newly ticked match from the lens without touching the provider total', () => {

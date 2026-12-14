@@ -84,6 +84,14 @@ describe('model enablement bulk operations', () => {
     ).toEqual(['deepseek-reasoner', 'deepseek-coder']);
   });
 
+  it('filters rows that carry nothing but the tick', () => {
+    // The panel's rows are keyed by their model id, not by `name`: the lens
+    // reads the effective flag alone, so a row needs no name to be filtered.
+    expect(
+      onlyUntickedRows([{ enabled: true }, { enabled: false }, {}]),
+    ).toEqual([{ enabled: false }, {}]);
+  });
+
   it('keeps a whole view when none of it has been ticked yet', () => {
     // The state a fetched list arrives in: every model is still a to-do.
     expect(onlyUntickedRows(viewOf()).map((m) => m.name)).toEqual(

@@ -195,9 +195,10 @@ export interface ModelEnablementPanelView {
    */
   rows: ModelEnablementPanelRow[];
   /**
-   * The count line, counted over the rows the search leaves - the provider's own
-   * totals for the open tab. The lens narrows what is shown, but it never moves
-   * these: a filtered list still tells the reader what the provider holds.
+   * The count line, counted over every row of the open provider with this
+   * session's ticks folded in - before the search or the lens narrow anything.
+   * Both filters decide what the list shows and what a bulk action reaches, and
+   * neither ever moves the provider's own totals.
    */
   enabledCount: number;
   totalCount: number;
@@ -222,8 +223,9 @@ export function formatModelEnablementCount(
  * fills it in - so this only projects, filters and counts; it decides nothing
  * about what is enabled and writes nothing. The rows are the search's and the
  * 只看待选 lens's intersection on the open tab, which is what a bulk action
- * reaches; the count is taken over the rows the search leaves, so the count line
- * keeps telling the provider's story while the lens decides what is shown.
+ * reaches; the count is taken over the provider's whole row list, ticks
+ * included, so the count line keeps telling the provider's story whatever the
+ * filters leave in view.
  */
 export function modelEnablementPanelView(input: {
   /** every visible provider, each model row carrying its effective flag */
@@ -261,52 +263,36 @@ export function modelEnablementPanelView(input: {
   const localTicks = input.ticks?.[activeProvider];
   const query = (input.query ?? '').trim().toLowerCase();
 
-  const searched = (active?.models ?? []).reduce<ModelEnablementPanelRow[]>(
-    (kept, model) => {
-      const display = model.label || model.name;
-      if (query && !matchesFilter(model, display, query)) return kept;
+  // The open provider's whole row list with this session's ticks folded in:
+  // what the count is taken over, before any filter narrows the view.
+  const effective: ModelEnablementPanelRow[] = (active?.models ?? []).map(
+    (model) => {
       const tick = localTicks
         ? Object.prototype.hasOwnProperty.call(localTicks, model.name)
           ? localTicks[model.name] === true
           : undefined
         : undefined;
-      kept.push({
+      return {
         id: model.name,
-        display,
+        display: model.label || model.name,
         enabled: tick ?? model.enabled === true,
         retired: retiredIds.has(model.name),
-      });
-      return kept;
+      };
     },
-    [],
   );
-  const rows = input.onlyUnticked ? untickedOnly(searched) : searched;
+
+  const searched = query
+    ? effective.filter((row) => matchesFilter(row, query))
+    : effective;
+  const rows = input.onlyUnticked ? onlyUntickedRows(searched) : searched;
 
   return {
     tabs,
     activeProvider,
     rows,
-    enabledCount: searched.filter((row) => row.enabled).length,
-    totalCount: searched.length,
+    enabledCount: effective.filter((row) => row.enabled).length,
+    totalCount: effective.length,
   };
-}
-
-/**
- * The 只看待选 lens over the rows the search left, through the library's own
- * predicate: `onlyUntickedRows` keys a row by `name`, while a panel row is keyed
- * by `id`, so the lens keeps the ids it decides and the rows are read back by
- * them. The flag it reads is the effective one - local ticks included - because
- * the lens has to show what the user sees, not what was stored.
- */
-function untickedOnly(
-  rows: readonly ModelEnablementPanelRow[],
-): ModelEnablementPanelRow[] {
-  const keep = new Set(
-    onlyUntickedRows(
-      rows.map((row) => ({ name: row.id, enabled: row.enabled })),
-    ).map((row) => row.name),
-  );
-  return rows.filter((row) => keep.has(row.id));
 }
 
 /**
@@ -314,12 +300,11 @@ function untickedOnly(
  * name and the provider's model id - in either case.
  */
 function matchesFilter(
-  model: ModelMetadata,
-  display: string,
+  row: { id: string; display: string },
   query: string,
 ): boolean {
   return (
-    display.toLowerCase().includes(query) ||
-    model.name.toLowerCase().includes(query)
+    row.display.toLowerCase().includes(query) ||
+    row.id.toLowerCase().includes(query)
   );
 }

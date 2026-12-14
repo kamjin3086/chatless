@@ -149,8 +149,11 @@ export function applyModelEnablementOperation(
  *
  * A refresh that lands a hundred new ids is only survivable if the unticked ones can
  * be looked at on their own; re-ticking a model the user already decided about is noise.
+ *
+ * The predicate reads the effective flag and nothing else: a row needs no `name` to
+ * be filtered, so a panel row keyed by `id` passes through as it is.
  */
-export function onlyUntickedRows<T extends ModelEnablementViewRow>(
+export function onlyUntickedRows<T extends { enabled?: boolean }>(
   view: readonly T[],
 ): T[] {
   return view.filter((model) => model.enabled !== true);
