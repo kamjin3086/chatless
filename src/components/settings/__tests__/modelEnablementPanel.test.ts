@@ -8,6 +8,7 @@ import type { Locale } from '@/i18n/types';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelEnablement';
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
+import { buildSettingsEnablementProviders } from '../settingsEnablementProviders';
 import {
   formatConfirmedRemovalNotice,
   formatModelListLastUpdated,
@@ -730,11 +731,14 @@ describe('the settings entry into the shared panel', () => {
     const list = source.indexOf('<ProviderModelList');
     expect(trigger).toBeGreaterThan(-1);
     expect(list).toBeGreaterThan(trigger);
-    // It opens the shared dialog on this provider, fed the provider's own full
-    // live rows - never the search-filtered list the card shows.
+    // It opens the shared dialog on this provider through the settings
+    // projection: the chooser's visible providers with this card's own full
+    // live rows substituted for the clicked one, so the panel's tabs switch.
+    // Never a one-provider list, and never the search-filtered list below.
     const dialog = source.indexOf('<ModelEnablementDialog');
     expect(dialog).toBeGreaterThan(-1);
     const dialogBlock = source.slice(dialog, source.indexOf('/>', dialog));
+    expect(dialogBlock).toContain('buildSettingsEnablementProviders(');
     expect(dialogBlock).toContain('modelsForDisplay');
     expect(dialogBlock).toContain('providerName={provider.name}');
     // The trigger's label is the shared count line, counted over those rows.
@@ -746,6 +750,143 @@ describe('the settings entry into the shared panel', () => {
     // Opening the panel asks the network for nothing: the card itself holds no
     // fetch, and the dialog's own no-fetch gate is the markup test above.
     expect(source).not.toContain('fetchIfNeeded');
+  });
+});
+
+describe('the settings provider projection', () => {
+  // The settings entry and the chat chooser must not disagree about who is on
+  // offer. The projection starts from the same visible providers the chooser
+  // offers - the full live metadata, not the pickable subset the dropdown
+  // narrows to - substitutes the clicked provider's own settings rows for its
+  // entry, and appends it when chat does not offer it. It builds a view: the
+  // live metadata it is built from is never written, so opening the panel
+  // changes nothing about what chat offers.
+  interface LiveProvider extends ProviderMetadata {
+    isVisible?: boolean;
+  }
+
+  const sharedId = 'shared-model';
+  const alphaLive: LiveProvider = {
+    name: 'alpha',
+    displayName: 'Alpha AI',
+    api_base_url: 'https://alpha.example/v1',
+    requiresApiKey: false,
+    models: [
+      model('gpt-4o', 'GPT-4o', true),
+      model(sharedId, 'Alpha Shared', false),
+    ],
+  };
+  const betaLive: LiveProvider = {
+    name: 'beta',
+    api_base_url: 'https://beta.example/v1',
+    requiresApiKey: false,
+    models: [
+      model('claude-x', 'Claude X', true),
+      model(sharedId, 'Beta Shared', true),
+    ],
+  };
+  /** The third provider chat does not offer: the user hid it. */
+  const hiddenLive: LiveProvider = {
+    name: 'hidden',
+    displayName: 'Hidden Co',
+    api_base_url: 'https://hidden.example/v1',
+    requiresApiKey: true,
+    isVisible: false,
+    models: [model('hidden-model', 'Hidden Model', true)],
+  };
+  const live: LiveProvider[] = [alphaLive, betaLive, hiddenLive];
+
+  it('keeps one entry per provider name and substitutes the clicked rows', () => {
+    // A stale duplicate of beta in the live metadata must not become a second
+    // tab, and the entry that stays must be the clicked one's, not the stale copy.
+    const staleBeta: LiveProvider = {
+      ...betaLive,
+      models: [model('claude-x', 'Claude X', true)],
+    };
+    const clickedBeta: LiveProvider = { ...betaLive };
+    const projection = buildSettingsEnablementProviders(
+      [alphaLive, staleBeta, betaLive, hiddenLive],
+      clickedBeta,
+    );
+    expect(projection.map((entry) => entry.name)).toEqual(['alpha', 'beta']);
+    expect(projection[1]).toEqual(clickedBeta);
+  });
+
+  it('opens on the clicked provider and switches without mixing rows', () => {
+    const projection = buildSettingsEnablementProviders(live, { ...betaLive });
+    // The hidden provider stays out: chat does not offer it, and the projection
+    // does not add a provider nobody clicked.
+    expect(projection.map((entry) => entry.name)).toEqual(['alpha', 'beta']);
+
+    // Opened on the clicked provider: its own rows, and no other provider's.
+    const onBeta = renderPanel({ providers: projection, providerName: 'beta' });
+    expect(onBeta).toMatch(/data-state="active"[^>]*>beta</);
+    expect(onBeta).toContain('>Claude X<');
+    expect(onBeta).toContain('>Beta Shared<');
+    expect(onBeta).not.toContain('>GPT-4o<');
+    expect(onBeta).not.toContain('>Alpha Shared<');
+    // The tick on this tab names this provider and its own rows.
+    expect(state.tickHandlers).toHaveLength(2);
+    state.tickHandlers[1](false);
+    expect(execute).toHaveBeenCalledWith('beta', {
+      kind: 'models',
+      modelIds: [sharedId],
+      enabled: false,
+    });
+
+    // Switching to the other provider lists only its rows: the id both
+    // providers carry shows this provider's own label, never the other's row.
+    execute.mockClear();
+    state.tickHandlers = [];
+    const onAlpha = renderPanel({
+      providers: projection,
+      providerName: 'alpha',
+    });
+    expect(onAlpha).toMatch(/data-state="active"[^>]*>Alpha AI</);
+    expect(onAlpha).toContain('>GPT-4o<');
+    expect(onAlpha).toContain('>Alpha Shared<');
+    expect(onAlpha).not.toContain('>Claude X<');
+    expect(onAlpha).not.toContain('>Beta Shared<');
+    // A write on the switched tab names the switched provider.
+    state.tickHandlers[0](false);
+    expect(execute).toHaveBeenCalledWith('alpha', {
+      kind: 'models',
+      modelIds: ['gpt-4o'],
+      enabled: false,
+    });
+  });
+
+  it('opens on the clicked provider even when its settings rows are empty', () => {
+    const projection = buildSettingsEnablementProviders(live, {
+      ...betaLive,
+      models: [],
+    });
+    const html = renderPanel({ providers: projection, providerName: 'beta' });
+    expect(html).toMatch(/data-state="active"[^>]*>beta</);
+    expect(html).toContain('已启用 0 / 共 0');
+    expect(html).toContain('无可用模型数据');
+    // Opening the panel asks the endpoint nothing.
+    expect(state.fetchCalls).toEqual([]);
+    expect(state.storageWrites).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('appends a provider chat does not offer and keeps it out of chat', () => {
+    const projection = buildSettingsEnablementProviders(live, hiddenLive);
+    // Appended after the visible providers: the panel opens on it, and the
+    // appended entry keeps the visibility it came with, so chat still does not
+    // offer it. The live metadata is not written: the projection is a local view.
+    expect(projection.map((entry) => entry.name)).toEqual([
+      'alpha',
+      'beta',
+      'hidden',
+    ]);
+    expect(projection[2].isVisible).toBe(false);
+    expect(hiddenLive.isVisible).toBe(false);
+    const html = renderPanel({ providers: projection, providerName: 'hidden' });
+    expect(html).toMatch(/data-state="active"[^>]*>Hidden Co</);
+    expect(html).toContain('已启用 1 / 共 1');
+    expect(state.fetchCalls).toEqual([]);
   });
 });
 

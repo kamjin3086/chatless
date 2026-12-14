@@ -5,11 +5,12 @@ import { ProviderStrategySelector } from './ProviderStrategySelector';
 import { ProviderHeader } from "./ProviderHeader";
 import { isDevelopmentEnvironment } from '@/lib/utils/environment';
 import ModelFetchDebugger from './ModelFetchDebugger';
-import type { ModelMetadata } from '@/lib/metadata/types';
+import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import { ModelParametersDialog } from '@/components/chat/ModelParametersDialog';
 import { ProviderConnectionSection } from './ProviderConnectionSection';
 import { ProviderModelList } from './ProviderModelList';
 import { ModelEnablementDialog } from './ModelEnablementDialog';
+import { buildSettingsEnablementProviders } from './settingsEnablementProviders';
 import { countEnablement, formatModelEnablementCount } from '@/components/modelEnablementCounts';
 import { AVAILABLE_PROVIDERS_CATALOG } from '@/lib/provider/catalog';
 import { toast } from '@/components/ui/sonner';
@@ -204,6 +205,10 @@ function ProviderSettingsImpl({
   // The shared enablement panel opens from the count line above the model list.
   const [enablementOpen, setEnablementOpen] = useState(false);
   const enablementCounts = countEnablement(modelsForDisplay);
+  // The panel's provider list starts from the same live metadata the chat chooser
+  // is fed - read from the store it already syncs, so opening the panel fetches
+  // nothing and the tabs switch instead of sitting on this one provider.
+  const liveProviders = useProviderMetaStore((s) => s.list as ProviderMetadata[]);
 
   // URL / 密钥仅随 provider 本身变化同步；模型列表刷新不得重置输入框，否则光标会跳
   useEffect(() => {
@@ -364,14 +369,18 @@ function ProviderSettingsImpl({
     />
 
     {/*
-      The shared panel on this provider's tab, fed the provider's full live rows
-      - the same list the count above reads. Settings-local: opening it changes
-      nothing about what the chat offers.
+      The shared panel on the clicked provider's tab, fed the settings projection:
+      the chooser's visible providers with this card's full live rows substituted
+      for the clicked one - the same list the count above reads. Settings-local:
+      opening it changes nothing about what the chat offers.
     */}
     <ModelEnablementDialog
       open={enablementOpen}
       onOpenChange={setEnablementOpen}
-      providers={[{ ...provider, models: modelsForDisplay }]}
+      providers={buildSettingsEnablementProviders(
+        liveProviders,
+        { ...provider, models: modelsForDisplay },
+      )}
       providerName={provider.name}
     />
 
