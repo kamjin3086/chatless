@@ -1239,8 +1239,6 @@ const enUS: TranslationDict = {
   'provider.models.overridesCleared': 'Cleared strategy overrides for {0}',
   'provider.models.clearOverridesFailed':
     'Could not clear the strategy overrides',
-  'provider.models.refreshed': 'Model list refreshed',
-  'provider.models.refreshFailed': 'Could not refresh the model list',
   'provider.models.deleted': 'Model deleted',
   'provider.models.uncategorized': 'Uncategorized',
   'provider.models.title': 'Models',
@@ -1254,7 +1252,6 @@ const enUS: TranslationDict = {
   'provider.models.filterReasoning': 'Show only reasoning models',
   'provider.models.filterTools': 'Show only models with tool calling',
   'provider.models.filterVision': 'Show only vision models',
-  'provider.models.refresh': 'Refresh model list',
   'provider.models.exitBatch': 'Exit batch',
   'provider.models.batch': 'Batch',
   'provider.models.chooseStrategy': 'Choose a strategy',

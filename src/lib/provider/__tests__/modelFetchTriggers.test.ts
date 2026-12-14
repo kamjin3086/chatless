@@ -100,6 +100,20 @@ describe('where a model request may come from', () => {
     ]).toEqual([]);
   });
 
+  it('the settings model list has no fetch of its own', () => {
+    // The settings row is an entry into the shared panel, not a second fetch
+    // button: a pull raised here toasts "refreshed" even when the answer needs
+    // confirmation, and the list moves only when the panel asks for it.
+    const list = stripComments(
+      readFileSync(
+        join(SRC, 'components/settings/ProviderModelList.tsx'),
+        'utf-8',
+      ),
+    );
+
+    expect([...list.matchAll(/\bfetchIfNeeded\b/g)]).toEqual([]);
+  });
+
   it('the auto-refresh vocabulary is gone with the policy it served', () => {
     // `refreshAutoProviders` decided which providers were "interesting enough" to
     // pull on their own. Nothing gets to decide that any more, so the name may not

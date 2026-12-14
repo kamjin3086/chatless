@@ -3,7 +3,7 @@ import React from "react";
 import type { ModelMetadata } from "@/lib/metadata/types";
 import type { ProviderWithStatus } from "@/hooks/useProviderManagement";
 import { ProviderAddModelDialog } from "./ProviderAddModelDialog";
-import { Brain, Workflow, Camera, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import { Brain, Workflow, Camera, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { getModelCapabilities, getStaticModels } from "@/lib/provider/staticModels";
 import {
   getModelCapabilityOverrides,
@@ -42,28 +42,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
 
   const t = useTranslation();
   const rootRef = React.useRef<HTMLDivElement | null>(null);
-
-  const getScroller = () => {
-    let node: HTMLElement | null = rootRef.current;
-    while (node) {
-      const style = window.getComputedStyle(node);
-      const oy = style.overflowY;
-      if (oy === 'auto' || oy === 'scroll') return node;
-      node = node.parentElement;
-    }
-    return (document.scrollingElement as HTMLElement) || document.documentElement;
-  };
-
-  const restoreScroll = (node: HTMLElement, top: number) => {
-    let tries = 0;
-    const maxTries = 30; // ~500ms @ 60fps
-    const tick = () => {
-      if (tries++ >= maxTries) return;
-      if (Math.abs(node.scrollTop - top) > 1) node.scrollTop = top;
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
 
   // Provider 特性
   const isOllama = (provider.name || '').toLowerCase().includes('ollama');
@@ -125,30 +103,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     } catch (e) {
       console.error(e);
       toast.error(translateProviderModelNotification('provider.models.clearOverridesFailed'));
-    }
-  };
-
-  // —— 刷新模型逻辑（复用于多个按钮位置） ——
-  const refreshModels = async () => {
-    try {
-      const scroller = getScroller();
-      const prevY = scroller.scrollTop;
-      // 冻结列表容器高度，避免布局变化导致的回弹（不再强制锁定滚动事件，减少“跳定位”感）
-      const root = rootRef.current as HTMLElement | null;
-      const prevMinH = root ? root.style.minHeight : '';
-      if (root) root.style.minHeight = `${root.offsetHeight}px`;
-      const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-      await providerModelService.fetchIfNeeded(provider.name, { force: true });
-      const { modelRepository } = await import('@/lib/provider/ModelRepository');
-      const latest = await modelRepository.get(provider.name);
-      toast.success(translateProviderModelNotification('provider.models.refreshed'), { description: formatProviderModelCount(translateProviderModelNotification, latest?.length || 0) });
-      // 轻量回到刷新前的大致位置（一次性），避免“来回拉扯”
-      restoreScroll(scroller, prevY);
-      setTimeout(() => {
-        if (root) root.style.minHeight = prevMinH;
-      }, 300);
-    } catch (e:any) {
-      toast.error(translateProviderModelNotification('provider.models.refreshFailed'), { description: e?.message || String(e) });
     }
   };
 
@@ -447,13 +401,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
               </button>
             </>
           )}
-          <button
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            onClick={refreshModels}
-            title={t('provider.models.refresh')}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
           {isMultiStrategyProvider && modelsForDisplay.length > 0 && (
             <Button
               variant="outline"
