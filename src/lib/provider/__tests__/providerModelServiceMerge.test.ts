@@ -647,6 +647,158 @@ describe('holding a big-diff removal as state', () => {
     expect(await storedNames()).toEqual(names);
     expect(mocks.enablement.get(PROVIDER)).toEqual(record);
   });
+
+  it('retires the waiting set of the provider a confirmation names, and no other', async () => {
+    // Two providers each hold a waiting set; the confirmation answers for the
+    // provider the answer came from, and must not reach for the other's set.
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+    mocks.providers.push({
+      name: 'Beta',
+      url: 'http://beta.test/v1',
+      requiresKey: false,
+      strategy: 'openai-compatible',
+    });
+    await modelRepository.save(
+      'Beta',
+      ['b1', 'b2', 'b3'].map(
+        (name) => ({ provider: 'Beta', name, aliases: [name] }) as any,
+      ),
+    );
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }];
+    const first = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    expect(first).toMatchObject({
+      status: 'needs-confirmation',
+      removed: ['m3', 'm4', 'm5'],
+    });
+
+    mocks.answer = [{ name: 'b1' }];
+    const second = await providerModelService.fetchIfNeeded('Beta', {
+      force: true,
+    });
+    expect(second).toMatchObject({
+      status: 'needs-confirmation',
+      removed: ['b2', 'b3'],
+    });
+
+    // The confirmation's ids are the first provider's own waiting set: they are
+    // retired, and only that provider's set and list move.
+    const retired = await providerModelService.applyPendingRemovals(PROVIDER, [
+      'm3',
+      'm4',
+      'm5',
+    ]);
+    expect(retired).toEqual(['m3', 'm4', 'm5']);
+    expect(pendingIds()).toEqual([]);
+    expect(await storedNames()).toEqual(['m1', 'm2']);
+
+    // The other provider keeps its waiting set and its own list untouched.
+    expect(providerModelService.getPendingRemovals('Beta')).toEqual([
+      'b2',
+      'b3',
+    ]);
+    expect(await modelRepository.get('Beta')).toHaveLength(3);
+  });
+
+  it('refuses a confirmation whose ids are no longer the waiting set', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }];
+    const first = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    expect(first).toMatchObject({
+      status: 'needs-confirmation',
+      removed: ['m3', 'm4', 'm5'],
+    });
+
+    // A newer answer retires a different set and replaces the waiting one.
+    mocks.answer = [{ name: 'm1' }];
+    const second = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    expect(second).toMatchObject({
+      status: 'needs-confirmation',
+      removed: ['m2', 'm3', 'm4', 'm5'],
+    });
+    expect(pendingIds()).toEqual(['m2', 'm3', 'm4', 'm5']);
+
+    // The first answer's confirmation names ids the waiting set no longer holds
+    // as a set: it is refused - nothing is retired, and the newer set stays
+    // waiting rather than being consumed by the stale answer.
+    const refused = await providerModelService.applyPendingRemovals(PROVIDER, [
+      'm3',
+      'm4',
+      'm5',
+    ]);
+    expect(refused).toEqual([]);
+    expect(pendingIds()).toEqual(['m2', 'm3', 'm4', 'm5']);
+    expect(await storedNames()).toEqual(['m1', 'm2', 'm3', 'm4', 'm5']);
+
+    // The same ids listed in another order are the same set: consumed.
+    const retired = await providerModelService.applyPendingRemovals(PROVIDER, [
+      'm5',
+      'm4',
+      'm3',
+      'm2',
+    ]);
+    expect(retired).toEqual(['m2', 'm3', 'm4', 'm5']);
+    expect(pendingIds()).toEqual([]);
+  });
+
+  it("holds a result's confirmRemovals to that result's own set", async () => {
+    await modelRepository.save(PROVIDER, [
+      row('m1'),
+      row('m2'),
+      row('m3'),
+      row('m4'),
+      row('m5'),
+    ]);
+
+    mocks.answer = [{ name: 'm1' }, { name: 'm2' }];
+    const first = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    if (first.status !== 'needs-confirmation') {
+      throw new Error(`expected a confirmation first, got ${first.status}`);
+    }
+    expect(pendingIds()).toEqual(['m3', 'm4', 'm5']);
+
+    // A newer answer replaces the waiting set while the caller still holds the
+    // first result.
+    mocks.answer = [{ name: 'm1' }];
+    const second = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    expect(second).toMatchObject({ status: 'needs-confirmation' });
+    expect(pendingIds()).toEqual(['m2', 'm3', 'm4', 'm5']);
+
+    // The stale result answers for its own set, which is no longer waiting: the
+    // call retires nothing and leaves the newer set alone.
+    await first.confirmRemovals();
+    expect(pendingIds()).toEqual(['m2', 'm3', 'm4', 'm5']);
+    expect(await storedNames()).toEqual(['m1', 'm2', 'm3', 'm4', 'm5']);
+
+    // The no-argument apply - the trusted caller that reads the set from the
+    // service in the same breath - still consumes what is waiting.
+    const retired = await providerModelService.applyPendingRemovals(PROVIDER);
+    expect(retired).toEqual(['m2', 'm3', 'm4', 'm5']);
+    expect(pendingIds()).toEqual([]);
+  });
 });
 
 /**

@@ -604,12 +604,22 @@ describe('model enablement panel view', () => {
       // A row the list no longer has is still asked about, by its id.
       { id: 'gone-already', display: 'gone-already' },
     ]);
+    // The line names the provider the question was raised for, so a tab switch
+    // cannot leave the confirmation unattached to its provider.
     expect(
-      formatModelRemovalDescription((key) => translate('zh', key), 6),
-    ).toContain('不再提供 6 个模型');
+      formatModelRemovalDescription(
+        (key) => translate('zh', key),
+        6,
+        'Alpha AI',
+      ),
+    ).toContain('远端 Alpha AI 不再提供 6 个模型');
     expect(
-      formatModelRemovalDescription((key) => translate('en', key), 6),
-    ).toContain('no longer offers 6 models');
+      formatModelRemovalDescription(
+        (key) => translate('en', key),
+        6,
+        'Alpha AI',
+      ),
+    ).toContain('The Alpha AI endpoint no longer offers 6 models');
   });
 
   it('names a confirmed removal the way the small answer names it, and says nothing for a no-op', () => {
@@ -1307,6 +1317,9 @@ describe('model enablement panel refresh', () => {
       source.indexOf('function cancelRemovals('),
     );
     expect(confirm).toContain('providerModelService.applyPendingRemovals(');
+    // The confirmation answers for the provider and the ids it carries - never
+    // for whichever tab happens to be open when the user answers.
+    expect(confirm).not.toContain('view.activeProvider');
     // Cancelling is not an answer: it closes the dialog and touches nothing.
     const cancel = source.slice(
       source.indexOf('function cancelRemovals('),

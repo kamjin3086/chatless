@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,7 +48,7 @@ import {
   modelEnablementPanelView,
   modelRemovalConfirmationRows,
   writtenEnablementFlags,
-  type ModelRemovalRow,
+  type ModelRemovalConfirmation,
 } from './modelEnablementPanelPresentation';
 import { useModelListPage } from './useModelListPage';
 import { formatModelEnablementCount } from '@/components/modelEnablementCounts';
@@ -138,10 +138,23 @@ export function ModelEnablementDialog({
   const [pendingRemovals, setPendingRemovals] = useState<
     Record<string, readonly string[]>
   >({});
-  /** The rows the confirmation dialog is asking about, null while nothing is asking. */
-  const [confirming, setConfirming] = useState<
-    readonly ModelRemovalRow[] | null
-  >(null);
+  /**
+   * The big-diff question, carrying the provider it was raised for with the rows
+   * it lists, so answering applies to that provider and not to whichever tab is
+   * open when the user answers. Null while nothing is asking.
+   */
+  const [confirming, setConfirming] = useState<ModelRemovalConfirmation | null>(
+    null,
+  );
+  /**
+   * Whether the panel is open right now: a pull that lands after the panel closed
+   * must not raise its question over a closed panel - the pending set stays the
+   * service's to hold, and the next open reads it back.
+   */
+  const panelOpenRef = useRef(open);
+  useEffect(() => {
+    panelOpenRef.current = open;
+  }, [open]);
 
   const view = modelEnablementPanelView({
     providers,
@@ -299,9 +312,18 @@ export function ModelEnablementDialog({
       }));
       if (result.status === 'needs-confirmation') {
         // The additions are already in; what is left is asking about the removals.
-        setConfirming(
-          modelRemovalConfirmationRows(modelsOf(provider), result.removed),
-        );
+        // The question carries the provider it was raised for: the tab may have
+        // moved on since the click, and the question is about the provider that
+        // was pulled.
+        if (panelOpenRef.current) {
+          setConfirming({
+            providerName: provider,
+            rows: modelRemovalConfirmationRows(
+              modelsOf(provider),
+              result.removed,
+            ),
+          });
+        }
         return;
       }
       const notice = formatModelFetchNotice(t, result);
@@ -316,18 +338,25 @@ export function ModelEnablementDialog({
   /**
    * Confirming retires the pending ids with the side records a retirement cleans
    * up, and the retirement's own notice names how many went; the additions the
-   * same answer brought stay applied either way.
+   * same answer brought stay applied either way. The confirmation answers for the
+   * provider and the exact ids it carries - never for whichever tab is open - and
+   * a waiting set a newer fetch has since replaced is refused instead of retiring
+   * the newer set.
    */
-  function confirmRemovals() {
-    const provider = view.activeProvider;
+  async function confirmRemovals() {
+    if (!confirming) return;
+    const { providerName, rows } = confirming;
+    const modelIds = rows.map((row) => row.id);
     setConfirming(null);
-    void providerModelService.applyPendingRemovals(provider).then((removed) => {
-      setPendingRemovals((prev) => ({ ...prev, [provider]: [] }));
-      // The same removal notice the small answer raises, and only once the ids
-      // are really gone: a confirmation that found nothing pending says nothing.
-      const notice = formatConfirmedRemovalNotice(t, removed);
-      if (notice) toast.info(notice);
-    });
+    const removed = await providerModelService.applyPendingRemovals(
+      providerName,
+      modelIds,
+    );
+    setPendingRemovals((prev) => ({ ...prev, [providerName]: [] }));
+    // The same removal notice the small answer raises, and only once the ids
+    // are really gone: a confirmation that found nothing pending says nothing.
+    const notice = formatConfirmedRemovalNotice(t, removed);
+    if (notice) toast.info(notice);
   }
 
   /**
@@ -337,6 +366,15 @@ export function ModelEnablementDialog({
   function cancelRemovals() {
     setConfirming(null);
   }
+
+  /**
+   * The confirmation names the provider it was raised for, so the question stays
+   * attached to its provider even when the open tab has moved on since the click.
+   */
+  const confirmingProviderName = confirming
+    ? providers.find((entry) => entry.name === confirming.providerName)
+        ?.displayName || confirming.providerName
+    : '';
 
   const lastUpdated = formatModelListLastUpdated(t, lastFetchAt, locale);
 
@@ -552,14 +590,18 @@ export function ModelEnablementDialog({
               {t('modelEnablement.confirm.title')}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {formatModelRemovalDescription(t, confirming?.length ?? 0)}
+              {formatModelRemovalDescription(
+                t,
+                confirming?.rows.length ?? 0,
+                confirmingProviderName,
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul
             data-model-removal-list="true"
             className="max-h-40 overflow-y-auto rounded-lg border border-slate-200/60 px-3 py-2 text-xs text-slate-600 dark:border-slate-700/60 dark:text-slate-300"
           >
-            {(confirming ?? []).map((row) => (
+            {(confirming?.rows ?? []).map((row) => (
               <li key={row.id}>{row.display}</li>
             ))}
           </ul>

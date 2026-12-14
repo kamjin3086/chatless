@@ -143,7 +143,7 @@ const enUS: TranslationDict = {
     'Removed {0} models the endpoint no longer offers',
   'modelEnablement.confirm.title': 'Remove these models?',
   'modelEnablement.confirm.description':
-    'The endpoint no longer offers {0} models. Confirming removes them with their label, strategy, parameters and capability overrides; cancelling leaves them in the list until the next refresh.',
+    'The {1} endpoint no longer offers {0} models. Confirming removes them with their label, strategy, parameters and capability overrides; cancelling leaves them in the list until the next refresh.',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',

@@ -131,7 +131,7 @@ const zhCN: TranslationDict = {
   'modelEnablement.refresh.removed.other': '远端已移除 {0} 个模型（已清理）',
   'modelEnablement.confirm.title': '确认移除这些模型',
   'modelEnablement.confirm.description':
-    '远端不再提供 {0} 个模型。确认后它们连同各自的命名、策略、参数与能力覆盖一并移除；取消则留在列表里，等下一次更新再说。',
+    '远端 {1} 不再提供 {0} 个模型。确认后它们连同各自的命名、策略、参数与能力覆盖一并移除；取消则留在列表里，等下一次更新再说。',
   'toolApproval.title': '工具审批',
   'toolApproval.scope': '设置 Chatless 在本会话中运行工具时的确认方式。',
   'toolApproval.defaultMode': '按设置审批',

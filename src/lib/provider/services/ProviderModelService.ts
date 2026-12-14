@@ -99,7 +99,8 @@ interface OfferedModel {
  * is retired until the caller says so. The set waiting for that answer is held by
  * the service as plain state (`getPendingRemovals`, `applyPendingRemovals`), which
  * a panel can render and apply from separate calls; `confirmRemovals` is the same
- * apply for a caller that still holds this result.
+ * apply for a caller that still holds this result, bound to the set this answer
+ * raised - a result a newer fetch has superseded retires nothing.
  */
 export type ModelFetchResult =
   | { status: 'applied'; added: string[]; removed: string[] }
@@ -141,6 +142,13 @@ function sortModelRows<T extends { name: string; label?: string }>(rows: T[]): T
     // 排序异常则保持原始顺序，避免影响功能
     return rows;
   }
+}
+
+/** True when two id lists hold exactly the same ids, whichever order they list them in. */
+function sameModelIdSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const held = new Set(b);
+  return a.every((id) => held.has(id));
 }
 
 /**
@@ -416,7 +424,10 @@ export class ProviderModelService {
         added: plan.added,
         removed: plan.removed,
         confirmRemovals: async () => {
-          await this.applyPendingRemovals(name);
+          // Bound to this answer's own set: a confirmation raised by an answer a
+          // newer fetch has superseded retires nothing, instead of consuming the
+          // set the newer answer left waiting.
+          await this.applyPendingRemovals(name, plan.removed);
         },
       };
     }
@@ -440,13 +451,23 @@ export class ProviderModelService {
    * Retire the pending ids with the side records a retirement cleans up, and stop
    * holding them - so a second call has nothing left to do.
    *
-   * Returns the ids it really retired, empty when nothing was waiting: that is the
-   * set a confirmation's notice counts, and it is the set - not the answer that
-   * raised it - because a newer fetch may have replaced the waiting set already.
+   * Returns the ids it really retired, empty when nothing was waiting or when the
+   * waiting set was refused: that is the set a confirmation's notice counts.
+   *
+   * `expectedIds` is the set the confirmation was raised with. When it is given,
+   * the waiting set is compared against it - synchronously, before anything is
+   * consumed - and a set that differs, because a newer fetch replaced it, is
+   * refused: nothing is retired and the newer set stays waiting. Without it, the
+   * trusted callers that read the set from the service in the same breath
+   * consume whatever is waiting.
    */
-  async applyPendingRemovals(name: string): Promise<string[]> {
+  async applyPendingRemovals(
+    name: string,
+    expectedIds?: readonly string[],
+  ): Promise<string[]> {
     const ids = this.getPendingRemovals(name);
     if (!ids.length) return [];
+    if (expectedIds && !sameModelIdSet(ids, expectedIds)) return [];
     // Dropped before anything is awaited: a double click, or two callers answering
     // the same confirmation, cannot retire the same ids twice or apply a set that a
     // newer answer has already replaced.

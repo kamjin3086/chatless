@@ -224,15 +224,18 @@ export function formatConfirmedRemovalNotice(
   return removed.length ? formatModelRemovalCount(t, removed.length) : '';
 }
 
-/** The big-diff confirmation's line, naming how many ids are waiting to go. */
+/**
+ * The big-diff confirmation's line, naming the provider the question was raised
+ * for and how many ids are waiting to go.
+ */
 export function formatModelRemovalDescription(
   t: (key: 'modelEnablement.confirm.description') => string,
   removed: number,
+  providerName: string,
 ): string {
-  return t('modelEnablement.confirm.description').replace(
-    '{0}',
-    String(removed),
-  );
+  return t('modelEnablement.confirm.description')
+    .replace('{0}', String(removed))
+    .replace('{1}', providerName);
 }
 
 /**
@@ -260,6 +263,17 @@ export function modelRemovalConfirmationRows(
     models.map((model) => [model.name, model.label || model.name]),
   );
   return ids.map((id) => ({ id, display: displayed.get(id) ?? id }));
+}
+
+/**
+ * The big-diff question as the panel carries it: the provider the answer came
+ * from, and the exact rows the confirmation lists. The provider travels with the
+ * rows so the answer applies to the provider that was asked about - the tab a
+ * panel sits on when the user answers is not what the question was about.
+ */
+export interface ModelRemovalConfirmation {
+  providerName: string;
+  rows: readonly ModelRemovalRow[];
 }
 
 /**
