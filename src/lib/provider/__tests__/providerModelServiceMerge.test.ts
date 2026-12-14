@@ -21,6 +21,41 @@ const mocks = vi.hoisted(() => ({
   capabilities: new Map<string, Record<string, boolean>>(),
   apiKeys: new Map<string, string>(),
   seeds: new Map<string, string[]>(),
+  /** the global default the selections may point at */
+  defaultPair: null as { provider: string; modelId: string } | null,
+  /** conversation ids whose per-conversation pick a retirement removed */
+  removedConversationPairs: [] as string[],
+  /** when set, every write to the enablement record fails */
+  failEnablementWrites: false,
+}));
+
+// The chat store stands in for the conversation row a retirement has to clear:
+// the clear writes through `updateConversation`, and the row it patches is what
+// the assertions read back.
+const chatMocks = vi.hoisted(() => {
+  const state = {
+    currentConversationId: null as string | null,
+    conversations: [] as Array<Record<string, unknown>>,
+    updateConversation: null as
+      | null
+      | ((
+          conversationId: string,
+          patch: Record<string, unknown>,
+        ) => Promise<void>),
+  };
+  const updateConversation = vi.fn(
+    async (conversationId: string, patch: Record<string, unknown>) => {
+      const conversation = state.conversations.find(
+        (item) => item.id === conversationId,
+      );
+      if (conversation) Object.assign(conversation, patch);
+    },
+  );
+  state.updateConversation = updateConversation;
+  return { state, updateConversation };
+});
+vi.mock('@/store/chatStore', () => ({
+  useChatStore: { getState: () => chatMocks.state },
 }));
 
 vi.mock('@/lib/provider/ProviderRepository', () => ({
@@ -100,6 +135,9 @@ vi.mock('@/lib/storage', () => {
           provider: string,
           enabled: Record<string, boolean>,
         ) => {
+          if (mocks.failEnablementWrites) {
+            throw new Error('enablement record is read-only');
+          }
           mocks.enablement.set(provider, { ...enabled });
           return true;
         },
@@ -107,6 +145,15 @@ vi.mock('@/lib/storage', () => {
           mocks.lastFetchAt.get(provider) ?? null,
         setModelsLastFetchAt: async (provider: string, at: number) => {
           mocks.lastFetchAt.set(provider, at);
+          return true;
+        },
+        getLastSelectedModelPair: async () => mocks.defaultPair,
+        removeLastSelectedModelPair: async () => {
+          mocks.defaultPair = null;
+          return true;
+        },
+        removeConversationSelectedModel: async (conversationId: string) => {
+          mocks.removedConversationPairs.push(conversationId);
           return true;
         },
         // No debug fetch rule: the service takes its answer from the provider.
@@ -204,6 +251,24 @@ const ticks = async (): Promise<Record<string, boolean>> => {
 const pendingIds = (): string[] =>
   [...providerModelService.getPendingRemovals(PROVIDER)].sort();
 
+/** The current conversation is sending with `modelId` under `provider`. */
+const usingModelInConversation = (provider: string, modelId: string) => {
+  chatMocks.state.currentConversationId = 'c1';
+  chatMocks.state.conversations = [
+    {
+      id: 'c1',
+      model_id: modelId,
+      model_provider: provider,
+      model_full_id: `${provider}/${modelId}`,
+    },
+  ];
+};
+
+/** The model the conversation row is sending with, as the clear leaves it. */
+const currentModelOf = (conversationId: string) =>
+  chatMocks.state.conversations.find((item) => item.id === conversationId)
+    ?.model_id;
+
 beforeEach(() => {
   mocks.answer = null;
   mocks.providers = [
@@ -214,6 +279,12 @@ beforeEach(() => {
       strategy: 'openai-compatible',
     },
   ];
+  mocks.defaultPair = null;
+  mocks.removedConversationPairs.length = 0;
+  mocks.failEnablementWrites = false;
+  chatMocks.updateConversation.mockClear();
+  chatMocks.state.currentConversationId = null;
+  chatMocks.state.conversations = [];
 });
 
 afterEach(async () => {
@@ -228,6 +299,11 @@ afterEach(async () => {
   mocks.capabilities.clear();
   mocks.apiKeys.clear();
   mocks.seeds.clear();
+  mocks.defaultPair = null;
+  mocks.removedConversationPairs.length = 0;
+  mocks.failEnablementWrites = false;
+  chatMocks.state.currentConversationId = null;
+  chatMocks.state.conversations = [];
 });
 
 describe('merging a fetched model list into the stored one', () => {
@@ -570,5 +646,203 @@ describe('holding a big-diff removal as state', () => {
 
     expect(await storedNames()).toEqual(names);
     expect(mocks.enablement.get(PROVIDER)).toEqual(record);
+  });
+});
+
+/**
+ * #273: a retirement resolves the selections at the save that retires the id -
+ * the same handling unchecking gets - and only then. A set still waiting for an
+ * answer, a confirmation never given, an answer that retires nothing, a failed
+ * write and an identically named model under another provider all leave the
+ * selections alone.
+ */
+describe('resolving the selections a retirement invalidates', () => {
+  it('clears the selections that were using an id it retired right away', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('gpt-4o'),
+      row('gpt-4-mini'),
+      row('gpt-4o-mini'),
+    ]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    await KeyManager.setModelKey(PROVIDER, 'gpt-4-mini', 'sk-retired');
+    usingModelInConversation(PROVIDER, 'gpt-4-mini');
+    mocks.defaultPair = { provider: PROVIDER, modelId: 'gpt-4-mini' };
+
+    mocks.answer = [{ name: 'gpt-4o' }, { name: 'gpt-4o-mini' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    // One id gone, and the answer names exactly that one - the count the notice
+    // will name.
+    expect(result).toMatchObject({
+      status: 'applied',
+      removed: ['gpt-4-mini'],
+    });
+    // The retirement is the save, and the selections resolve at that save: the
+    // conversation stops sending with the id, and its per-conversation pick goes.
+    expect(chatMocks.updateConversation).toHaveBeenCalledTimes(1);
+    expect(currentModelOf('c1')).toBe('');
+    expect(mocks.removedConversationPairs).toEqual(['c1']);
+    // The global default pointed at the same id, so it goes too - one id used
+    // twice still produces one conversation update, not two.
+    expect(mocks.defaultPair).toBeNull();
+    // The per-model key is the one record a retirement keeps.
+    expect(await KeyManager.getModelKey(PROVIDER, 'gpt-4-mini')).toBe(
+      'sk-retired',
+    );
+  });
+
+  it('clears the same selections when the retirement waits for a confirmation', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('gpt-4o'),
+      row('gpt-4-mini'),
+      row('gpt-4o-nano'),
+    ]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    usingModelInConversation(PROVIDER, 'gpt-4-mini');
+    mocks.defaultPair = { provider: PROVIDER, modelId: 'gpt-4-mini' };
+
+    // Two of three gone: more than half the list, so the answer waits.
+    mocks.answer = [{ name: 'gpt-4o' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+    if (result.status !== 'needs-confirmation') {
+      throw new Error(`expected a confirmation first, got ${result.status}`);
+    }
+
+    // While the confirmation is pending, nothing about the selections moves.
+    expect(chatMocks.updateConversation).not.toHaveBeenCalled();
+    expect(mocks.removedConversationPairs).toEqual([]);
+    expect(currentModelOf('c1')).toBe('gpt-4-mini');
+    expect(mocks.defaultPair).toEqual({
+      provider: PROVIDER,
+      modelId: 'gpt-4-mini',
+    });
+
+    // The apply returns the ids it really retired - the count the notice names.
+    const removed = await providerModelService.applyPendingRemovals(PROVIDER);
+    expect([...removed].sort()).toEqual(['gpt-4-mini', 'gpt-4o-nano']);
+    expect(pendingIds()).toEqual([]);
+    expect(chatMocks.updateConversation).toHaveBeenCalledTimes(1);
+    expect(currentModelOf('c1')).toBe('');
+    expect(mocks.removedConversationPairs).toEqual(['c1']);
+    expect(mocks.defaultPair).toBeNull();
+    expect(await storedNames()).toEqual(['gpt-4o']);
+
+    // The wrapper stays a Promise<void>, and a second answer finds nothing
+    // pending: it resolves without retiring, updating or clearing anything.
+    await expect(result.confirmRemovals()).resolves.toBeUndefined();
+    expect(chatMocks.updateConversation).toHaveBeenCalledTimes(1);
+    expect(await storedNames()).toEqual(['gpt-4o']);
+  });
+
+  it('leaves the selections alone while the removal set is still waiting', async () => {
+    await modelRepository.save(PROVIDER, [
+      row('gpt-4o'),
+      row('gpt-4-mini'),
+      row('gpt-4o-nano'),
+    ]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    usingModelInConversation(PROVIDER, 'gpt-4-mini');
+    mocks.defaultPair = { provider: PROVIDER, modelId: 'gpt-4-mini' };
+
+    mocks.answer = [{ name: 'gpt-4o' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(result.status).toBe('needs-confirmation');
+    // A pending set is not a retirement, and a confirmation the user never gives
+    // is not an answer either: the service holds the ids, the list keeps them,
+    // and the selections stay.
+    expect(pendingIds()).toEqual(['gpt-4-mini', 'gpt-4o-nano']);
+    expect(chatMocks.updateConversation).not.toHaveBeenCalled();
+    expect(mocks.removedConversationPairs).toEqual([]);
+    expect(currentModelOf('c1')).toBe('gpt-4-mini');
+    expect(mocks.defaultPair).toEqual({
+      provider: PROVIDER,
+      modelId: 'gpt-4-mini',
+    });
+    expect([...(await storedNames())].sort()).toEqual([
+      'gpt-4-mini',
+      'gpt-4o',
+      'gpt-4o-nano',
+    ]);
+  });
+
+  it('clears nothing when the answer retires nothing', async () => {
+    await modelRepository.save(PROVIDER, [row('gpt-4o'), row('gpt-4-mini')]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    usingModelInConversation(PROVIDER, 'gpt-4-mini');
+    mocks.defaultPair = { provider: PROVIDER, modelId: 'gpt-4-mini' };
+
+    mocks.answer = [
+      { name: 'gpt-4o' },
+      { name: 'gpt-4-mini' },
+      { name: 'gpt-5' },
+    ];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(result).toMatchObject({ status: 'applied', removed: [] });
+    expect(chatMocks.updateConversation).not.toHaveBeenCalled();
+    expect(mocks.removedConversationPairs).toEqual([]);
+    expect(currentModelOf('c1')).toBe('gpt-4-mini');
+    expect(mocks.defaultPair).toEqual({
+      provider: PROVIDER,
+      modelId: 'gpt-4-mini',
+    });
+  });
+
+  it('leaves the selections alone when the retirement write fails', async () => {
+    await modelRepository.save(PROVIDER, [row('gpt-4o'), row('gpt-4-mini')]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    usingModelInConversation(PROVIDER, 'gpt-4-mini');
+    mocks.defaultPair = { provider: PROVIDER, modelId: 'gpt-4-mini' };
+
+    mocks.answer = [{ name: 'gpt-4o' }];
+    // The retirement's own write to the enablement record fails: the retirement
+    // never reaches its final save, so the selections stay as they were.
+    mocks.failEnablementWrites = true;
+    await expect(
+      providerModelService.fetchIfNeeded(PROVIDER, { force: true }),
+    ).rejects.toThrow('enablement record is read-only');
+
+    expect(chatMocks.updateConversation).not.toHaveBeenCalled();
+    expect(mocks.removedConversationPairs).toEqual([]);
+    expect(currentModelOf('c1')).toBe('gpt-4-mini');
+    expect(mocks.defaultPair).toEqual({
+      provider: PROVIDER,
+      modelId: 'gpt-4-mini',
+    });
+  });
+
+  it('does not clear a selection that belongs to another provider', async () => {
+    await modelRepository.save(PROVIDER, [row('gpt-4o'), row('gpt-4-mini')]);
+    await modelRepository.setEnablement(PROVIDER, { 'gpt-4-mini': true });
+    // The same id, under a different provider: the conversation and the default
+    // keep using it, because this retirement is about this provider's list.
+    usingModelInConversation('Other', 'gpt-4-mini');
+    mocks.defaultPair = { provider: 'Other', modelId: 'gpt-4-mini' };
+
+    mocks.answer = [{ name: 'gpt-4o' }];
+    const result = await providerModelService.fetchIfNeeded(PROVIDER, {
+      force: true,
+    });
+
+    expect(result).toMatchObject({
+      status: 'applied',
+      removed: ['gpt-4-mini'],
+    });
+    expect(chatMocks.updateConversation).not.toHaveBeenCalled();
+    expect(mocks.removedConversationPairs).toEqual([]);
+    expect(currentModelOf('c1')).toBe('gpt-4-mini');
+    expect(mocks.defaultPair).toEqual({
+      provider: 'Other',
+      modelId: 'gpt-4-mini',
+    });
   });
 });

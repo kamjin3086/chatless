@@ -38,6 +38,7 @@ import {
   type ModelEnablementChange,
 } from '@/lib/provider/usecases/ApplyModelEnablement';
 import {
+  formatConfirmedRemovalNotice,
   formatModelEnablementCount,
   formatModelFetchNotice,
   formatModelListLastUpdated,
@@ -268,13 +269,18 @@ export function ModelEnablementDialog({
 
   /**
    * Confirming retires the pending ids with the side records a retirement cleans
-   * up; the additions the same answer brought stay applied either way.
+   * up, and the retirement's own notice names how many went; the additions the
+   * same answer brought stay applied either way.
    */
   function confirmRemovals() {
     const provider = view.activeProvider;
     setConfirming(null);
-    void providerModelService.applyPendingRemovals(provider).then(() => {
+    void providerModelService.applyPendingRemovals(provider).then((removed) => {
       setPendingRemovals((prev) => ({ ...prev, [provider]: [] }));
+      // The same removal notice the small answer raises, and only once the ids
+      // are really gone: a confirmation that found nothing pending says nothing.
+      const notice = formatConfirmedRemovalNotice(t, removed);
+      if (notice) toast.info(notice);
     });
   }
 

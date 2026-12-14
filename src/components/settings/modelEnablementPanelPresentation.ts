@@ -111,6 +111,21 @@ function formatModelRemovalCount(t: NoticeTranslate, removed: number): string {
   ).replace('{0}', String(removed));
 }
 
+/**
+ * The notice a confirmed retirement owes the user, and nothing more.
+ *
+ * The ids the confirmation really retired are the count it names, through the same
+ * removal wording the small answer raises right away. A confirmation that found
+ * nothing pending retired nothing, so it has nothing to say - which is what keeps
+ * a no-op from raising a notice.
+ */
+export function formatConfirmedRemovalNotice(
+  t: NoticeTranslate,
+  removed: readonly string[],
+): string {
+  return removed.length ? formatModelRemovalCount(t, removed.length) : '';
+}
+
 /** The big-diff confirmation's line, naming how many ids are waiting to go. */
 export function formatModelRemovalDescription(
   t: (key: 'modelEnablement.confirm.description') => string,

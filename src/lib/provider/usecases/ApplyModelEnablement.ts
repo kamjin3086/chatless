@@ -13,8 +13,6 @@
 import { toast } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n/types';
-import { specializedStorage } from '@/lib/storage';
-import { useChatStore } from '@/store/chatStore';
 import { useLocaleStore } from '@/store/localeStore';
 import { modelRepository } from '../ModelRepository';
 import {
@@ -23,6 +21,7 @@ import {
   type ModelEnablementRecord,
 } from '../modelEnablement';
 import type { ModelEntity } from '../types';
+import { clearModelSelections } from './clearModelSelections';
 
 /**
  * What one interaction asks for: explicit ids with a flag, or one bulk operation over
@@ -77,11 +76,9 @@ export class ApplyModelEnablementUseCase {
 
     if (turnedOff.length) {
       outcome.turnedOff = turnedOff;
-      outcome.clearedCurrentModel = await clearConversationModel(
-        providerName,
-        turnedOff,
-      );
-      outcome.clearedDefault = await clearDefaultModel(providerName, turnedOff);
+      const cleared = await clearModelSelections(providerName, turnedOff);
+      outcome.clearedCurrentModel = cleared.clearedCurrentModel;
+      outcome.clearedDefault = cleared.clearedDefault;
     }
 
     // Published last, so a screen that re-reads on hearing about it never sees a change
@@ -122,58 +119,6 @@ function planEntries(
     rows.filter((row) => !view || view.has(row.name)),
     change.operation,
   );
-}
-
-/**
- * Drop the model the current conversation is sending with.
- *
- * The conversation row is what the send path reads, so the row decides. When it points at
- * a model that just went off, both records go - the row, and the per-conversation pick in
- * `model-usage.json` that the chooser reads first - so the conversation really ends up
- * with no model instead of falling back onto the tick that was just turned off.
- */
-async function clearConversationModel(
-  providerName: string,
-  turnedOff: readonly string[],
-): Promise<boolean> {
-  const { currentConversationId, conversations, updateConversation } =
-    useChatStore.getState();
-  const conversation = conversations.find(
-    (conversation) => conversation.id === currentConversationId,
-  );
-  if (!conversation || conversation.model_provider !== providerName)
-    return false;
-  if (!conversation.model_id || !turnedOff.includes(conversation.model_id))
-    return false;
-
-  await updateConversation(conversation.id, {
-    model_id: '',
-    // The row type spells "no provider" an absent value, the same way the model-change
-    // path clears it; the column itself ends up NULL either way.
-    model_provider: undefined,
-    model_full_id: '',
-  });
-  await specializedStorage.models.removeConversationSelectedModel(
-    conversation.id,
-  );
-  return true;
-}
-
-/** Drop the global default when it is one of the models that went off. */
-async function clearDefaultModel(
-  providerName: string,
-  turnedOff: readonly string[],
-): Promise<boolean> {
-  const pair = await specializedStorage.models.getLastSelectedModelPair();
-  if (
-    !pair ||
-    pair.provider !== providerName ||
-    !turnedOff.includes(pair.modelId)
-  ) {
-    return false;
-  }
-  await specializedStorage.models.removeLastSelectedModelPair();
-  return true;
 }
 
 /** One toast, naming the count, for however many selections the change invalidated. */

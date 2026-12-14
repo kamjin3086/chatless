@@ -415,7 +415,9 @@ export class ProviderModelService {
         status: 'needs-confirmation',
         added: plan.added,
         removed: plan.removed,
-        confirmRemovals: () => this.applyPendingRemovals(name),
+        confirmRemovals: async () => {
+          await this.applyPendingRemovals(name);
+        },
       };
     }
     // A set small enough to apply at once is still the latest answer, so it stands
@@ -437,15 +439,20 @@ export class ProviderModelService {
   /**
    * Retire the pending ids with the side records a retirement cleans up, and stop
    * holding them - so a second call has nothing left to do.
+   *
+   * Returns the ids it really retired, empty when nothing was waiting: that is the
+   * set a confirmation's notice counts, and it is the set - not the answer that
+   * raised it - because a newer fetch may have replaced the waiting set already.
    */
-  async applyPendingRemovals(name: string): Promise<void> {
+  async applyPendingRemovals(name: string): Promise<string[]> {
     const ids = this.getPendingRemovals(name);
-    if (!ids.length) return;
+    if (!ids.length) return [];
     // Dropped before anything is awaited: a double click, or two callers answering
     // the same confirmation, cannot retire the same ids twice or apply a set that a
     // newer answer has already replaced.
     this.pendingRemovals.delete(name);
     await this.retireModels(name, ids);
+    return ids;
   }
 
   /**
@@ -455,6 +462,11 @@ export class ProviderModelService {
    * `setModelEnablement` writes the record whole, so retiring is deleting the key.
    * The per-model API key stays on purpose: a stored secret cannot misbehave, and
    * losing one only costs the user a retype.
+   *
+   * Once the list is really saved, the selections that were using a retired id
+   * resolve too (#273): a retirement clears the current conversation's model and
+   * the global default the same way unchecking does, so the app never keeps
+   * sending with a model the endpoint stopped offering.
    */
   private async retireModels(
     provider: string,
@@ -484,6 +496,24 @@ export class ProviderModelService {
       provider,
       list.filter((m) => !retired.has(m.name)),
     );
+
+    // The selections resolve at this save, after the ids are really off the list:
+    // a failure here is worth a log line, not a failed retirement - the rows are
+    // already gone, and the cleanup cannot bring them back. The dynamic import
+    // keeps the chat store out of this module's static graph.
+    try {
+      const { clearModelSelections } = await import(
+        '@/lib/provider/usecases/clearModelSelections'
+      );
+      await clearModelSelections(provider, ids);
+    } catch (error) {
+      console.warn(
+        '[ProviderModelService] 清理已下线模型的选中状态失败',
+        provider,
+        ids,
+        error,
+      );
+    }
   }
 
   /** The per-model records that describe behaviour, which a reused id must not inherit. */

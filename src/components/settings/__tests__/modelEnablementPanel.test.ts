@@ -9,6 +9,7 @@ import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelEnablement';
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
 import {
+  formatConfirmedRemovalNotice,
   formatModelEnablementCount,
   formatModelListLastUpdated,
   formatModelRemovalDescription,
@@ -138,7 +139,8 @@ vi.mock('@/components/ui/alert-dialog', () => {
   };
 });
 
-// The only notice a refresh raises goes through the house toast wrapper.
+// The notices a refresh or a confirmed removal raise go through the house toast
+// wrapper.
 vi.mock('@/components/ui/sonner', () => ({
   toast: {
     info: (message: string) => state.toasts.push({ tone: 'info', message }),
@@ -192,10 +194,13 @@ vi.mock('@/lib/provider/services/ProviderModelService', () => ({
       return Promise.resolve(state.fetchResult);
     },
     getPendingRemovals: (name: string) => state.pendingRemovals[name] ?? [],
+    // The apply hands back the ids it really retired, and nothing when the set
+    // was already empty: the confirmation's notice is counted from them.
     applyPendingRemovals: (name: string) => {
+      const removed = state.pendingRemovals[name] ?? [];
       state.appliedPendingRemovals.push(name);
       state.pendingRemovals[name] = [];
-      return Promise.resolve();
+      return Promise.resolve(removed);
     },
   },
 }));
@@ -442,6 +447,29 @@ describe('model enablement panel view', () => {
     ).toContain('no longer offers 6 models');
   });
 
+  it('names a confirmed removal the way the small answer names it, and says nothing for a no-op', () => {
+    expect(
+      formatConfirmedRemovalNotice(
+        (key) => translate('zh', key),
+        ['gpt-4o-mini', 'o3'],
+      ),
+    ).toBe('远端已移除 2 个模型（已清理）');
+    expect(
+      formatConfirmedRemovalNotice((key) => translate('zh', key), ['o3']),
+    ).toBe('远端已移除 1 个模型（已清理）');
+    expect(
+      formatConfirmedRemovalNotice(
+        (key) => translate('en', key),
+        ['gpt-4o-mini'],
+      ),
+    ).toBe('Removed 1 model the endpoint no longer offers');
+    // A confirmation that found nothing pending retired nothing: it has nothing
+    // to say, which is what keeps a no-op from raising a notice.
+    expect(
+      formatConfirmedRemovalNotice((key) => translate('zh', key), []),
+    ).toBe('');
+  });
+
   it('reads a panel self-made answer over what the entry handed in', () => {
     // The entry may still be showing the list it loaded; a fetch the panel made is the
     // newer answer, and an empty one is how a retired badge goes away.
@@ -562,7 +590,7 @@ describe('model enablement panel writes', () => {
     });
   });
 
-  it('hooks the write and the broadcast up, with no toast and no fetch on a tick', () => {
+  it('hooks the write and the broadcast up, keeping every notice in the two handlers that raise one', () => {
     // A static render runs no effect, so what the panel hooks itself up to is read
     // from its own source - the gate shape of the composer height test.
     const source = readFileSync(
@@ -582,8 +610,8 @@ describe('model enablement panel writes', () => {
       source.indexOf('function bulk('),
     );
     expect(tick).not.toMatch(/toast|fetch/);
-    // #285's notice is the refresh's: the only toast and the only request the panel
-    // makes live in its refresh handler and nowhere else.
+    // #285's notice is the refresh's and #273's is the confirmation's: the panel
+    // makes no request and raises no toast anywhere except those two handlers.
     const refresh = source.slice(
       source.indexOf('async function refresh('),
       source.indexOf('function confirmRemovals('),
@@ -591,8 +619,15 @@ describe('model enablement panel writes', () => {
     expect(refresh).toContain('providerModelService.fetchIfNeeded(');
     expect(refresh).toContain('force: true');
     expect(refresh).toContain('toast.');
+    const confirm = source.slice(
+      source.indexOf('function confirmRemovals('),
+      source.indexOf('function cancelRemovals('),
+    );
+    expect(confirm).toContain('providerModelService.applyPendingRemovals(');
+    expect(confirm).toContain('formatConfirmedRemovalNotice(');
+    expect(confirm).toContain('toast.info(');
     const before = source.slice(0, source.indexOf('async function refresh('));
-    const after = source.slice(source.indexOf('function confirmRemovals('));
+    const after = source.slice(source.indexOf('function cancelRemovals('));
     expect(before).not.toMatch(/toast\w*\.|toast\(/);
     expect(after).not.toMatch(/toast\w*\.|toast\(/);
   });
