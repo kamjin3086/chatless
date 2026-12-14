@@ -24,6 +24,7 @@ pnpm typecheck:tests   # the root typecheck excludes every test file
 pnpm verify       # lint:ci + typecheck + test types + the text gates below + build; run before pushing
 pnpm check:docs-symbols   # a document that names a path, a link, a member or a deleted name
 pnpm check:i18n-unused    # locale keys nothing asks for (allowlist: scripts/i18n-unused.allowlist.json)
+pnpm check:i18n           # new hardcoded UI text fails a file ratchet (baseline: scripts/i18n-ui-baseline.json)
 pnpm fmt <file…>   # the only formatter entry point; `biome format --write` reflows whole files
 pnpm repo:state   # main sha, worktrees, whose branch this tree is, open PRs (and a bad title)
 pnpm ci:log 94    # what CI actually printed: test counts, checks (build output when printed)

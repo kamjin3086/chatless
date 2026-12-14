@@ -1,3 +1,26 @@
+/**
+ * Key scheme (issue #179). Keys are module-scoped and namespaced by the surface that
+ * renders them: `<surface>.<area>.<element>` - `settings.appearance.glass`,
+ * `knowledge.upload.title`. One namespace per surface (chat, prompts, settings,
+ * knowledge, skills, mcp, resources, history, nav, ...); there is no `common.*` bucket.
+ *
+ * A surface that is being extracted gradually keeps the strings it does not own yet
+ * under its own namespace (`chat.delete` while the settings surface has not reached
+ * them). When the owning surface's ticket extracts the string, the key is promoted
+ * there and the provisional key is deleted in the same change - `pnpm check:i18n-unused`
+ * fails on the orphan, so a promotion cannot rot into a second spelling.
+ *
+ * The ratchet that keeps new hardcoded UI text out lives in `scripts/check-i18n.mjs`:
+ * it counts user-facing hardcoded text per file (JSX text, display props, conditional
+ * and template children, visible labels/titles, toast/dialog text) against
+ * `scripts/i18n-ui-baseline.json`. A file's number may go down; an increase fails with
+ * file:line. Refresh deliberately with `pnpm check:i18n --update-baseline` - the diff
+ * of that file is the review surface for any growth.
+ *
+ * Known limits of the count, stated where the metric is defined (the script header):
+ * it is syntactic and counts CJK-bearing strings in render positions; error messages,
+ * data-layer strings rendered later, and hardcoded non-Chinese UI text are not counted.
+ */
 export type Locale = 'zh' | 'en';
 
 export type TranslationKey =
@@ -2164,6 +2187,13 @@ export type TranslationKey =
   | 'androidPhoto.too_large'
   | 'androidPhoto.acquiring'
   | 'androidPhoto.unreadable'
+  | 'provider.list.backToProviders'
+  | 'provider.models.visionCapability'
+  | 'provider.models.visionFollowAuto'
+  | 'provider.models.visionCanSendImages'
+  | 'provider.models.visionNoSupport'
+  | 'settings.universalModels.error.httpStatus'
+  | 'settings.universalModels.error.emptyResponseBody'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;

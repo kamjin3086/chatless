@@ -410,11 +410,18 @@ export function UniversalModelManager({}: UniversalModelManagerProps) {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP错误: ${response.status}`);
+        throw new Error(
+          translate(locale, 'settings.universalModels.error.httpStatus').replace(
+            '{0}',
+            String(response.status),
+          ),
+        );
       }
 
       if (!response.body) {
-        throw new Error('响应体为空');
+        throw new Error(
+          translate(locale, 'settings.universalModels.error.emptyResponseBody'),
+        );
       }
 
              // 处理流式响应

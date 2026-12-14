@@ -170,6 +170,7 @@ Chinese content is not a finding, and no PR is opened to translate it.
 | Types, formatting, unit tests | `pnpm typecheck`, `pnpm lint:ci`, `pnpm test`; `.githooks/pre-commit` runs the cheap part locally |
 | A comment or document names something that is not in the tree, or names a member (`module.member`) its module does not define | `pnpm check:comments`, `pnpm check:docs-symbols` - CI step + `scripts/__tests__/commentSymbols.test.mjs`, `docSymbols.test.mjs` |
 | A locale key nobody asks for | `pnpm check:i18n-unused`, allowlist at `scripts/i18n-unused.allowlist.json` + `scripts/__tests__/i18nUnused.test.mjs` |
+| User-facing hardcoded text rising above a file's recorded count | `pnpm check:i18n`, ratchet baseline at `scripts/i18n-ui-baseline.json` + `scripts/__tests__/checkI18n.test.mjs` |
 | Every `include` entry collects something; audit files cited in docs exist | `scripts/__tests__/vitestInventory.test.mjs` |
 | Model-facing prompts stay English | `src/lib/prompts/__tests__/prompt-language.test.ts`, see `docs/prompt-language.md` |
 | Every server-name-normalizing call site passes claimed extension names | `src/lib/mcp/__tests__/serverNamePolicy.test.ts` (call-site patrol) |

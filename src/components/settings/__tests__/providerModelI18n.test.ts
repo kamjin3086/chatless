@@ -350,4 +350,27 @@ describe('Provider model settings i18n', () => {
       '已为 2 个模型 设置策略，已跳过未匹配的 1 个模型',
     );
   });
+
+  it.each([
+    ['zh', '视觉能力', '跟随自动判断', '支持视觉（可发图片）', '不支持视觉'],
+    [
+      'en',
+      'Vision capability',
+      'Follow automatic detection',
+      'Supports vision (can send images)',
+      'No vision support',
+    ],
+  ] as const)(
+    'renders the vision capability override menu in %s',
+    (locale, capability, followAuto, canSendImages, noSupport) => {
+      state.locale = locale;
+      const html = renderList();
+      // The submenu trigger is an inlined text node; the three options are
+      // wrapped in the flex-1 span each DropdownMenuItem carries.
+      expect(html).toContain(capability);
+      expect(html).toContain(`>${followAuto}</span>`);
+      expect(html).toContain(`>${canSendImages}</span>`);
+      expect(html).toContain(`>${noSupport}</span>`);
+    },
+  );
 });
