@@ -114,6 +114,45 @@ describe('where a model request may come from', () => {
     expect([...list.matchAll(/\bfetchIfNeeded\b/g)]).toEqual([]);
   });
 
+  it('saving a provider URL or config does not pull the model list', () => {
+    // A saved URL re-checks connectivity, but #273 keeps the model list out
+    // of the save path: the list moves only when the shared panel asks for
+    // it, never because an endpoint was edited.
+    const offenders: string[] = [];
+    const scans: Array<[string, RegExp]> = [
+      [
+        'hooks/useProviderManagement.ts',
+        /\brefreshOllamaModels\b|\bfetchIfNeeded\b/g,
+      ],
+      [
+        'lib/provider/usecases/UpdateProviderConfig.ts',
+        /\bwithModels\b|\bfetchIfNeeded\b/g,
+      ],
+    ];
+    for (const [rel, re] of scans) {
+      const src = stripComments(readFileSync(join(SRC, rel), 'utf-8'));
+      for (const m of src.matchAll(re)) offenders.push(`${rel}: ${m[0]}`);
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('the status sweep and single refresh do not pull the model list on their own', () => {
+    // The all-provider and single-provider status paths stay status-only:
+    // the opt-in fetches belong to the panel and the first-enable exception.
+    const offenders: string[] = [];
+    const scans: Array<[string, RegExp]> = [
+      ['lib/provider/ProviderService.ts', /\bfetchIfNeeded\b/g],
+      ['store/providerStore.ts', /\bwithModels\s*:\s*true\b/g],
+    ];
+    for (const [rel, re] of scans) {
+      const src = stripComments(readFileSync(join(SRC, rel), 'utf-8'));
+      for (const m of src.matchAll(re)) offenders.push(`${rel}: ${m[0]}`);
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
   it('the auto-refresh vocabulary is gone with the policy it served', () => {
     // `refreshAutoProviders` decided which providers were "interesting enough" to
     // pull on their own. Nothing gets to decide that any more, so the name may not
