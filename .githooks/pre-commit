@@ -86,6 +86,16 @@ if [ "$i18n_status" -ne 0 ]; then
   fail=1
 fi
 
+# 2d. the i18n ratchet: user-facing hardcoded text may go down, never up. Staged mode judges the
+# index - changed src files only, baseline from the index too - so it costs what you staged, not
+# the tree. See scripts/check-i18n.mjs.
+node scripts/check-i18n.mjs --staged
+i18n_ui_status=$?
+if [ "$i18n_ui_status" -ne 0 ]; then
+  report "a file gained user-facing hardcoded text - extract it to a locale key, or refresh the baseline deliberately (pnpm check:i18n --update-baseline)"
+  fail=1
+fi
+
 # 2. formatting, judged per file: a file already unformatted at HEAD is not this change's
 # business to reflow - that is how a change commit turns into 2,000 lines of churn, and the
 # reason `--no-verify` was getting used. See scripts/format-policy.mjs.

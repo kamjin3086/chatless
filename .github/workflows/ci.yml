@@ -103,6 +103,10 @@ jobs:
         run: pnpm check:comments && pnpm check:docs-symbols
       - name: Check for orphaned locale keys
         run: pnpm check:i18n-unused
+      # The ratchet: a file's user-facing hardcoded text may go down, never up. The baseline is
+      # checked in, so growth is a diff a reviewer sees. See scripts/check-i18n.mjs.
+      - name: Check new hardcoded UI text
+        run: pnpm check:i18n
       # The Rust side's one exit-path gate. Both halves of it - a `std::process::exit` creeping
       # back, or the sanctioned shutdown losing its `_exit` - compile fine on every platform and
       # only misbehave in a macOS build, which no CI job runs (the tauri-* jobs are off to save
