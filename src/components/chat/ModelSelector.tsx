@@ -9,7 +9,7 @@ import { ModelBrandLogo } from './ModelBrandLogo';
 // import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { ModelSelectContent } from './ModelSelectContent';
-import type { ModelEnablementCounts } from './ModelList';
+import type { ModelEnablementCounts } from '@/components/modelEnablementCounts';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
 import {
   CHOOSER_CLOSED,

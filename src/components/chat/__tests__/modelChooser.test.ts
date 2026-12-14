@@ -16,7 +16,7 @@ import type { Locale } from '@/i18n/types';
 import type { ProviderMetadata } from '@/lib/metadata/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
-import type { ModelEnablementCounts } from '../ModelList';
+import type { ModelEnablementCounts } from '@/components/modelEnablementCounts';
 import { ModelSelectItem } from '../ModelSelectItem';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';

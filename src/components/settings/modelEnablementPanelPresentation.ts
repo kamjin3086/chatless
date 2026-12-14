@@ -9,8 +9,6 @@ import {
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import type { ModelFetchResult } from '@/lib/provider/services/ProviderModelService';
 
-type Translate = (key: 'modelEnablement.panel.count') => string;
-
 type NoticeTranslate = (
   key:
     | 'modelEnablement.refresh.failed'
@@ -202,17 +200,6 @@ export interface ModelEnablementPanelView {
    */
   enabledCount: number;
   totalCount: number;
-}
-
-/** The title count, `已启用 n / 共 m`: ticked first, then what is in view. */
-export function formatModelEnablementCount(
-  t: Translate,
-  enabled: number,
-  total: number,
-): string {
-  return t('modelEnablement.panel.count')
-    .replace('{0}', String(enabled))
-    .replace('{1}', String(total));
 }
 
 /**

@@ -12,8 +12,11 @@ import { IconButton } from '@/components/ui/icon-button';
 import type { ModelMetadata, ProviderMetadata } from '@/lib/metadata/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { cn } from '@/lib/utils';
-import { formatModelEnablementCount } from '@/components/settings/modelEnablementPanelPresentation';
-import type { ModelEnablementCounts } from './ModelList';
+import {
+  enablementCountFor,
+  formatModelEnablementCount,
+  type ModelEnablementCounts,
+} from '@/components/modelEnablementCounts';
 import { ProviderGlyph } from './ProviderGlyph';
 
 interface AndroidModelPickerProps {
@@ -163,10 +166,7 @@ export function AndroidModelPicker({
                 {t('androidChat.availableModels')}
               </h3>
               {models.map((provider) => {
-                const counts = enablementCounts?.[provider.name] ?? {
-                  enabled: provider.models.length,
-                  total: provider.models.length,
-                };
+                const counts = enablementCountFor(enablementCounts, provider);
                 return (
                   <div key={provider.name} className="mb-2">
                     <h4 className="flex items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">

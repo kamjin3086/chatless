@@ -9,22 +9,20 @@ import type { ProviderMetadata } from "@/lib/metadata/types";
 import { cn } from "@/lib/utils";
 import { ProviderGlyph } from "./ProviderGlyph";
 import { providerNameFromSelection } from "./modelChooserPanel";
-import { formatModelEnablementCount } from "@/components/settings/modelEnablementPanelPresentation";
+import {
+  enablementCountFor,
+  formatModelEnablementCount,
+  type ModelEnablementCounts,
+} from "@/components/modelEnablementCounts";
 import { translate } from "@/i18n";
 import { useLocaleStore } from "@/store/localeStore";
-
-/** Per provider, how many models are on and how many the endpoint is known for. */
-export type ModelEnablementCounts = Record<
-  string,
-  { enabled: number; total: number }
->;
 
 interface ModelListProps {
   models: ProviderMetadata[];
   /**
    * What the count line says for each provider, counted over the provider's whole
    * model list rather than the search-filtered rows shown here. A group missing
-   * from the map reports the rows it can see.
+   * from the map counts the rows it can see the way the panel counts them.
    */
   enablementCounts?: ModelEnablementCounts;
   globalDefaultModel: string | null;
@@ -116,9 +114,7 @@ export function ModelList({
       {models.map((provider) => {
         const expanded = searching || expandedProviders.has(provider.name);
         const providerLabel = (provider as { displayName?: string }).displayName || provider.name;
-        const counts =
-          enablementCounts?.[provider.name] ??
-          { enabled: provider.models.length, total: provider.models.length };
+        const counts = enablementCountFor(enablementCounts, provider);
         return (
           <SelectGroup key={provider.name}>
             <button

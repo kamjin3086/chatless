@@ -10,7 +10,6 @@ import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelE
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
 import {
   formatConfirmedRemovalNotice,
-  formatModelEnablementCount,
   formatModelListLastUpdated,
   formatModelRemovalDescription,
   mergedRetiredModelIds,
@@ -18,6 +17,7 @@ import {
   modelRemovalConfirmationRows,
   writtenEnablementFlags,
 } from '../modelEnablementPanelPresentation';
+import { formatModelEnablementCount } from '@/components/modelEnablementCounts';
 
 const state = vi.hoisted(() => ({
   locale: 'zh' as Locale,
@@ -693,6 +693,59 @@ describe('model enablement panel markup', () => {
     expect(state.repositoryCalls).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
     expect(html).toContain('已启用 2 / 共 5');
+  });
+});
+
+describe('the settings entry into the shared panel', () => {
+  it('opens on the clicked provider even when it holds no models', () => {
+    const empty: ProviderMetadata = {
+      name: 'empty',
+      displayName: 'Empty Co',
+      api_base_url: 'https://empty.example/v1',
+      requiresApiKey: false,
+      models: [],
+    };
+    const html = renderPanel({ providers: [empty], providerName: 'empty' });
+    // The clicked provider is the tab, with nothing to fall back to and nothing
+    // to show: the count says 0 of 0 and the list says it has no models.
+    expect(html).toMatch(/data-state="active"[^>]*>Empty Co</);
+    expect(html).toContain('已启用 0 / 共 0');
+    expect(html).toContain('无可用模型数据');
+    // Showing the panel writes nothing and asks the endpoint nothing.
+    expect(state.storageWrites).toEqual([]);
+    expect(state.fetchCalls).toEqual([]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('pins the settings trigger outside the list guard and bound to its provider', () => {
+    // A static render keeps no host state, so what the settings card wires is
+    // read from its own source - the gate shape of the write hookup test.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ProviderSettings.tsx'),
+      'utf8',
+    );
+    // The entry is a sibling above the model list: it renders whatever the
+    // list below does - empty, filtered or still unread.
+    const trigger = source.indexOf('data-enablement-provider');
+    const list = source.indexOf('<ProviderModelList');
+    expect(trigger).toBeGreaterThan(-1);
+    expect(list).toBeGreaterThan(trigger);
+    // It opens the shared dialog on this provider, fed the provider's own full
+    // live rows - never the search-filtered list the card shows.
+    const dialog = source.indexOf('<ModelEnablementDialog');
+    expect(dialog).toBeGreaterThan(-1);
+    const dialogBlock = source.slice(dialog, source.indexOf('/>', dialog));
+    expect(dialogBlock).toContain('modelsForDisplay');
+    expect(dialogBlock).toContain('providerName={provider.name}');
+    // The trigger's label is the shared count line, counted over those rows.
+    expect(source).toContain('countEnablement(modelsForDisplay)');
+    expect(source).toContain('formatModelEnablementCount(');
+    // A tick only flips the flags, so the card's list subscription compares
+    // them too - otherwise the count above the list would keep the old number.
+    expect(source).toContain('m.enabled === next[i].enabled');
+    // Opening the panel asks the network for nothing: the card itself holds no
+    // fetch, and the dialog's own no-fetch gate is the markup test above.
+    expect(source).not.toContain('fetchIfNeeded');
   });
 });
 

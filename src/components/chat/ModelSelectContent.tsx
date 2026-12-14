@@ -10,7 +10,8 @@ import {
   SettingsIcon,
   SlidersHorizontal,
 } from 'lucide-react';
-import { ModelList, type ModelEnablementCounts } from './ModelList';
+import { ModelList } from './ModelList';
+import type { ModelEnablementCounts } from '@/components/modelEnablementCounts';
 import { RecentModelsList } from './RecentModelsList';
 import { providerNameFromSelection } from './modelChooserPanel';
 import type { ProviderMetadata, ModelMetadata } from '@/lib/metadata/types';

@@ -39,7 +39,6 @@ import {
 } from '@/lib/provider/usecases/ApplyModelEnablement';
 import {
   formatConfirmedRemovalNotice,
-  formatModelEnablementCount,
   formatModelFetchNotice,
   formatModelListLastUpdated,
   formatModelRemovalDescription,
@@ -49,6 +48,7 @@ import {
   writtenEnablementFlags,
   type ModelRemovalRow,
 } from './modelEnablementPanelPresentation';
+import { formatModelEnablementCount } from '@/components/modelEnablementCounts';
 
 interface ModelEnablementDialogProps {
   open: boolean;

@@ -5,6 +5,7 @@ import {
   modelPanelView,
   providerNameFromSelection,
 } from '../modelChooserPanel';
+import { enablementCountFor } from '@/components/modelEnablementCounts';
 
 describe('model chooser view', () => {
   it('is one value for the dropdown and the panel', () => {
@@ -32,5 +33,34 @@ describe('provider name of a chooser selection', () => {
     expect(providerNameFromSelection('Model-$&-V1')).toBeNull();
     expect(providerNameFromSelection(null)).toBeNull();
     expect(providerNameFromSelection(undefined)).toBeNull();
+  });
+});
+
+describe('the chooser fallback for the enablement count', () => {
+  it('reads the map entry as it is, even over an empty row list', () => {
+    // The map is built over the provider's whole list; a group that has one
+    // reads it, whatever rows the dropdown happens to hold right now.
+    expect(
+      enablementCountFor(
+        { p: { enabled: 0, total: 3 } },
+        { name: 'p', models: [] },
+      ),
+    ).toEqual({ enabled: 0, total: 3 });
+  });
+
+  it('counts the rows it is handed the way the panel counts them', () => {
+    // A row with no flag carries no decision: the panel does not count it as
+    // on, and neither does the fallback - the chat-eligible list is not the
+    // provider's whole story.
+    expect(
+      enablementCountFor(undefined, {
+        name: 'p',
+        models: [
+          { name: 'a', aliases: [], enabled: true },
+          { name: 'b', aliases: [], enabled: false },
+          { name: 'c', aliases: [] },
+        ],
+      }),
+    ).toEqual({ enabled: 1, total: 3 });
   });
 });

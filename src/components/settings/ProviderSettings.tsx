@@ -9,6 +9,8 @@ import type { ModelMetadata } from '@/lib/metadata/types';
 import { ModelParametersDialog } from '@/components/chat/ModelParametersDialog';
 import { ProviderConnectionSection } from './ProviderConnectionSection';
 import { ProviderModelList } from './ProviderModelList';
+import { ModelEnablementDialog } from './ModelEnablementDialog';
+import { countEnablement, formatModelEnablementCount } from '@/components/modelEnablementCounts';
 import { AVAILABLE_PROVIDERS_CATALOG } from '@/lib/provider/catalog';
 import { toast } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
@@ -54,6 +56,7 @@ function ProviderSettingsImpl({
   onPreferenceChange
 }: ProviderSettingsProps) {
   const [modelSearch, setModelSearch] = useState('');
+  const locale = useLocaleStore((state) => state.locale);
   const _lastUsedMap = useRecentModelsHint(provider.name); // 保留以便后续使用
   const connectingNow = useProviderMetaStore((s) => s.connectingSet.has(provider.name));
   const checking = connectingNow;
@@ -168,16 +171,18 @@ function ProviderSettingsImpl({
         const { modelRepository } = await import('@/lib/provider/ModelRepository');
         const list = await modelRepository.get(provider.name);
         if (list) {
-          setLocalRepoModels(list.map((m: any) => ({ name: m.name, label: m.label || m.name, aliases: m.aliases || [], api_key: (m).apiKey })) as any);
+          setLocalRepoModels(list.map((m: any) => ({ name: m.name, label: m.label || m.name, aliases: m.aliases || [], api_key: (m).apiKey, enabled: m.enabled })) as any);
         }
         unsubscribe = modelRepository.subscribe(provider.name, async () => {
           const latest = await modelRepository.get(provider.name);
-          const next = (latest || []).map((m: any) => ({ name: m.name, label: m.label || m.name, aliases: m.aliases || [], api_key: (m).apiKey })) as any;
+          const next = (latest || []).map((m: any) => ({ name: m.name, label: m.label || m.name, aliases: m.aliases || [], api_key: (m).apiKey, enabled: m.enabled })) as any;
           setLocalRepoModels((prev) => {
             if (
               prev &&
               prev.length === next.length &&
-              prev.every((m, i) => m.name === next[i].name && m.label === next[i].label)
+              // `enabled` is compared too: a tick only flips the flags, and the
+              // count line above the list has to follow it.
+              prev.every((m, i) => m.name === next[i].name && m.label === next[i].label && m.enabled === next[i].enabled)
             ) {
               return prev;
             }
@@ -196,6 +201,9 @@ function ProviderSettingsImpl({
   }, [provider.name]);
 
   const modelsForDisplay: ModelMetadata[] = (localRepoModels ?? provider.models ?? []) as any;
+  // The shared enablement panel opens from the count line above the model list.
+  const [enablementOpen, setEnablementOpen] = useState(false);
+  const enablementCounts = countEnablement(modelsForDisplay);
 
   // URL / 密钥仅随 provider 本身变化同步；模型列表刷新不得重置输入框，否则光标会跳
   useEffect(() => {
@@ -311,6 +319,23 @@ function ProviderSettingsImpl({
               {isMultiStrategyProvider && (
                 <ProviderStrategySelector providerName={provider.name} value={defaultStrategy as any} onChange={(v)=>setDefaultStrategy(v)} />
               )}
+              {/*
+                The count line the chooser's groups show, and this card's way into
+                the shared panel: above the list so it survives an empty or
+                filtered one, opening on this provider's tab and fetching nothing.
+              */}
+              <button
+                type="button"
+                data-enablement-provider={provider.name}
+                className="self-start rounded-md px-2 py-1 text-xs tabular-nums text-slate-500 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:bg-white/5"
+                onClick={() => setEnablementOpen(true)}
+              >
+                {formatModelEnablementCount(
+                  (key) => translate(locale, key),
+                  enablementCounts.enabled,
+                  enablementCounts.total,
+                )}
+              </button>
               <ProviderModelList
                 provider={provider}
                 modelsForDisplay={modelsForDisplay}
@@ -336,6 +361,18 @@ function ProviderSettingsImpl({
       providerName={selectedModelForParams?.providerName || ''}
       modelId={selectedModelForParams?.modelId || ''}
       modelLabel={selectedModelForParams?.modelLabel}
+    />
+
+    {/*
+      The shared panel on this provider's tab, fed the provider's full live rows
+      - the same list the count above reads. Settings-local: opening it changes
+      nothing about what the chat offers.
+    */}
+    <ModelEnablementDialog
+      open={enablementOpen}
+      onOpenChange={setEnablementOpen}
+      providers={[{ ...provider, models: modelsForDisplay }]}
+      providerName={provider.name}
     />
 
     {/* 模型获取调试器弹窗（独立组件） */}
