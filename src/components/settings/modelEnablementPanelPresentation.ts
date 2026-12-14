@@ -35,6 +35,100 @@ export interface ModelEnablementPanelRow {
 }
 
 /**
+ * The two fields the settings ordering reads off a model: the provider's model
+ * id and its label. A panel row adapts into this shape with its display name
+ * standing in for the label.
+ */
+interface ModelOrderFields {
+  name: string;
+  label?: string;
+}
+
+/** Variant weight, shared by the settings list and the enablement panel. */
+const VARIANT_ORDER: Record<string, number> = {
+  pro: 100,
+  flash: 90,
+  turbo: 80,
+  ultra: 75,
+  mini: 60,
+  nano: 50,
+  instruct: 40,
+  preview: 10,
+};
+
+const KNOWN_BRANDS = [
+  'gemini',
+  'gpt',
+  'deepseek',
+  'qwen',
+  'grok',
+  'claude',
+  'llama',
+  'mistral',
+  'glm',
+  'gemma',
+  'kimi',
+  'moonshot',
+  'yi',
+];
+
+function extractVersion(text: string): number {
+  const match = text.match(/\b(\d+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const version = parseFloat(match[1]);
+  return isFinite(version) ? Math.round(version * 1000) : 0;
+}
+
+function buildModelOrderKey(model: ModelOrderFields) {
+  const text = `${(model.label || '').toLowerCase()} ${(model.name || '').toLowerCase()}`;
+  const isLatest = /\blatest\b/.test(text);
+  let variant = 0;
+  for (const [word, weight] of Object.entries(VARIANT_ORDER))
+    if (text.includes(word)) variant = Math.max(variant, weight);
+  const brand = KNOWN_BRANDS.find((name) => text.includes(name)) || '';
+  // The first number wins, so Gemini 2.5 sorts above 1.5.
+  const version = extractVersion(text);
+  // A size score for the b/m/k suffixes.
+  let sizeScore = 0;
+  const sized = text.match(/(\d+(?:\.\d+)?)([bmk])\b/);
+  if (sized) {
+    const num = parseFloat(sized[1]);
+    const unit = sized[2];
+    const mul = unit === 'b' ? 1_000_000_000 : unit === 'm' ? 1_000_000 : 1_000;
+    sizeScore = isFinite(num) ? num * mul : 0;
+  }
+  // A revision number, when the id carries one.
+  let rev = 0;
+  const revision = text.match(/(?:^|[^a-z])([0-9]{2,4})(?:[^a-z]|$)/);
+  if (revision) {
+    const parsed = parseInt(revision[1], 10);
+    if (isFinite(parsed)) rev = parsed;
+  }
+  return { brand, version, variant, isLatest, sizeScore, rev, lower: text };
+}
+
+/**
+ * The settings list's fallback ordering, shared so both surfaces show a
+ * provider's models in the same order: brand first, then version down, then
+ * variant down, then latest, then size, then revision, then name.
+ */
+export function compareModels(
+  a: ModelOrderFields,
+  b: ModelOrderFields,
+): number {
+  const ka = buildModelOrderKey(a);
+  const kb = buildModelOrderKey(b);
+  if (ka.brand !== kb.brand) return ka.brand.localeCompare(kb.brand);
+  if (ka.version !== kb.version) return kb.version - ka.version;
+  if (ka.variant !== kb.variant) return kb.variant - ka.variant;
+  if (ka.isLatest !== kb.isLatest)
+    return Number(kb.isLatest) - Number(ka.isLatest);
+  if (ka.sizeScore !== kb.sizeScore) return kb.sizeScore - ka.sizeScore;
+  if (ka.rev !== kb.rev) return kb.rev - ka.rev;
+  return ka.lower.localeCompare(kb.lower);
+}
+
+/**
  * What a broadcast leaves on the screen: the effective flag of the ids the write
  * decided about, ready to overlay onto the rows a panel is already showing.
  *
@@ -294,4 +388,23 @@ function matchesFilter(
     row.display.toLowerCase().includes(query) ||
     row.id.toLowerCase().includes(query)
   );
+}
+
+/**
+ * Which of the two empty states the open tab's list shows.
+ *
+ * A filter that matches nothing - a search, or the 只看待选 lens narrowing a
+ * provider that has models to nothing - is a filter result, and says so. Only
+ * a provider with no models at all says it holds no model data.
+ */
+export function modelEnablementEmptyStateKey(input: {
+  query: string;
+  onlyUnticked: boolean;
+  /** the open provider's own total, before any filter narrows it */
+  totalCount: number;
+}): 'modelChooser.noSearchResults' | 'modelChooser.noModels' {
+  if (input.query.trim()) return 'modelChooser.noSearchResults';
+  if (input.onlyUnticked && input.totalCount > 0)
+    return 'modelChooser.noSearchResults';
+  return 'modelChooser.noModels';
 }

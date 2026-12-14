@@ -10,10 +10,12 @@ import { applyModelEnablementUseCase } from '@/lib/provider/usecases/ApplyModelE
 import { ModelEnablementDialog } from '../ModelEnablementDialog';
 import { buildSettingsEnablementProviders } from '../settingsEnablementProviders';
 import {
+  compareModels,
   formatConfirmedRemovalNotice,
   formatModelListLastUpdated,
   formatModelRemovalDescription,
   mergedRetiredModelIds,
+  modelEnablementEmptyStateKey,
   modelEnablementPanelView,
   modelRemovalConfirmationRows,
   writtenEnablementFlags,
@@ -242,6 +244,36 @@ const beta: ProviderMetadata = {
   api_base_url: 'https://beta.example/v1',
   requiresApiKey: false,
   models: [model('claude-x', 'Claude X', true)],
+};
+
+/** Thirteen rows - one more than the twelve a full page holds. */
+const pack: ProviderMetadata = {
+  name: 'pack',
+  displayName: 'Pack AI',
+  api_base_url: 'https://pack.example/v1',
+  requiresApiKey: false,
+  models: Array.from({ length: 13 }, (_, index) =>
+    model(
+      `pack-model-${index + 1}`,
+      `Pack Model ${index + 1}`,
+      index % 2 === 0,
+    ),
+  ),
+};
+
+/** Five rows stored out of settings order, for the ordering assertions. */
+const mixed: ProviderMetadata = {
+  name: 'mixed',
+  displayName: 'Mixed AI',
+  api_base_url: 'https://mixed.example/v1',
+  requiresApiKey: false,
+  models: [
+    model('gpt-3.5-turbo', 'GPT-3.5 Turbo', false),
+    model('o3', undefined, false),
+    model('gpt-4o', 'GPT-4o', true),
+    model('gpt-4o-mini', 'GPT-4o mini', true),
+    model('o1', 'o1 Reasoning', false),
+  ],
 };
 
 /** What the entries hand the panel: every visible provider, flags already filled in. */
@@ -697,6 +729,137 @@ describe('model enablement panel markup', () => {
   });
 });
 
+describe('model enablement panel pagination and layout', () => {
+  it('orders the rendered rows the way the settings list does', () => {
+    const html = renderPanel({ providers: [mixed] });
+    // The display names in render order: brand first, then version down,
+    // then variant down - the order the settings list shows the same rows in.
+    const rendered = [...html.matchAll(/dark:text-slate-100">([^<]+)</g)].map(
+      (match) => match[1],
+    );
+    expect(rendered).toEqual([
+      'o3',
+      'o1 Reasoning',
+      'GPT-4o mini',
+      'GPT-4o',
+      'GPT-3.5 Turbo',
+    ]);
+    // The other tab keeps its own rows, untouched by the ordering.
+    const onBeta = renderPanel({
+      providers: [mixed, beta],
+      providerName: 'beta',
+    });
+    expect(onBeta).toContain('>Claude X<');
+  });
+
+  it('sorts by brand, then version down, then variant down', () => {
+    const sorted = [...(mixed.models ?? [])]
+      .sort(compareModels)
+      .map((entry) => entry.name);
+    expect(sorted).toEqual([
+      'o3',
+      'o1',
+      'gpt-4o-mini',
+      'gpt-4o',
+      'gpt-3.5-turbo',
+    ]);
+  });
+
+  it('shows a full page of twelve and keeps the thirteenth in the bulk scope', () => {
+    const html = renderPanel({ providers: [pack] });
+    // The page starts at twelve rows; the thirteenth waits on page two.
+    expect(html.match(/type="checkbox"/g)?.length).toBe(12);
+    expect(html).toContain('1 / 2');
+    // The bulk bar still reaches the whole match, page break or no page break.
+    state.bulkHandlers[0]();
+    const change = execute.mock.calls[0][1];
+    expect(change).toMatchObject({ kind: 'bulk', operation: 'all' });
+    const ids = change.modelIds ?? [];
+    expect(ids).toHaveLength(13);
+    expect(ids).toContain('pack-model-13');
+  });
+
+  it('reaches the matching rows on every page and no other tab', () => {
+    renderPanel({ providers: [pack, beta] });
+    state.bulkHandlers[0]();
+    const change = execute.mock.calls[0][1];
+    const ids = change.modelIds ?? [];
+    expect(ids).toHaveLength(13);
+    expect(ids).not.toContain('claude-x');
+  });
+
+  it('clamps the page back when the last row of a page disappears', async () => {
+    const { clampPage } = await import('../useModelListPage');
+    expect(clampPage(1, 2)).toBe(1);
+    expect(clampPage(2, 2)).toBe(2);
+    // The only row on page two is gone: twelve rows fill a single page, and
+    // page two is no longer a page.
+    expect(clampPage(2, 1)).toBe(1);
+    expect(clampPage(0, 3)).toBe(1);
+    expect(clampPage(9, 3)).toBe(3);
+  });
+
+  it('says no match when the unticked lens empties a provider that has models', () => {
+    // The lens narrowing a provider with models to nothing is a filter result,
+    // in the lens's own words, not a claim that the provider holds no data.
+    expect(
+      modelEnablementEmptyStateKey({
+        query: '',
+        onlyUnticked: true,
+        totalCount: 5,
+      }),
+    ).toBe('modelChooser.noSearchResults');
+    expect(
+      translate(
+        'zh',
+        modelEnablementEmptyStateKey({
+          query: '',
+          onlyUnticked: true,
+          totalCount: 5,
+        }),
+      ),
+    ).toBe('无匹配结果');
+    // A provider with no models at all still says there is no model data.
+    expect(
+      modelEnablementEmptyStateKey({
+        query: '',
+        onlyUnticked: true,
+        totalCount: 0,
+      }),
+    ).toBe('modelChooser.noModels');
+    expect(
+      modelEnablementEmptyStateKey({
+        query: '',
+        onlyUnticked: false,
+        totalCount: 5,
+      }),
+    ).toBe('modelChooser.noModels');
+    // A search that matches nothing says so with the lens on or off.
+    expect(
+      modelEnablementEmptyStateKey({
+        query: 'zz',
+        onlyUnticked: false,
+        totalCount: 5,
+      }),
+    ).toBe('modelChooser.noSearchResults');
+    expect(
+      modelEnablementEmptyStateKey({
+        query: 'zz',
+        onlyUnticked: true,
+        totalCount: 5,
+      }),
+    ).toBe('modelChooser.noSearchResults');
+  });
+
+  it('lets the toolbar wrap so the search stays usable at narrow widths', () => {
+    const html = renderPanel();
+    // The toolbar wraps instead of squeezing the search box, and the search
+    // keeps a minimum width of its own when the buttons wrap below it.
+    expect(html).toContain('flex shrink-0 flex-wrap items-center gap-1.5');
+    expect(html).toContain('relative min-w-40 flex-1');
+  });
+});
+
 describe('the settings entry into the shared panel', () => {
   it('opens on the clicked provider even when it holds no models', () => {
     const empty: ProviderMetadata = {
@@ -825,9 +988,10 @@ describe('the settings provider projection', () => {
     expect(onBeta).toContain('>Beta Shared<');
     expect(onBeta).not.toContain('>GPT-4o<');
     expect(onBeta).not.toContain('>Alpha Shared<');
-    // The tick on this tab names this provider and its own rows.
+    // The tick on this tab names this provider and its own rows. The rows
+    // render in the settings order, which puts the shared row (no brand) first.
     expect(state.tickHandlers).toHaveLength(2);
-    state.tickHandlers[1](false);
+    state.tickHandlers[0](false);
     expect(execute).toHaveBeenCalledWith('beta', {
       kind: 'models',
       modelIds: [sharedId],
@@ -847,8 +1011,9 @@ describe('the settings provider projection', () => {
     expect(onAlpha).toContain('>Alpha Shared<');
     expect(onAlpha).not.toContain('>Claude X<');
     expect(onAlpha).not.toContain('>Beta Shared<');
-    // A write on the switched tab names the switched provider.
-    state.tickHandlers[0](false);
+    // A write on the switched tab names the switched provider: its own row,
+    // second in the settings order, past the unbranded shared row.
+    state.tickHandlers[1](false);
     expect(execute).toHaveBeenCalledWith('alpha', {
       kind: 'models',
       modelIds: ['gpt-4o'],
@@ -895,13 +1060,14 @@ describe('model enablement panel writes', () => {
     renderPanel();
     expect(state.tickHandlers).toHaveLength(5);
 
-    // Row order is the panel's row order: index 2 is `o1`, index 0 is `gpt-4o`.
+    // Rows render in the settings order the panel reuses: `o3` leads, and
+    // index 2 is `gpt-4o-mini`.
     state.tickHandlers[2](true);
     state.tickHandlers[0](false);
 
     expect(execute.mock.calls).toEqual([
-      ['alpha', { kind: 'models', modelIds: ['o1'], enabled: true }],
-      ['alpha', { kind: 'models', modelIds: ['gpt-4o'], enabled: false }],
+      ['alpha', { kind: 'models', modelIds: ['gpt-4o-mini'], enabled: true }],
+      ['alpha', { kind: 'models', modelIds: ['o3'], enabled: false }],
     ]);
     // Nothing writes behind the use case's back.
     expect(state.storageWrites).toEqual([]);

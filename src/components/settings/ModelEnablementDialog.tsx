@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,16 +38,19 @@ import {
   type ModelEnablementChange,
 } from '@/lib/provider/usecases/ApplyModelEnablement';
 import {
+  compareModels,
   formatConfirmedRemovalNotice,
   formatModelFetchNotice,
   formatModelListLastUpdated,
   formatModelRemovalDescription,
   mergedRetiredModelIds,
+  modelEnablementEmptyStateKey,
   modelEnablementPanelView,
   modelRemovalConfirmationRows,
   writtenEnablementFlags,
   type ModelRemovalRow,
 } from './modelEnablementPanelPresentation';
+import { useModelListPage } from './useModelListPage';
 import { formatModelEnablementCount } from '@/components/modelEnablementCounts';
 
 interface ModelEnablementDialogProps {
@@ -81,8 +84,11 @@ const BULK_ACTIONS: Array<{
  * a row per model with its display name, the provider's model id and a badge for
  * an id the endpoint has stopped offering. The search box and the 只看待选 lens
  * narrow the rows - and what the three bulk actions reach - without moving the
- * count line, which stays the provider's. Every tick goes through
- * `applyModelEnablementUseCase`: it persists, clears a selection that was sending
+ * count line, which stays the provider's. The rows render through the settings
+ * list's measured pagination, in the settings order, and a page is a display
+ * slice: the bulk actions reach the whole filtered view, page break or no page
+ * break. Every tick goes through `applyModelEnablementUseCase`: it persists, clears
+ * a selection that was sending
  * with a model that just went off and raises the one toast that names the count,
  * so the panel adds no notice of its own. What the write decided comes back through the
  * broadcast and lands on the checkboxes, the count line and the title without
@@ -145,6 +151,36 @@ export function ModelEnablementDialog({
     ticks: written,
     retiredModelIds: mergedRetiredModelIds(retiredModelIds, pendingRemovals),
   });
+
+  /**
+   * The open tab's rows in the settings order the list shows them in, before
+   * the page slice. The bulk actions keep reaching `view.rows` whole; this is
+   * what the list renders. The ordering reads the provider's own models, so a
+   * row with no label sorts exactly as the settings list sorts it.
+   */
+  const modelByName = new Map(
+    (
+      providers.find((entry) => entry.name === view.activeProvider)?.models ??
+      []
+    ).map((model) => [model.name, model] as const),
+  );
+  const orderedRows = [...view.rows].sort((a, b) =>
+    compareModels(
+      modelByName.get(a.id) ?? { name: a.id },
+      modelByName.get(b.id) ?? { name: b.id },
+    ),
+  );
+  /**
+   * The settings list's measured pagination over the ordered rows: the panel's
+   * own list area decides how many rows a page holds, and the page resets
+   * whenever the open tab, the search or the lens changes. The slice is
+   * display only - the bulk actions reach `view.rows` whole.
+   */
+  const listPage = useModelListPage(
+    orderedRows,
+    `${view.activeProvider}|${open}|${query}|${onlyUnticked}`,
+    { spare: 8 },
+  );
 
   /**
    * What the open tab reads from the store the moment it becomes the open tab: when
@@ -344,8 +380,8 @@ export function ModelEnablementDialog({
               ))}
             </TabsList>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <label className="relative min-w-0 flex-1">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <label className="relative min-w-40 flex-1">
                 <Search
                   aria-hidden="true"
                   className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400"
@@ -361,6 +397,39 @@ export function ModelEnablementDialog({
                   className="h-8 w-full rounded-lg border border-slate-200/80 bg-slate-50/80 pr-2 pl-7 text-sm focus:border-blue-400/50 focus:outline-none focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700/70 dark:bg-slate-800/50"
                 />
               </label>
+              {listPage.totalPages > 1 && (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    className="flex size-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
+                    disabled={listPage.page <= 1}
+                    onClick={() =>
+                      listPage.setPage((current) => Math.max(1, current - 1))
+                    }
+                    title={t('provider.models.previousPage')}
+                    aria-label={t('provider.models.previousPage')}
+                  >
+                    <ChevronLeft aria-hidden="true" className="size-3.5" />
+                  </button>
+                  <span className="min-w-9 px-0.5 text-center text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                    {listPage.page} / {listPage.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="flex size-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
+                    disabled={listPage.page >= listPage.totalPages}
+                    onClick={() =>
+                      listPage.setPage((current) =>
+                        Math.min(listPage.totalPages, current + 1),
+                      )
+                    }
+                    title={t('provider.models.nextPage')}
+                    aria-label={t('provider.models.nextPage')}
+                  >
+                    <ChevronRight aria-hidden="true" className="size-3.5" />
+                  </button>
+                </div>
+              )}
               {BULK_ACTIONS.map((action) => (
                 <Button
                   key={action.operation}
@@ -388,17 +457,22 @@ export function ModelEnablementDialog({
 
             <TabsContent
               value={view.activeProvider}
+              ref={listPage.containerRef}
               className="min-h-0 flex-1 overflow-y-auto mt-0"
             >
               {view.rows.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                  {query.trim()
-                    ? t('modelChooser.noSearchResults')
-                    : t('modelChooser.noModels')}
+                  {t(
+                    modelEnablementEmptyStateKey({
+                      query,
+                      onlyUnticked,
+                      totalCount: view.totalCount,
+                    }),
+                  )}
                 </p>
               ) : (
                 <ul className="flex flex-col">
-                  {view.rows.map((row) => (
+                  {listPage.pageItems.map((row) => (
                     <li key={row.id}>
                       <label className="flex min-h-9 cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100/70 dark:hover:bg-white/5">
                         <Checkbox
