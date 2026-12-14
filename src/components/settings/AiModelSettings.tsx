@@ -545,7 +545,7 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
                 className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-slate-600 active:bg-muted dark:text-slate-300"
               >
                 <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
-                返回模型服务
+                {t('provider.list.backToProviders')}
               </button>
             </div>
             <div className="min-h-0 flex-1">{renderProviderDetail(openProvider)}</div>

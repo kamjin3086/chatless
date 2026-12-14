@@ -2212,6 +2212,13 @@ const enUS: TranslationDict = {
   'androidPhoto.acquiring': 'Opening photo…',
   'androidPhoto.unreadable':
     'Could not prepare this photo. Try taking or choosing a different or smaller image.',
+  'provider.list.backToProviders': 'Back to providers',
+  'provider.models.visionCapability': 'Vision capability',
+  'provider.models.visionFollowAuto': 'Follow automatic detection',
+  'provider.models.visionCanSendImages': 'Supports vision (can send images)',
+  'provider.models.visionNoSupport': 'No vision support',
+  'settings.universalModels.error.httpStatus': 'HTTP error: {0}',
+  'settings.universalModels.error.emptyResponseBody': 'Response body is empty',
 };
 
 export default enUS;

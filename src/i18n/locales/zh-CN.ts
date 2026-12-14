@@ -2082,6 +2082,13 @@ const zhCN: TranslationDict = {
   'androidPhoto.acquiring': '正在打开照片…',
   'androidPhoto.unreadable':
     '无法处理这张照片，请重新拍摄或选择另一张较小的图片。',
+  'provider.list.backToProviders': '返回模型服务',
+  'provider.models.visionCapability': '视觉能力',
+  'provider.models.visionFollowAuto': '跟随自动判断',
+  'provider.models.visionCanSendImages': '支持视觉（可发图片）',
+  'provider.models.visionNoSupport': '不支持视觉',
+  'settings.universalModels.error.httpStatus': 'HTTP错误: {0}',
+  'settings.universalModels.error.emptyResponseBody': '响应体为空',
 };
 
 export default zhCN;

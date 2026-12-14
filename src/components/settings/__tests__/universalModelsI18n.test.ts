@@ -1,14 +1,23 @@
-import React, { createElement, type PropsWithChildren } from 'react';
+import React, {
+  createElement,
+  useState,
+  type ComponentProps,
+  type PropsWithChildren,
+} from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ProviderWithStatus } from '@/hooks/useProviderManagement';
 import type { Locale } from '@/i18n/types';
+import { toast } from '@/components/ui/sonner';
 import { ProviderHeader } from '../ProviderHeader';
 import { UniversalModelManager } from '../UniversalModelManager';
 
 const state = vi.hoisted(() => ({
   locale: 'zh' as Locale,
 }));
+const buttonActions = vi.hoisted(
+  () => new Map<string, () => void | Promise<void>>(),
+);
 
 vi.mock('@/store/localeStore', () => {
   const getState = () => ({ locale: state.locale });
@@ -58,6 +67,47 @@ vi.mock('@/components/ui/dropdown-menu', () => {
     DropdownMenuTrigger: inline,
   };
 });
+
+// The install buttons only render once the model list is in state, which an
+// effect normally fills; wrap useState so a test can seed that first slot and
+// capture the button handlers by their visible label.
+vi.mock('react', async (importOriginal) => {
+  const react = await importOriginal<typeof import('react')>();
+  return { ...react, useState: vi.fn(react.useState) };
+});
+vi.mock('@/components/ui/button', async (importOriginal) => {
+  const button =
+    await importOriginal<typeof import('@/components/ui/button')>();
+  return {
+    Button: (props: ComponentProps<typeof button.Button>) => {
+      const collectText = (node: unknown): string => {
+        if (node == null || typeof node === 'boolean') return '';
+        if (typeof node === 'string' || typeof node === 'number')
+          return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join('');
+        if (typeof node === 'object' && 'props' in node) {
+          return collectText(
+            (node as { props: { children?: unknown } }).props.children,
+          );
+        }
+        return '';
+      };
+      const text = collectText(props.children);
+      if (text && typeof props.onClick === 'function') {
+        buttonActions.set(
+          text,
+          props.onClick as unknown as () => void | Promise<void>,
+        );
+      }
+      return createElement(button.Button, props);
+    },
+  };
+});
+vi.mock('@/lib/config/OllamaConfigService', () => ({
+  OllamaConfigService: {
+    getOllamaUrl: vi.fn(async () => 'http://ollama.test'),
+  },
+}));
 
 vi.mock('@/components/ui/tooltip', () => {
   const inline = ({ children }: PropsWithChildren) => children;
@@ -196,6 +246,59 @@ describe('Universal models and provider header i18n', () => {
       // Provider identity is not localized and must stay intact.
       expect(html).toContain('ProviderFixture');
       expect(html).toContain('Provider Fixture');
+    },
+  );
+});
+
+describe('UniversalModelManager install failure toasts', () => {
+  const ollamaModel = {
+    id: 'qwen3-embed-fixture',
+    name: 'Qwen3 Embedding Fixture',
+    description: 'Local embedding model fixture',
+    strategy: 'ollama' as const,
+    status: 'available' as const,
+  };
+
+  const renderWithModel = () => {
+    // The first useState slot of the component is the model list; seeding it
+    // makes the install button render under the static markup.
+    vi.mocked(useState).mockReturnValueOnce([[ollamaModel], vi.fn()]);
+    return renderToStaticMarkup(createElement(UniversalModelManager));
+  };
+
+  it.each([
+    {
+      locale: 'zh' as Locale,
+      install: '安装',
+      httpStatus: '模型安装失败: HTTP错误: 500',
+      emptyBody: '模型安装失败: 响应体为空',
+    },
+    {
+      locale: 'en' as Locale,
+      install: 'Install',
+      httpStatus: 'Model installation failed: HTTP error: 500',
+      emptyBody: 'Model installation failed: Response body is empty',
+    },
+  ])(
+    'translates the install failure reason reaching the toast in $locale',
+    async ({ locale, install, httpStatus, emptyBody }) => {
+      state.locale = locale;
+      vi.mocked(toast.error).mockClear();
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 500, body: null })
+        .mockResolvedValueOnce({ ok: true, body: null });
+      // The file-level afterAll un-stubs globals; un-stubbing here would also
+      // drop the React global stub the later locale case still needs.
+      vi.stubGlobal('fetch', fetchMock);
+      const html = renderWithModel();
+      expect(html).toContain(`>${install}</span>`);
+      const action = buttonActions.get(install);
+      if (!action) throw new Error(`Missing install action: ${install}`);
+      await action();
+      expect(toast.error).toHaveBeenLastCalledWith(httpStatus);
+      await action();
+      expect(toast.error).toHaveBeenLastCalledWith(emptyBody);
     },
   );
 });

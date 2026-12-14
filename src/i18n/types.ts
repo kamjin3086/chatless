@@ -2187,6 +2187,13 @@ export type TranslationKey =
   | 'androidPhoto.too_large'
   | 'androidPhoto.acquiring'
   | 'androidPhoto.unreadable'
+  | 'provider.list.backToProviders'
+  | 'provider.models.visionCapability'
+  | 'provider.models.visionFollowAuto'
+  | 'provider.models.visionCanSendImages'
+  | 'provider.models.visionNoSupport'
+  | 'settings.universalModels.error.httpStatus'
+  | 'settings.universalModels.error.emptyResponseBody'
 ;
 
 export type TranslationDict = Record<TranslationKey, string>;
