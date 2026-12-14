@@ -1,10 +1,19 @@
+import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+// The forks pool defaults to availableParallelism() - 1 workers per run. Cap
+// high-core hosts at 12 (min 1 so idle forks stay cheap); at 13 cores or
+// fewer Vitest's own defaults stand. Watch shares the cap, raising its
+// ceiling from half the cores to 12 on 14-23-core hosts. CLI flags win.
+const highCoreWorkerCap =
+  os.availableParallelism() > 13 ? { maxWorkers: 12, minWorkers: 1 } : {};
 
 export default defineConfig({
   // Node rendering tests do not compile the application's Tailwind pipeline.
   css: { postcss: { plugins: [] } },
   test: {
+    ...highCoreWorkerCap,
     globals: true,
     environment: 'node',
     // Streamdown imports KaTeX CSS; transform it for server-rendered UI tests.
