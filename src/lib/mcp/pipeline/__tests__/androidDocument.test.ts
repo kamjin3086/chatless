@@ -13,6 +13,7 @@ import { buildInitialPrompt } from '@/lib/mcp/injection/promptBuilder';
 import { ToolExecutionPipeline } from '../ToolExecutionPipeline';
 import { ToolInvocation } from '../ToolInvocation';
 import { createDefaultAdapters } from '../adapters';
+import { resetExtensionRegistry } from '@/lib/extensions/assembly';
 
 const edge = vi.hoisted(() => ({
   select: vi.fn(),
@@ -67,6 +68,9 @@ async function openDatabase() {
 beforeEach(async () => {
   vi.resetAllMocks();
   edge.platform.mockReturnValue('android');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   directory = await mkdtemp(join(tmpdir(), 'chatless-android-document-'));
   await openDatabase();
   await db.query('CREATE TABLE conversations (id TEXT PRIMARY KEY)');
@@ -156,10 +160,21 @@ it('advertises Android document reads only in the selected conversation, without
       expect.objectContaining({ name: 'excerpt', source: 'builtin' }),
     ],
   });
+  // Chat two holds no document, so it gets no document tools in its prompt - but the search
+  // still answers that the capability exists, which is what lets the model ask the user to
+  // attach one (#269: discovery reveals, availability injects).
   expect(
     await run('search', { query: 'android_document' }, 'two', 'tools'),
-  ).toMatchObject({ results: [] });
+  ).toMatchObject({
+    results: [
+      expect.objectContaining({ name: 'search', source: 'builtin' }),
+      expect.objectContaining({ name: 'excerpt', source: 'builtin' }),
+    ],
+  });
   edge.platform.mockReturnValue('linux');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   expect(await run('search', { query: 'river' })).toMatchObject({
     error: 'NO_ADAPTER',
   });

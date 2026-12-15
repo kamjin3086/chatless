@@ -7,9 +7,10 @@ import { serverManager } from '@/lib/mcp/ServerManager';
 import { resolveNonConflictingServerName } from '@/lib/mcp/serverNamePolicy';
 import { decideServerCall } from '../policy/policy';
 import {
-  NO_ANDROID_CAPABILITIES,
-  type AndroidCapabilities,
-} from '@/lib/android/androidCapabilities';
+  androidNativeCall,
+  claimedExternalServerNames,
+  resetExtensionRegistry,
+} from '@/lib/extensions/assembly';
 
 const mocks = vi.hoisted(() => ({
   isTauri: vi.fn(),
@@ -89,6 +90,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.isTauri.mockReturnValue(true);
   mocks.platform.mockReturnValue('android');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   mocks.configuredServers.mockResolvedValue([]);
   mocks.ask.mockResolvedValue({
     approved: true,
@@ -157,6 +161,9 @@ describe('Android countdown discovery', () => {
     'does not advertise the built-in tool on %s (Tauri: %s)',
     async (platform, isTauri) => {
       mocks.platform.mockReturnValue(platform);
+      // The extension manifest describes what this build contains: changing the
+      // platform means building it again, not patching a live registry (#269).
+      resetExtensionRegistry();
       mocks.isTauri.mockReturnValue(isTauri);
 
       expect((await buildCatalog()).nativeTools).not.toContainEqual(
@@ -181,6 +188,9 @@ describe('Android countdown discovery', () => {
       resolveNonConflictingServerName({
         desiredName: 'android_countdown',
         existingNames: [],
+        // The contributed namespace is the one source of claimed names (#269): config-time
+        // renaming reads it, and it names the phone's servers on every platform.
+        claimedNames: claimedExternalServerNames(),
       }),
     ).toMatchObject({
       name: 'android_countdown_external',
@@ -207,9 +217,26 @@ describe('Android countdown discovery', () => {
     expect(mocks.connectRemote).not.toHaveBeenCalled();
   });
 
-  it('keeps a same-named desktop MCP server discoverable and under normal approval policy', async () => {
+  it('takes the name on a desktop too and leaves the same-named server working under the new one', async () => {
     mocks.platform.mockReturnValue('linux');
-    mocks.configuredServers.mockResolvedValue(['android_countdown']);
+    // The extension manifest describes what this build contains: changing the
+    // platform means building it again, not patching a live registry (#269).
+    resetExtensionRegistry();
+
+    // The phone's namespaces are claimed on every platform. A desktop has no clock handoff of
+    // its own, but a call written for the phone must not land on an unrelated provider that
+    // happens to hold the name, and one synchronized configuration is read by devices that do
+    // have the capability. So the name is taken at config time, exactly as the three other
+    // phone servers were before, and the user's server keeps working under the new name.
+    expect(
+      resolveNonConflictingServerName({
+        desiredName: 'android_countdown',
+        existingNames: [],
+        claimedNames: claimedExternalServerNames(),
+      }),
+    ).toMatchObject({ name: 'android_countdown_external' });
+
+    mocks.configuredServers.mockResolvedValue(['android_countdown_external']);
     mocks.remoteTools.mockResolvedValue([
       { name: 'start', description: 'External countdown tool' },
     ]);
@@ -221,35 +248,31 @@ describe('Android countdown discovery', () => {
       .mockResolvedValue(externalResult);
     try {
       expect(
-        resolveNonConflictingServerName({
-          desiredName: 'android_countdown',
-          existingNames: [],
-        }),
-      ).toEqual({
-        name: 'android_countdown',
-        renames: [],
-      });
-      expect(
         await run({
           server: 'tools',
           tool: 'search',
-          args: { query: 'android_countdown' },
+          args: { query: 'countdown' },
         }),
       ).toMatchObject({
         results: [
           expect.objectContaining({
-            server: 'android_countdown',
+            server: 'android_countdown_external',
             name: 'start',
             source: 'mcp',
           }),
         ],
       });
-      expect(await run()).toEqual(externalResult);
+      expect(await run({ server: 'android_countdown_external' })).toEqual(
+        externalResult,
+      );
       expect(mocks.ask).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ server: 'android_countdown', tool: 'start' }),
+        expect.objectContaining({
+          server: 'android_countdown_external',
+          tool: 'start',
+        }),
       );
       expect(remote).toHaveBeenCalledExactlyOnceWith(
-        'android_countdown',
+        'android_countdown_external',
         'start',
         { durationSeconds: 90 },
       );
@@ -320,35 +343,34 @@ describe('Android countdown execution', () => {
     expect(mocks.handoff).toHaveBeenCalledTimes(1);
   });
 
-  it('allows only the exact countdown tool without approval, and only on Android', () => {
-    const params = {
-      server: 'android_countdown',
-      tool: 'start',
-      autoAuthorize: false,
-    };
-    const countdownOn: AndroidCapabilities = {
-      ...NO_ANDROID_CAPABILITIES,
-      countdown: true,
-    };
-    expect(decideServerCall({ ...params, android: countdownOn })).toBe('allow');
-    expect(
-      decideServerCall({ ...params, android: NO_ANDROID_CAPABILITIES }),
-    ).toBe('ask');
-    expect(decideServerCall({ ...params })).toBe('ask');
+  it('hands off the countdown without a card on the phone, and asks anywhere else', () => {
+    // Which calls are the phone's own is the manifest's answer; the gate takes it as an
+    // argument, so the two halves are tested apart (ADR 0001, #269).
+    expect(androidNativeCall('android_countdown', 'start')).toBe(true);
+    expect(androidNativeCall('android_countdown', 'set_alarm')).toBe(false);
+    expect(androidNativeCall('other_device', 'start')).toBe(false);
+
+    const params = { server: 'android_countdown', tool: 'start' };
     expect(
       decideServerCall({
         ...params,
-        tool: 'set_alarm',
-        android: countdownOn,
+        autoAuthorize: false,
+        nativeAuthorized: true,
       }),
-    ).toBe('ask');
+    ).toBe('allow');
+    expect(decideServerCall({ ...params, autoAuthorize: false })).toBe('ask');
+
+    // A desktop has no countdown to hand off, so the same call is an ordinary unknown server.
+    mocks.platform.mockReturnValue('linux');
+    expect(androidNativeCall('android_countdown', 'start')).toBe(false);
     expect(
       decideServerCall({
         ...params,
-        server: 'other_device',
-        android: countdownOn,
+        autoAuthorize: false,
+        nativeAuthorized: false,
       }),
     ).toBe('ask');
+    mocks.platform.mockReturnValue('android');
   });
 
   it('rejects unrelated device actions and blocks countdowns in plan-only mode', async () => {

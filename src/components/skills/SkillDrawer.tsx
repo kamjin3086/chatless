@@ -33,6 +33,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/components/ui/sonner';
 import { getSkillManager } from '@/lib/skills';
+import { skillCapabilities } from './skillCapabilities';
+import { useLocaleStore } from '@/store/localeStore';
 import { FileOpener } from '@/lib/utils/fileOpener';
 
 interface SkillDrawerProps {
@@ -60,8 +62,11 @@ export function SkillDrawer({
     return null;
   }
 
-  const isInstalled = skill.status === 'installed' || skill.status === 'needs_update';
+  const { t } = useLocaleStore();
   const isLocal = skill.source === 'local';
+  // What this skill may be asked to do at all - one answer for card, drawer and dialog,
+  // because a built-in skill has neither an off position nor a folder to delete.
+  const caps = skillCapabilities(skill);
   const [isGitRepo, setIsGitRepo] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -215,7 +220,7 @@ export function SkillDrawer({
                     )}
                   </>
                 ) : null}
-                {isInstalled && (
+                {caps.canUninstall && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem 
@@ -235,14 +240,21 @@ export function SkillDrawer({
           <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
             <SkillStatusBadge status={skill.status} />
             
-            {isInstalled && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-500">启用</span>
-                <Switch
-                  checked={skill.enabled}
-                  onCheckedChange={handleToggleEnabled}
-                />
-              </div>
+            {caps.isBuiltin ? (
+              // Not a disabled switch: the honest answer is that this one has no off position.
+              <span className="text-xs text-slate-400 text-right max-w-[60%]">
+                {t('skills.builtinHint')}
+              </span>
+            ) : (
+              caps.canToggleEnabled && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500">启用</span>
+                  <Switch
+                    checked={skill.enabled}
+                    onCheckedChange={handleToggleEnabled}
+                  />
+                </div>
+              )
             )}
           </div>
         </SheetHeader>

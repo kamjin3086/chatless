@@ -337,7 +337,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
         'ROOT_NOT_FOUND',
         `No authorized folder matches "${rootArg}". Authorized: ${
           (receipt.roots ?? []).join(', ') || 'none'
-        }. Read again with one of those names exactly as written, or with no \`root\` to read all of them. A folder is named by the user, so a path such as /sdcard/Download is not a name.`,
+        }. Pass \`root\` with one of those names as written, or omit it to read all of them: a folder's name is what the user chose, so /sdcard/Download is not one.`,
       );
     if (receipt?.status === 'subfolder_not_found') {
       const choices = (receipt.choices ?? [])
@@ -348,9 +348,9 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
         .join(' | ');
       return failure(
         'SUBFOLDER_NOT_FOUND',
-        `No subfolder matches "${receipt.under ?? underArg}". Subfolders that do exist - ${
+        `No subfolder matches "${receipt.under ?? underArg}". Subfolders here: ${
           choices || 'none'
-        }. Pass \`under\` exactly as one of those names, or as a path of such names; omit it to read the folder as a whole.`,
+        }. Pass \`under\` as one of those names, or a path of such names.`,
       );
     }
     // Export answers with its own statuses, and neither of them is a failure to reach the folder.
@@ -464,7 +464,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       case 'binary':
         return failure(
           'NOT_TEXT',
-          `"${under}" is ${receipt.mimeType ?? 'not a text file'}, so its contents cannot be read here. Names, sizes and dates come from android_directory__inventory.`,
+          `"${under}" is ${receipt.mimeType ?? 'not a text file'}, not text this tool can read. Names, sizes and dates come from android_directory__inventory.`,
         );
       case 'not_a_file':
         return failure(
@@ -474,7 +474,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       case 'no_such_file':
         return failure(
           'NO_SUCH_FILE',
-          `Nothing matches "${under}". A path is made of the names a listing shows, folder by folder; check one level with android_directory__inventory \`under\`, or count the folder with __summarize.`,
+          `Nothing matches "${under}". Name paths come from a listing: android_directory__inventory with \`under\` shows the level above.`,
         );
       default:
         return (
@@ -562,7 +562,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       case 'refused':
         return failure(
           'WRITE_REFUSED',
-          `The folder would not accept the write. Some places on the phone (and most cloud folders) allow reading but not writing; offer the file in 下载 through android_directory__export instead.`,
+          `The folder would not accept the write. Some places on the phone, and most cloud folders, allow reading only - offer the file in 下载 with android_directory__export.`,
         );
       default:
         return (

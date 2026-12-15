@@ -3,6 +3,7 @@ import { buildInitialPrompt } from '@/lib/mcp/injection/promptBuilder';
 import { createDefaultAdapters } from '../adapters';
 import { ToolExecutionPipeline } from '../ToolExecutionPipeline';
 import { ToolInvocation } from '../ToolInvocation';
+import { resetExtensionRegistry } from '@/lib/extensions/assembly';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -133,6 +134,9 @@ function buildCatalog(conversationId: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.platform.mockReturnValue('android');
+  // The extension manifest describes what this build contains: changing the
+  // platform means building it again, not patching a live registry (#269).
+  resetExtensionRegistry();
   mocks.invoke.mockImplementation(async (command, args) => {
     if (command === 'android_directory_selection') {
       return args?.conversationId === selectedChat
@@ -173,7 +177,10 @@ describe('Android directory tool scope', () => {
     expect(nativeTools).toContainEqual(
       expect.objectContaining({
         name: 'android_directory__inventory',
-        description: expect.stringMatching(/proposal.*omissions/i),
+        // Coverage honesty is part of the contract the model reads, not a detail of the
+        // prose around it: a page has to say that it is a page (#269 step 4 trimmed the
+        // wording, not this property).
+        description: expect.stringMatching(/totals\.stopped.*sample/i),
       }),
     );
     expect(
@@ -206,6 +213,9 @@ describe('Android directory tool scope', () => {
       ]),
     );
     mocks.platform.mockReturnValue('linux');
+    // The extension manifest describes what this build contains: changing the
+    // platform means building it again, not patching a live registry (#269).
+    resetExtensionRegistry();
     mocks.invoke.mockClear();
     expect(await search(selectedChat)).toMatchObject({ results: [] });
     expect(await run()).toMatchObject({ error: 'NO_ADAPTER' });

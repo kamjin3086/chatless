@@ -7,6 +7,7 @@
  */
 
 import { getSkillManager } from './SkillManager';
+import { isBuiltinSkill } from './builtin';
 
 function assertSafeRelativePath(p: string): void {
   const path = String(p || '').trim();
@@ -38,6 +39,14 @@ async function getSkillPath(skillId: string): Promise<string> {
   }
 
   const skill = await manager.getSkill(skillId);
+  if (isBuiltinSkill(skill)) {
+    // Not "invalid id": the id is real and `skill__guide` reads it fine. What is absent is a
+    // directory, and a model that is told the id is invalid will go back to skill__list and
+    // try the same id again.
+    throw new Error(
+      `Skill "${skillId}" is built into the application. Its guidance is the text skill__guide returns - it has no files of its own to list, read or edit.`,
+    );
+  }
   if (!skill?.path) {
     // 给出「可纠错」的强提示：这条文本会被模型看到，所以它得说出名字还存在的那个工具。
     let validIds: string[] = [];

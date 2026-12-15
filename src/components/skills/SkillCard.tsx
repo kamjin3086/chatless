@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { Skill } from '@/lib/skills/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { SkillStatusBadge } from './SkillStatusBadge';
+import { skillCapabilities } from './skillCapabilities';
 import { invocationFacts } from './invocationFacts';
 import { Sparkles, User, Tag, FolderOpen } from 'lucide-react';
 
@@ -107,7 +108,16 @@ export function SkillCard({
         ) : (
           <div />
         )}
-        <SkillStatusBadge status={skill.status} />
+        <div className="flex items-center gap-1.5">
+          {/* A built-in skill is visible but not movable: say where it comes from next to
+              the status, before the reader reaches for a switch that is not there. */}
+          {skillCapabilities(skill).isBuiltin && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md border border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400">
+              {t('skills.builtin')}
+            </span>
+          )}
+          <SkillStatusBadge status={skill.status} />
+        </div>
       </div>
 
       {/* 启用状态指示器 */}

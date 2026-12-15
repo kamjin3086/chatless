@@ -480,6 +480,50 @@ describe('Android tool cards', () => {
     ).toBe('Review selected photos');
   });
 
+  /**
+   * A write's mode and a move's destination are the two places a card cannot be a constant,
+   * and both come from the contribution's data now: no branch in the card layer names the
+   * phone's servers any more (#269 step 2).
+   */
+  it('follows the argument a write mode is in and shows where a file went', () => {
+    expect(
+      presentToolCard('zh', {
+        server: 'android_directory',
+        tool: 'write_file',
+        args: { under: 'notes/todo.md', mode: 'append' },
+      }),
+    ).toMatchObject({
+      titleLine: '追加到文件',
+      detailLineLabel: '路径',
+      detailLineFull: 'notes/todo.md',
+      kind: 'path',
+    });
+    expect(
+      presentToolCard('zh', {
+        server: 'android_directory',
+        tool: 'write_file',
+        args: { under: 'notes/todo.md', mode: 'overwrite' },
+      }).titleLine,
+    ).toBe('覆盖文件');
+    expect(
+      presentToolCard('zh', {
+        server: 'android_directory',
+        tool: 'move',
+        args: { under: 'a.txt', to: 'old/a.txt' },
+      }),
+    ).toMatchObject({
+      titleLine: '移动文件',
+      detailLineFull: 'a.txt → old/a.txt',
+    });
+    expect(
+      presentToolCard('zh', {
+        server: 'android_directory',
+        tool: 'summarize',
+        args: {},
+      }),
+    ).toMatchObject({ titleLine: '统计文件夹里的文件', kind: 'path' });
+  });
+
   it('names the paged read of a large saved result, instead of internal vocabulary', () => {
     // `tool_result · read` is what the raw server and tool names make, and a person reading
     // the card has no idea that is a second page of an earlier result.

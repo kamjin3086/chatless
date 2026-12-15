@@ -144,16 +144,16 @@ export function getShellGuidance(platform: RuntimePlatform): {
   if (platform === 'android') {
     return {
       platformLabel: 'Android',
+      // The always-on block: what the model cannot know from the device, and nothing else.
+      // Everything that used to sit here as "how to do a folder job" lives in the phone's
+      // built-in skills now (#269 step 4), where it is read when the job is a folder job
+      // instead of paid for in every step of every conversation.
       rules: [
         'This app runs on an Android phone or tablet - not a desktop, and not a Linux server.',
         'There is no shell here: do not call shell__run, do not run ls / cat / mkdir / find, and do not ssh somewhere to reach the user\'s files.',
-        'There is no home directory and no "~". Paths like ~/Downloads, ~\Download or C:\\Users do not exist on this device.',
-        'Files are reachable only through the tools this chat gives you (the folder, photo and document tools). A folder is readable only after the user hands it over from the attachment menu.',
-        'Files inside an authorized folder can be read as text with android_directory__read_file and written with android_directory__write_file (create / overwrite / append), by the same name paths a listing shows. Writing needs the folder authorized for writing: on FOLDER_IS_READ_ONLY, ask the user to turn it on (附件 → 已授权文件夹 → 开启写入). Never replace a file the user made without their agreement - write with mode "create" first. Renaming and moving inside the folder work the same way with android_directory__rename and android_directory__move, which is how a pile of downloads becomes an ordered folder.',
-        'An authorized folder is named by the user, not by the file system. Call android_directory__inventory with no arguments to see which folders exist and what they are called; pass `root` only with a name from that list - never a path, and never an empty string.',
-        'Every entry carries a `path` under its folder, so nested folders are visible. To read inside one subfolder, pass `under` with that name path (for example "合同/2024") or a folder handle from a previous result; a wrong name answers with the subfolders that exist. A listing stopped at its entry limit says so: read subfolders one at a time instead of reading the whole folder again.',
-        'For a folder as a set - "what kinds of files are in here", "what is taking the space", "what did I download recently" - call android_directory__summarize: it counts the whole folder and answers in one call. A folder of thousands of files must not be read entry by entry. When the user wants the list as a document, call android_directory__export, which writes it into the phone\'s Downloads folder and tells you the file name; never retype hundreds of names into your own reply.',
-        'When the user asks about a directory you cannot see, say which folder you need and ask them to attach it. Do not guess paths, and do not retry a path that just failed.',
+        'There is no home directory and no "~" - ~/Downloads, ~\\Download and C:\\Users do not exist on this device.',
+        'Files are reachable only through the tools this chat gives you, and a folder is readable only after the user hands it over from the attachment menu.',
+        'Never invent a path, and never retry a call that just failed with the same arguments: ask the user which folder to attach instead.',
       ],
       commandExamples: {},
     };

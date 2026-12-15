@@ -11,6 +11,9 @@ import { useSkillStore } from '@/store/skillStore';
 import { inferOriginKind } from './integrity';
 import { buildSkillIndex, type SkillIndexFacts, type SkillIndexView } from './skillIndex';
 import { ensureAllowlistedDirectory } from '@/lib/filesystemAllowlist';
+import { BUILTIN_SKILL_SOURCES, builtinSkillIds, builtinSkillsForPlatform } from './builtin';
+import type { BuiltinSkillSource } from './types';
+import { getRuntimePlatform } from '@/lib/utils/runtimePlatform';
 
 /**
  * 技能管理器
@@ -19,6 +22,9 @@ export class SkillManager {
   private config: SkillManagerConfig;
   private localLoader: LocalSkillLoader;
   private remoteLoader: RemoteSkillLoader | null;
+  // The built-in manifest, by default the one that ships in the bundle. A test injects
+  // another one so the name-collision and no-switch rules can be written as a table.
+  private builtinSources: readonly BuiltinSkillSource[];
   private initialized = false;
   // 防重复：同一 skill 同一时间只允许一个更新/导入任务
   private _opLocks = new Map<string, Promise<unknown>>();
@@ -30,8 +36,10 @@ export class SkillManager {
       remoteRepoUrl: config.remoteRepoUrl || 'https://github.com/anthropics/skills',
       cachePath: config.cachePath || 'skills-cache',
       autoCheckUpdates: config.autoCheckUpdates ?? true,
+      builtinSources: config.builtinSources,
     };
 
+    this.builtinSources = this.config.builtinSources ?? BUILTIN_SKILL_SOURCES;
     this.localLoader = createLocalSkillLoader({
       skillsPath: this.config.localSkillsPath,
     });
@@ -82,12 +90,18 @@ export class SkillManager {
 
       // 合并技能列表，本地技能优先
       const mergedSkills = this.mergeSkills(localSkills, remoteSkills);
+      // Built-in skills travel with the bundle, so they go in ahead of the disk results:
+      // on a name collision, they win.
+      const withBuiltins = this.mergeBuiltins(await this.builtinsHere(), mergedSkills);
 
       // 恢复启用状态（从持久化的 store 中）
       const persistedSkills = store.skills;
-      const finalSkills = mergedSkills.map(skill => {
+      const finalSkills = withBuiltins.map(skill => {
         const persisted = persistedSkills.find(p => p.id === skill.id);
-        if (persisted) {
+        // A built-in skill's enabled state comes from the platform, not from a persisted
+        // user switch: after an upgrade, one stale `enabled: false` must not be able to
+        // switch off the application's own knowledge.
+        if (persisted && skill.source !== 'builtin') {
           return {
             ...skill,
             enabled: (persisted as any).enabled ?? skill.enabled,
@@ -147,6 +161,41 @@ export class SkillManager {
   }
 
   /**
+   * When a built-in skill and a disk skill share an id, the built-in one wins: it is the
+   * application's own text, and it is what makes the model read the same knowledge on every
+   * device. The other way round would let an installed folder hide the application's own
+   * knowledge. The shadowed skill stays on disk - only the name stops pointing at it - so a
+   * line is logged, because nobody would otherwise find out where the copy they installed went.
+   */
+  private mergeBuiltins(builtins: Skill[], installed: Skill[]): Skill[] {
+    if (builtins.length === 0) return installed;
+    const taken = new Set(builtins.map((skill) => skill.id));
+    const merged = [...builtins];
+    for (const skill of installed) {
+      if (taken.has(skill.id)) {
+        console.warn(
+          `[SkillManager] Installed skill "${skill.id}" is shadowed by the built-in skill of the same name`,
+        );
+        continue;
+      }
+      merged.push(skill);
+    }
+    return merged;
+  }
+
+  /** The skills this runtime can use, from this manager's manifest. */
+  private async builtinsHere(): Promise<Skill[]> {
+    return builtinSkillsForPlatform(await getRuntimePlatform(), this.builtinSources);
+  }
+
+  /**
+   * 这个名字属于应用自带的技能：不能装到它头上，也不用启用/停用。
+   */
+  private isBuiltinId(id: string): boolean {
+    return builtinSkillIds(this.builtinSources).has(id);
+  }
+
+  /**
    * 刷新技能列表
    */
   async refresh(): Promise<Skill[]> {
@@ -180,6 +229,12 @@ export class SkillManager {
     if (cached) {
       return cached;
     }
+
+    // A built-in skill does not depend on the disk: it has to be readable before the store
+    // has refreshed, or when the file-system read failed. It is asked before the local
+    // loader, which is the same precedence `mergeBuiltins` applies.
+    const builtin = (await this.builtinsHere()).find((s) => s.id === id);
+    if (builtin) return builtin;
 
     // 尝试从加载器获取
     const localSkill = await this.localLoader.load(id);
@@ -227,6 +282,10 @@ export class SkillManager {
     // 远程 catalog 安装是可选能力；默认关闭，避免引入网络不确定性与“未安装技能列表”的复杂性。
     if (!this.remoteLoader) {
       console.warn('[SkillManager] Remote catalog disabled; installSkill is not available. Use importFromZip/cloneFromGit.');
+      return false;
+    }
+    if (this.isBuiltinId(id)) {
+      console.warn(`[SkillManager] "${id}" is a built-in skill; nothing to install over it.`);
       return false;
     }
     const store = useSkillStore.getState();
@@ -373,6 +432,13 @@ export class SkillManager {
         ? skillRoot.split('/')[0] 
         : zipFileName.replace(/\.zip$/i, '');
       const finalDirName = String(options?.targetSkillId || '').trim() || skillDirName;
+      // Installing over a built-in name would put a folder the user cannot reach under a
+      // name they cannot free, because that id resolves to the built-in record everywhere else.
+      if (this.isBuiltinId(finalDirName)) {
+        throw new Error(
+          `"${finalDirName}" is a built-in skill name. Choose another name for the imported skill.`,
+        );
+      }
       
       // 获取技能基础路径
       const basePath = await this.getSkillsBasePath();
@@ -466,6 +532,12 @@ export class SkillManager {
         throw new Error('无法从 URL 提取仓库名称');
       }
       
+      if (this.isBuiltinId(repoName)) {
+        throw new Error(
+          `"${repoName}" is a built-in skill name. Rename the repository or install it under another name.`,
+        );
+      }
+
       // 获取目标路径
       const basePath = await this.getSkillsBasePath();
       const targetDir = await join(basePath, repoName);
@@ -748,7 +820,11 @@ export class SkillManager {
   /**
    * 启用技能
    */
+  // A built-in skill has no switch: it is on wherever its platform supports it
+  // (`builtin/index.ts`). Refusing the write here is what keeps the interface's switch and
+  // `skill__enable` from being wired to a path nobody can explain.
   enableSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().enableSkill(id);
   }
 
@@ -756,6 +832,7 @@ export class SkillManager {
    * 禁用技能
    */
   disableSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().disableSkill(id);
   }
 
@@ -763,6 +840,7 @@ export class SkillManager {
    * 切换技能启用状态
    */
   toggleSkill(id: string): void {
+    if (this.isBuiltinId(id)) return;
     useSkillStore.getState().toggleSkill(id);
   }
 

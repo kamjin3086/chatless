@@ -28,12 +28,31 @@ export interface AvailabilityContext {
   conversationId?: string;
 }
 
-/** Display metadata fed to the existing tool-card presentation layer (§5.2). */
+/**
+ * Display metadata fed to the existing tool-card presentation layer (§5.2).
+ *
+ * Data only, and a closed set: the card layer reads these fields and never asks an extension
+ * for a component, a renderer or a callback. §9.1 was asked of every field here, and each has
+ * a tool that needs it today - nothing is reserved for a shape someone might want:
+ *
+ * - `titleKey` / `kind` - what the card is called and what kind of thing it is about;
+ * - `detailArg` / `detailArgs` - which arguments are worth showing, several joined with an
+ *   arrow because a rename or a move reads as one thing moving to another place;
+ * - `detailFormat` - what that value is, which decides its label and how it is written
+ *   (a duration is not shown the way a path is);
+ * - `titleKeysByArg` - for the one case a title cannot be a constant: writing a file may
+ *   create, overwrite or append, and a card that says "write" for an append tells the user
+ *   less than the tool name did.
+ */
 export interface ExtensionToolPresentation {
   titleKey?: string;
   /** Closed set from §5.2 - the card layer must not grow branches per extension. */
   kind?: 'generic' | 'query' | 'path' | 'url' | 'shell';
   detailArg?: string;
+  detailArgs?: string[];
+  /** Closed set: how the detail value is labelled and written. */
+  detailFormat?: 'path' | 'query' | 'mime' | 'duration';
+  titleKeysByArg?: { arg: string; keys: Record<string, string> };
 }
 
 export interface ExtensionToolContribution {

@@ -26,12 +26,10 @@ import {
 import { conversationToolKey } from '@/store/conversationAccessStore';
 import zhCN from '@/i18n/locales/zh-CN';
 import enUS from '@/i18n/locales/en-US';
+import { phoneAssemblyDeps } from './fixtures/phoneDeps';
 
 const registry = buildExtensionRegistry(
-  assembleBuiltinExtensions({
-    knowledge: { hasConversationKnowledge: async () => true },
-    web: { isWebSearchEnabled: () => true },
-  }),
+  assembleBuiltinExtensions(phoneAssemblyDeps()),
 );
 
 describe('registration consistency patrol (PR C)', () => {
@@ -48,12 +46,7 @@ describe('registration consistency patrol (PR C)', () => {
     // risk drift) throws - a shipped descriptor drifting from the pipeline
     // tables fails here with the issue list in the message.
     expect(() =>
-      buildExtensionRegistry(
-        assembleBuiltinExtensions({
-          knowledge: { hasConversationKnowledge: async () => true },
-          web: { isWebSearchEnabled: () => true },
-        }),
-      ),
+      buildExtensionRegistry(assembleBuiltinExtensions(phoneAssemblyDeps())),
     ).not.toThrow();
     expect(contributed.length).toBeGreaterThan(0);
   });
