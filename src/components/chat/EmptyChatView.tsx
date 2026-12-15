@@ -16,6 +16,8 @@ interface EmptyChatViewProps {
   onModelChange: (modelId: string) => void;
   isLoading: boolean;
   llmInitialized: boolean;
+  /** Model list still loading; forwarded to the chooser label. */
+  modelsLoading?: boolean;
   onSendMessage: ComponentProps<typeof ChatInput>['onSendMessage'];
   providerName?: string;
   androidPhotoHandoff?: ComponentProps<typeof ChatInput>['androidPhotoHandoff'];
@@ -32,6 +34,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
   onModelChange,
   isLoading,
   llmInitialized,
+  modelsLoading = false,
   onSendMessage,
   providerName,
   androidPhotoHandoff,
@@ -54,6 +57,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
         onModelChange={onModelChange}
         isModelSelectorDisabled={isLoading || !llmInitialized}
         hideModelSelector={!canSend}
+        modelSelectorLoading={modelsLoading}
         onTitleChange={() => {}} 
         onDelete={() => {}} 
         onShare={() => {}}
@@ -65,6 +69,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
         <div className={cn('mx-auto w-full', starter.block)}>
           <ChatEmptyState setupState={setupState} modelPicker={{
             allMetadata, currentModelId: selectedModelId, onModelChange, disabled: isLoading,
+            loading: modelsLoading,
           }} />
           <div hidden={!canSend}>
             <ChatInput

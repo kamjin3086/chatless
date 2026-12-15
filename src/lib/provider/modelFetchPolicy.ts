@@ -1,5 +1,9 @@
-export const NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS = 2 * 60 * 1000;
-
+/**
+ * 拉取模型列表的节流规则。
+ *
+ * #273 把取列表改成“只在用户要的时候取”：谁调用、什么时候调用由调用方决定，这里
+ * 只留下“同一件事别连着干两遍”这一条，免得连点刷新把端点打穿。
+ */
 export type FetchModelsOptions = {
   ttl?: number;
   /** 忽略节流，立即拉取（手动刷新） */
@@ -8,56 +12,13 @@ export type FetchModelsOptions = {
   minIntervalMs?: number;
 };
 
-export function isNoKeyProvider(provider: {
-  requiresKey?: boolean;
-  requiresApiKey?: boolean;
-}): boolean {
-  if (typeof provider.requiresKey === 'boolean') return provider.requiresKey === false;
-  if (typeof provider.requiresApiKey === 'boolean') return provider.requiresApiKey === false;
-  return false;
-}
-
-/**
- * Providers whose model list should be refreshed silently when the picker
- * opens:免密 providers, plus providers the user added by hand.  For a custom
- * endpoint `requiresKey` is only a static guess (usually `strategy !== 'ollama'`),
- * so excluding user-added providers left their model list stale until a manual
- * refresh in settings.
- */
-export function isAutoRefreshProvider(provider: {
-  requiresKey?: boolean;
-  requiresApiKey?: boolean;
-  isUserAdded?: boolean;
-}): boolean {
-  if (provider.isUserAdded === true) return true;
-  return isNoKeyProvider(provider);
-}
-
 export function shouldSkipModelFetch(
   lastFetchAt: number | undefined,
   now: number,
-  options?: Pick<FetchModelsOptions, 'force' | 'minIntervalMs'>
+  options?: Pick<FetchModelsOptions, 'force' | 'minIntervalMs'>,
 ): boolean {
   if (options?.force) return false;
   const minIntervalMs = options?.minIntervalMs ?? 0;
   if (minIntervalMs <= 0 || lastFetchAt == null) return false;
   return now - lastFetchAt < minIntervalMs;
-}
-
-export async function refreshAutoProviderModels(
-  providers: Array<{ name: string; requiresKey?: boolean; requiresApiKey?: boolean; isUserAdded?: boolean }>,
-  fetchIfNeeded: (name: string, options?: FetchModelsOptions) => Promise<void>,
-  options?: { force?: boolean }
-): Promise<void> {
-  const minIntervalMs = options?.force ? 0 : NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS;
-  await Promise.allSettled(
-    providers
-      .filter(isAutoRefreshProvider)
-      .map((provider) =>
-        fetchIfNeeded(provider.name, {
-          force: options?.force,
-          minIntervalMs,
-        })
-      )
-  );
 }

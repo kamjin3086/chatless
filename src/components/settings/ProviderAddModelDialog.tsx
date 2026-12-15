@@ -104,7 +104,7 @@ export function ProviderAddModelDialog({ providerName, onAdded }: { providerName
               )}
             >
               <div className="sm:col-span-4">
-                <label htmlFor={`add-model-label-${idx}`} className={FIELD_LABEL_CLASS}>模型名称（显示名，可选）</label>
+                <label htmlFor={`add-model-label-${idx}`} className={FIELD_LABEL_CLASS}>{t('provider.models.optionalDisplayName')}</label>
                 <input
                   id={`add-model-label-${idx}`}
                   className={FIELD_CLASS}
@@ -114,7 +114,7 @@ export function ProviderAddModelDialog({ providerName, onAdded }: { providerName
                   placeholder={t('provider.models.nameExample')} />
               </div>
               <div className="sm:col-span-4">
-                <label htmlFor={`add-model-id-${idx}`} className={FIELD_LABEL_CLASS}>模型 ID</label>
+                <label htmlFor={`add-model-id-${idx}`} className={FIELD_LABEL_CLASS}>{t('provider.models.id')}</label>
                 <input
                   id={`add-model-id-${idx}`}
                   className={FIELD_CLASS}
@@ -124,7 +124,7 @@ export function ProviderAddModelDialog({ providerName, onAdded }: { providerName
                   placeholder={t('provider.models.idExample')} />
               </div>
               <div className="sm:col-span-3">
-                <span className={FIELD_LABEL_CLASS} aria-hidden>请求策略</span>
+                <span className={FIELD_LABEL_CLASS} aria-hidden>{t('provider.models.requestStrategy')}</span>
                 <Select value={row.strategy} onValueChange={(v:any)=>setRows(prev=> prev.map((r,i)=> i===idx? { ...r, strategy: v } : r))}>
                   <SelectTrigger aria-label={t('provider.models.requestStrategy')} className="h-10 w-full truncate text-xs border-slate-200/70 dark:border-slate-700/70 sm:h-8 sm:text-[11px]">
                     <SelectValue placeholder={t('provider.models.followDefault')} className="truncate" />

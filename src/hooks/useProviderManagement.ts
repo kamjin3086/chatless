@@ -57,7 +57,7 @@ export interface ProviderWithStatus extends ProviderMetadata {
 // --- 主 Hook ---
 export function useProviderManagement() {
   const { map: statusMap, setStatus: setStatusStore } = useProviderStatusStore();
-  const { models: ollamaModels, refreshModels: refreshOllamaModels, hasOnlineFetched } = useOllamaStore();
+  const { models: ollamaModels, hasOnlineFetched } = useOllamaStore();
   const setGlobalQuickList = useProviderMetaStore(s=>s.setList);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -421,10 +421,6 @@ export function useProviderManagement() {
         }
       } catch (e) { console.warn('Update ProviderRegistry baseUrl error', e);}
 
-      if (providerName === 'Ollama') {
-        try { await refreshOllamaModels(effectiveUrl); } catch {/* noop */}
-      }
-
       toast.success(translate(useLocaleStore.getState().locale, 'provider.connection.addressSaved'));
       if (current) {
         void handleSingleProviderRefresh(current, false);
@@ -436,7 +432,7 @@ export function useProviderManagement() {
         description: error?.message || translate(locale, 'provider.connection.addressSaveRetry'),
       });
     }
-  }, [refreshOllamaModels, handleSingleProviderRefresh, providers]);
+  }, [handleSingleProviderRefresh, providers]);
 
   const handleProviderDefaultApiKeyChange = useCallback(async (providerName: string, apiKey: string) => {
     const finalApiKey = apiKey && apiKey.trim() ? apiKey.trim() : null;

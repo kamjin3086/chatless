@@ -6,6 +6,10 @@
 
 - 手机端新增两项内置技能：附加文件夹的工作方式，以及如何整理手机上下载的东西。此前每一轮对话都要带上整套 Android 使用说明（约 2400 字），现在常驻的只有几条必须知道的平台事实（约 600 字），其余经验按需在 `skill__guide` 里读取；文件工具的说明与失败提示也精简到参数契约和下一步。内置技能没有开关，随应用版本一起更新，用户安装的 skill 不受影响。
 
+- 哪些模型可用现在由用户勾选：聊天页模型下拉里的**管理模型**（手机上点提供商那一行的“已启用 N / 共 M”）打开**选择模型**面板，勾选、全选、反选都即时写入；关掉一个模型只是关掉它，各自的命名、请求策略、参数与模型级密钥都留着，重新勾上还是原来那一套。正在用它发送的会话改为未选择模型，全局默认一并清除，其他会话的选择不动。
+- 模型列表不再自己刷新：打开模型下拉、进入设置的模型列表、检查连接都不会悄悄拉取一次；要新列表就点面板里的**立即更新**。新拉到的模型默认未勾选。端点不再提供的模型会被连同附属记录移除；一次要移除超过 20 个或超过列表一半时先弹**确认移除这些模型**，确认前那些行标着“远端已下线”留在列表里。
+- 面板会显示“上次更新：…”；从没拉取过就不显示这一行。拉取失败、端点没返回任何模型、点得太密都各自说明原因，列表保持不变。
+
 - 与内置能力同名或归一化同名的外部 MCP 服务器（如 `web`、`system`）现在在保存、JSON 导入和启动加载时都会自动改名（加 `_external` 后缀），不再等到连接时才发现被内置能力抢先。
 
 - 手机端的四个服务器名（`android_countdown`、`android_document`、`android_photos`、`android_directory`）现在在所有平台都由内置能力占用，不再只占用其中三个：桌面上与它们同名（或归一化同名）的外部 MCP 服务器同样会在保存、导入、加载时自动改名为 `_external`，改名后照常可用。
@@ -26,6 +30,10 @@
 - The phone ships two built-in skills: how to work with a folder the user attached, and how to tidy up what is on the device. Every step used to carry the whole Android instruction set (about 2,400 characters); what stays always-on is the handful of platform facts a model cannot infer (about 600), and the operational know-how is now read on demand through `skill__guide`. Folder tool descriptions and rejection messages were trimmed to the parameter contract and the next step to match. Built-in skills have no toggle and travel with the app version; skills you install are unaffected.
 
 - The phone's four server names (`android_countdown`, `android_document`, `android_photos`, `android_directory`) are now reserved by built-in capabilities on every platform, instead of three of them. A desktop MCP server configured under one of those names is renamed to `..._external` at save, import and load time, and keeps working under the new name.
+
+- Which models are usable is now the user's pick: **Manage models** in the chat's model dropdown (on the phone, the provider's count row) opens the **Choose models** panel, and a tick, a select-all or an invert is saved at once. Switching a model off only switches it off - its label, request strategy, parameters and per-model key all stay, and ticking it back returns the same row. A conversation that was sending with a switched-off model ends up with no model selected and the global default is cleared; other conversations keep their choice.
+- The model list no longer refreshes on its own: opening the dropdown, opening the model list in settings and a connection check each used to pull a list nobody asked for. Press **Refresh now** in the panel when you want a new list, and note that models arriving from a refresh are not ticked. An id the endpoint stopped offering is removed with its side records; when more than 20 ids, or more than half the list, would go, a **Remove these models?** dialog asks first, and until it is answered those rows stay marked **No longer offered**.
+- The panel shows **Last updated …**, and shows nothing for a list that was never fetched. A failed pull, an endpoint that answered with no models, and a click that came too soon after the last one each say so, and the list is left as it was.
 
 - `/<id> your message` names one skill for this turn: the model is told the user asked for it, and the text you typed stays intact; prose that merely starts with a slash (for example `/quiet …`) is not treated as a name.
 - Skill cards and the detail view show each skill's invocation policy - model-only, user-only, or both. It is a description, not a permission: what a call may do is still decided by the app's own policy.

@@ -74,6 +74,7 @@ export default function ChatPage() {
     selectedModelId,
     currentProviderName,
     handleModelChange,
+    modelsLoading,
   } = useModelSelection();
 
   // 会话参数相关状态
@@ -361,6 +362,7 @@ export default function ChatPage() {
         onModelChange={handleModelChange}
         isLoading={isLoading}
         llmInitialized={llmInitialized}
+        modelsLoading={modelsLoading}
         providerName={currentProviderName}
         androidPhotoHandoff={android ? photoHandoff : undefined}
         onSendMessage={handleSendMessage}
@@ -393,6 +395,7 @@ export default function ChatPage() {
         onModelChange={handleModelChange}
         isModelSelectorDisabled={isLoading}
         hideModelSelector={showStarter && !canSend}
+        modelSelectorLoading={modelsLoading}
         tokenCount={tokenCount}
         hasSessionParameters={!!currentSessionParameters}
         onOpenSessionParameters={() => setSessionParametersDialogOpen(true)}

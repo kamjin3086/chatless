@@ -4,6 +4,11 @@ export interface ModelMetadata {
   /** 面向用户展示的名称；如果缺失则回退 name */
   label?: string;
   api_key?: string | null;
+  /**
+   * Whether the user enabled this model. Filled in by `ModelRepository`; absent
+   * means the row came from somewhere that has no say about enablement.
+   */
+  enabled?: boolean;
 }
 
 export interface ProviderMetadata {

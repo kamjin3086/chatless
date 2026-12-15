@@ -158,11 +158,11 @@ not mention.
 ## Verification matrix
 
 `pnpm install` wires a pre-commit hook (`core.hooksPath=.githooks`, stored in the
-clone's own `.git/config`). It runs six things: conflict markers, the three text gates
-(`comment-symbols`, `doc-symbols`, `i18n-unused`), `scripts/format-policy.mjs --staged`
+clone's own `.git/config`). It runs seven things: conflict markers, the four text gates
+(`comment-symbols`, `doc-symbols`, `i18n-unused`, `check-i18n`), `scripts/format-policy.mjs --staged`
 (not bare `biome format`), and `npx tsc -p tsconfig.json` - about 7 seconds. Test types are
 deliberately out of it (`pnpm typecheck:tests` runs them in `pnpm verify` and CI). The format
-check exempts a file that was already unformatted at HEAD, so `--no-verify` is not the answer to someone else's dirt. `check:exit-path` is a fourth text gate and is deliberately out of the hook: it reads the whole Rust tree, not the staged files, so it runs in `pnpm verify:fast` and CI. It is a seatbelt, not the bar:
+check exempts a file that was already unformatted at HEAD, so `--no-verify` is not the answer to someone else's dirt. `check:exit-path` is a fifth text gate and is deliberately out of the hook: it reads the whole Rust tree, not the staged files, so it runs in `pnpm verify:fast` and CI. It is a seatbelt, not the bar:
 `pnpm verify` before pushing is still what keeps CI green, and
 `git commit --no-verify` exists for the rare commit where the hook is the wrong
 one to run.
@@ -171,10 +171,10 @@ one to run.
 |--------|-----|
 | Any TypeScript | `pnpm test` and `pnpm typecheck` |
 | TypeScript that only tests use | `pnpm typecheck:tests` - the root `typecheck` excludes every test file |
-| Before pushing any code | `pnpm verify:fast` (lint:ci + typecheck + typecheck:tests + the four text gates + `test`) - seconds to a couple of minutes |
+| Before pushing any code | `pnpm verify:fast` (lint:ci + typecheck + typecheck:tests + the five text gates + `test`) - seconds to a couple of minutes |
 | Before pushing a build-affecting change, or when CI is the only gate | `pnpm verify` (= `verify:fast` + `next build`); the build takes ~18 minutes here and refuses to start while a dev server holds `dist` |
 | PR title | `pnpm check:pr-title "<title>"` - `pnpm repo:state` now flags an open PR whose title the gate would reject, so this is caught before the push; the title workflow has no `edited` trigger, so a retitle alone does not clear the red check |
-| What a PR's CI actually runs | eight commands in `frontend-checks` plus one in `backend-check`, in `.github/workflows/ci.yml`: `frontend-checks` runs `lint:ci`, `typecheck`, `typecheck:tests`, `check:comments`, `check:docs-symbols`, `check:i18n-unused`, `check:exit-path`, `test`; `backend-check` runs `cargo check`. The `test-tauri-*` jobs are `if: false`, so **no build runs on a PR**: `next build` (below) is a local-only gate and a claim that "CI covers the build" is false |
+| What a PR's CI actually runs | nine commands in `frontend-checks` plus one in `backend-check`, in `.github/workflows/ci.yml`: `frontend-checks` runs `lint:ci`, `typecheck`, `typecheck:tests`, `check:comments`, `check:docs-symbols`, `check:i18n-unused`, `check:i18n`, `check:exit-path`, `test`; `backend-check` runs `cargo check`. The `test-tauri-*` jobs are `if: false`, so **no build runs on a PR**: `next build` (below) is a local-only gate and a claim that "CI covers the build" is false |
 | Rust / Tauri | `cargo check --manifest-path src-tauri/Cargo.toml` |
 | Rust behind `cfg(target_os = "macos")` | **nothing on CI compiles it**: `backend-check` runs on ubuntu and the `test-tauri-*` jobs are off to save Actions quota. `cd src-tauri && cargo check` on a Mac is the only compile of that path, so a PR that touches it says so in the body - `docs/macos-exit-crash.md` is what one release of an uncompiled macOS exit path cost |
 | Rust unit tests | `cargo check --tests` proves they compile, never that they pass. Running them costs a full codegen + link (minutes, ~1-2 GB here); decide up front whether the evidence is worth it, or prove the arithmetic another way and say so |

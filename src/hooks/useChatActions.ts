@@ -9,6 +9,11 @@ import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { useChatStore } from '@/store/chatStore';
 import { useLocaleStore } from '@/store/localeStore';
+import { useProviderMetaStore } from '@/store/providerMetaStore';
+import {
+  resolveExplicitSendTarget,
+  resolveRetrySendTarget,
+} from '@/lib/chat/resolveSendTarget';
 import { type Message as LlmMessage } from '@/lib/llm';
 import { HistoryBuilder } from '@/lib/chat/HistoryBuilder';
 import type { Message, Conversation } from '@/types/chat';
@@ -449,18 +454,25 @@ export const useChatActions = (
         return;
       }
 
-      // —— 统一计算本次会话应当使用的 Provider ——
-      let effectiveProvider = currentProviderName;
-      try {
-        const { specializedStorage } = await import('@/lib/storage');
-        const lastPair =
-          await specializedStorage.models.getLastSelectedModelPair();
-        if (lastPair && lastPair.modelId === modelToUse && lastPair.provider) {
-          effectiveProvider = lastPair.provider;
-        }
-      } catch {
-        /* ignore, fallback to currentProviderName */
+      // The send's destination is the composer's explicit pair, held to the
+      // picker's own rule over the live metadata: a model the user turned off,
+      // a retired id, or a provider the repository no longer carries is
+      // refused here - before any conversation, message, history or key work -
+      // and is never re-pointed at another provider's same-id row or at the
+      // globally last pair.
+      const sendTarget = resolveExplicitSendTarget(
+        useProviderMetaStore.getState().list,
+        { provider: currentProviderName, modelId: selectedModelId },
+      );
+      if (!sendTarget) {
+        if (expectedPhoto)
+          throw new AndroidPhotoSendRejection('recipient_changed');
+        toast.error(t('chatSendError.noModel.title'), {
+          description: t('chatSendError.noModel.description'),
+        });
+        return;
       }
+      const effectiveProvider = sendTarget.provider;
 
       const apiKeyValid = await checkApiKeyValidity(
         effectiveProvider,
@@ -1076,6 +1088,24 @@ export const useChatActions = (
       if (userIdx < 0) return;
       const userMsg = conv.messages[userIdx];
 
+      // The retry replays the conversation's own pair, held to the picker's
+      // own rule over the live metadata, before any version is created: a
+      // model the user turned off, a retired id, or a provider the repository
+      // no longer carries is refused here, and is never re-pointed at another
+      // provider's same-id row or at the composer's current selection.
+      const sendTarget = resolveRetrySendTarget(
+        useProviderMetaStore.getState().list,
+        conv,
+        { provider: currentProviderName, modelId: selectedModelId },
+      );
+      if (!sendTarget) {
+        const { t } = useLocaleStore.getState();
+        toast.error(t('chatSendError.noModel.title'), {
+          description: t('chatSendError.noModel.description'),
+        });
+        return;
+      }
+
       // 版本组信息：如果是第一次重试，建立版本组；否则使用已有版本组
       const groupId = target.version_group_id || userMsg.id;
 
@@ -1114,18 +1144,8 @@ export const useChatActions = (
       await st.addMessage(newVersionMsg);
 
       // 选择 provider/model 与参数（提前获取，供 buildLlmHistory 使用）
-      const modelToUse = conv.model_id;
-      let effectiveProvider = currentProviderName;
-      try {
-        const { specializedStorage } = await import('@/lib/storage');
-        const lastPair =
-          await specializedStorage.models.getLastSelectedModelPair();
-        if (lastPair && lastPair.modelId === modelToUse && lastPair.provider) {
-          effectiveProvider = lastPair.provider;
-        }
-      } catch {
-        /* noop */
-      }
+      const modelToUse = sendTarget.modelId;
+      const effectiveProvider = sendTarget.provider;
 
       // 构建历史（不包含当前被重试的 assistant 内容）
       // 使用统一的 buildLlmHistory 函数，传入 userIdx 作为截止索引
@@ -1249,6 +1269,7 @@ export const useChatActions = (
       currentConversationId,
       currentConversation,
       currentProviderName,
+      selectedModelId,
       sessionParameters,
       notifyStreamStart,
       stopGenerationIdleWatch,

@@ -3,7 +3,7 @@ import React from "react";
 import type { ModelMetadata } from "@/lib/metadata/types";
 import type { ProviderWithStatus } from "@/hooks/useProviderManagement";
 import { ProviderAddModelDialog } from "./ProviderAddModelDialog";
-import { Brain, Workflow, Camera, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import { Brain, Workflow, Camera, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { getModelCapabilities, getStaticModels } from "@/lib/provider/staticModels";
 import {
   getModelCapabilityOverrides,
@@ -13,11 +13,12 @@ import { ProviderModelItem } from "./ProviderModelItem";
 import { toast } from "@/components/ui/sonner";
 import { useTranslation } from "@/i18n/useTranslation";
 import { formatProviderModelCount, formatProviderModelStrategyUpdate, translateProviderModelNotification } from "./providerModelPresentation";
+import { compareModels } from "./modelEnablementPanelPresentation";
+import { useModelListPage } from "./useModelListPage";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { inferStrategyFromModelId, type StrategyValue } from "@/lib/provider/strategyInference";
-import { isNoKeyProvider, NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS } from "@/lib/provider/modelFetchPolicy";
 
 interface ProviderModelListProps {
   provider: ProviderWithStatus;
@@ -41,28 +42,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
 
   const t = useTranslation();
   const rootRef = React.useRef<HTMLDivElement | null>(null);
-
-  const getScroller = () => {
-    let node: HTMLElement | null = rootRef.current;
-    while (node) {
-      const style = window.getComputedStyle(node);
-      const oy = style.overflowY;
-      if (oy === 'auto' || oy === 'scroll') return node;
-      node = node.parentElement;
-    }
-    return (document.scrollingElement as HTMLElement) || document.documentElement;
-  };
-
-  const restoreScroll = (node: HTMLElement, top: number) => {
-    let tries = 0;
-    const maxTries = 30; // ~500ms @ 60fps
-    const tick = () => {
-      if (tries++ >= maxTries) return;
-      if (Math.abs(node.scrollTop - top) > 1) node.scrollTop = top;
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
 
   // Provider 特性
   const isOllama = (provider.name || '').toLowerCase().includes('ollama');
@@ -127,30 +106,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     }
   };
 
-  // —— 刷新模型逻辑（复用于多个按钮位置） ——
-  const refreshModels = async () => {
-    try {
-      const scroller = getScroller();
-      const prevY = scroller.scrollTop;
-      // 冻结列表容器高度，避免布局变化导致的回弹（不再强制锁定滚动事件，减少“跳定位”感）
-      const root = rootRef.current as HTMLElement | null;
-      const prevMinH = root ? root.style.minHeight : '';
-      if (root) root.style.minHeight = `${root.offsetHeight}px`;
-      const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-      await providerModelService.fetchIfNeeded(provider.name, { force: true });
-      const { modelRepository } = await import('@/lib/provider/ModelRepository');
-      const latest = await modelRepository.get(provider.name);
-      toast.success(translateProviderModelNotification('provider.models.refreshed'), { description: formatProviderModelCount(translateProviderModelNotification, latest?.length || 0) });
-      // 轻量回到刷新前的大致位置（一次性），避免“来回拉扯”
-      restoreScroll(scroller, prevY);
-      setTimeout(() => {
-        if (root) root.style.minHeight = prevMinH;
-      }, 300);
-    } catch (e:any) {
-      toast.error(translateProviderModelNotification('provider.models.refreshFailed'), { description: e?.message || String(e) });
-    }
-  };
-
   // 载入策略覆盖，用于回显
   const modelIdsKey = modelsForDisplay.map((m) => m.name).join('\n');
   React.useEffect(() => {
@@ -167,21 +122,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     // modelsForDisplay 用 id 签名，避免同列表新数组引用导致整表重刷
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider.name, modelIdsKey]);
-
-  // 免密（本地）Provider：展开模型列表时静默拉取，2 分钟内不重复
-  React.useEffect(() => {
-    if (!isNoKeyProvider(provider)) return;
-    void (async () => {
-      try {
-        const { providerModelService } = await import('@/lib/provider/services/ProviderModelService');
-        await providerModelService.fetchIfNeeded(provider.name, {
-          minIntervalMs: NO_KEY_MODEL_REFRESH_MIN_INTERVAL_MS,
-        });
-      } catch (e) {
-        console.debug('auto refresh no-key models skipped', e);
-      }
-    })();
-  }, [provider.name, provider.requiresApiKey]);
 
   const renderItem = (model: ModelMetadata) => (
     <div key={model.name} className="flex items-center gap-2 w-full">
@@ -238,53 +178,12 @@ export function ProviderModelList(props: ProviderModelListProps) {
   const [visionOverrides, setVisionOverrides] = React.useState<Record<string, boolean>>({});
   const [searchOpen, setSearchOpen] = React.useState(false);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
-  const listAreaRef = React.useRef<HTMLDivElement | null>(null);
   const listContentRef = React.useRef<HTMLDivElement | null>(null);
   const searchVisible = searchOpen || !!modelSearch.trim();
-
-  const [pageSize, setPageSize] = React.useState(12);
-  const [page, setPage] = React.useState(1);
 
   React.useEffect(() => {
     if (searchVisible) searchRef.current?.focus();
   }, [searchVisible]);
-
-  React.useEffect(() => {
-    const root = rootRef.current;
-    const area = listAreaRef.current;
-    if ((!root && !area) || typeof ResizeObserver === "undefined") return;
-    let raf = 0;
-    const measure = () => {
-      const areaEl = listAreaRef.current;
-      const rootEl = rootRef.current;
-      const contentH = listContentRef.current?.offsetHeight ?? 0;
-      let h = areaEl?.clientHeight ?? 0;
-      // 列表区域若跟着内容收缩，改用根容器剩余高度，避免每页被算成 3 条
-      if (rootEl) {
-        const toolbar = rootEl.firstElementChild as HTMLElement | null;
-        const fromRoot = rootEl.clientHeight - (toolbar?.offsetHeight ?? 0) - 8;
-        const collapsed = h > 0 && contentH > 0 && Math.abs(h - contentH) < 12;
-        if (fromRoot > h + 24 || collapsed) h = Math.max(h, fromRoot);
-      }
-      if (h < 80) return;
-      // 28px 分组标题 + 16px 底部留白，避免最后一条贴边
-      const next = Math.max(1, Math.min(30, Math.floor((h - 44) / 36)));
-      setPageSize((prev) => (prev === next ? prev : next));
-    };
-    const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(measure);
-    });
-    if (area) ro.observe(area);
-    if (root) ro.observe(root);
-    measure();
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [modelsForDisplay.length]);
-
-  React.useEffect(() => { setPage(1); }, [modelSearch, filterThinking, filterTools, filterVision, provider.name]);
 
   React.useEffect(() => {
     let alive = true;
@@ -346,41 +245,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     return 'uncategorized';
   };
 
-  // —— 列表排序：与 Provider 侧保持一致的前端兜底排序 ——
-  const variantOrder: Record<string, number> = { pro: 100, flash: 90, turbo: 80, ultra: 75, mini: 60, nano: 50, instruct: 40, preview: 10 };
-  const extractVersion = (text: string): number => {
-    const m = text.match(/\b(\d+(?:\.\d+)?)/);
-    if (!m) return 0;
-    const v = parseFloat(m[1]);
-    return isFinite(v) ? Math.round(v * 1000) : 0;
-  };
-  const buildKey = (m: ModelMetadata) => {
-    const t = `${(m.label || '').toLowerCase()} ${(m.name || '').toLowerCase()}`;
-    const isLatest = /\blatest\b/.test(t);
-    let variant = 0; for (const [k,w] of Object.entries(variantOrder)) if (t.includes(k)) variant = Math.max(variant, w);
-    const brand = (()=>{
-      const known = ['gemini','gpt','deepseek','qwen','grok','claude','llama','mistral','glm','gemma','kimi','moonshot','yi'];
-      return known.find(k=>t.includes(k)) || '';
-    })();
-    // 首数字版本，优先确保 Gemini 2.5 > 1.5
-    const version = extractVersion(t);
-    // 规模分数（b/m/k）
-    let sizeScore = 0; const ms = t.match(/(\d+(?:\.\d+)?)([bmk])\b/); if (ms) { const num = parseFloat(ms[1]); const unit = ms[2]; const mul = unit==='b'?1_000_000_000:unit==='m'?1_000_000:1_000; sizeScore = isFinite(num)? num*mul:0; }
-    // 修订号
-    let rev = 0; const rv = t.match(/(?:^|[^a-z])([0-9]{2,4})(?:[^a-z]|$)/); if (rv) { const r=parseInt(rv[1]); if (isFinite(r)) rev=r; }
-    return { brand, version, variant, isLatest, sizeScore, rev, lower: t };
-  };
-  const compareModels = (a: ModelMetadata, b: ModelMetadata) => {
-    const ka = buildKey(a); const kb = buildKey(b);
-    if (ka.brand !== kb.brand) return ka.brand.localeCompare(kb.brand);
-    if (ka.version !== kb.version) return kb.version - ka.version;
-    if (ka.variant !== kb.variant) return kb.variant - ka.variant;
-    if (ka.isLatest !== kb.isLatest) return Number(kb.isLatest) - Number(ka.isLatest);
-    if (ka.sizeScore !== kb.sizeScore) return kb.sizeScore - ka.sizeScore;
-    if (ka.rev !== kb.rev) return kb.rev - ka.rev;
-    return ka.lower.localeCompare(kb.lower);
-  };
-
   const filtered = modelsForDisplay.filter((m) => {
     const textOk = (m.label || m.name || '').toLowerCase().includes(modelSearch.toLowerCase());
     if (!textOk) return false;
@@ -393,9 +257,14 @@ export function ProviderModelList(props: ProviderModelListProps) {
   }).sort(compareModels);
 
   const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize) || 1);
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const listPage = useModelListPage(filtered, `${provider.name}|${modelSearch}|${filterThinking}|${filterTools}|${filterVision}`, {
+    rootRef,
+    contentRef: listContentRef,
+    rowHeight: 36,
+    // 28px 分组标题 + 16px 底部留白，避免最后一条贴边
+    spare: 44,
+  });
+  const pageItems = listPage.pageItems;
 
   const groups = new Map<Series, ModelMetadata[]>();
   for (const x of pageItems) {
@@ -404,10 +273,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
     groups.get(series)!.push(x);
   }
   const orderedSeries: Series[] = [...SERIES_ORDER, 'uncategorized'];
-
-  React.useEffect(() => {
-    if (page !== safePage) setPage(safePage);
-  }, [page, safePage]);
 
   return (
     <div ref={rootRef} className="flex flex-col flex-1 min-h-0 h-full overflow-hidden gap-2">
@@ -419,20 +284,20 @@ export function ProviderModelList(props: ProviderModelListProps) {
               <button
                 type="button"
                 className="w-6 h-6 flex items-center justify-center rounded-md disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={listPage.page <= 1}
+                onClick={() => listPage.setPage((p) => Math.max(1, p - 1))}
                 title={t('provider.models.previousPage')}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <span className="px-0.5 h-6 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 min-w-[36px] tabular-nums">
-                {safePage} / {totalPages}
+                {listPage.page} / {listPage.totalPages}
               </span>
               <button
                 type="button"
                 className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={listPage.page >= listPage.totalPages}
+                onClick={() => listPage.setPage((p) => Math.min(listPage.totalPages, p + 1))}
                 title={t('provider.models.nextPage')}
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -536,13 +401,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
               </button>
             </>
           )}
-          <button
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            onClick={refreshModels}
-            title={t('provider.models.refresh')}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
           {isMultiStrategyProvider && modelsForDisplay.length > 0 && (
             <Button
               variant="outline"
@@ -603,7 +461,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
         </div>
       </div>
 
-      <div ref={listAreaRef} className="flex-1 min-h-0 overflow-hidden pb-4">
+      <div ref={listPage.containerRef} className="flex-1 min-h-0 overflow-hidden pb-4">
         {modelsForDisplay && modelsForDisplay.length > 0 ? (
           total === 0 ? (
             <div className="px-1 py-10 text-center">

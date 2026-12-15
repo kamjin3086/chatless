@@ -7,11 +7,17 @@ import { FolderInput, Radio, Search, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModelSelector } from './ModelSelector';
 import { useAndroidChatNavigation } from './androidChatNavigation';
-import { selectSelectableProviders } from '@/lib/provider/modelPickerVisibility';
+import { selectSelectableProviders, hasPickableModels } from '@/lib/provider/modelPickerVisibility';
 import { hasAndroidAuthorizedFolders } from '@/lib/documents/android/androidAuthorizedRoots';
 import { useTranslation } from '@/i18n/useTranslation';
 
-export type ChatSetupState = 'initializing' | 'no_provider' | 'no_model' | 'ready';
+export type ChatSetupState =
+  | 'initializing'
+  | 'no_provider'
+  /** A provider is configured; none of its models are enabled. */
+  | 'nothing_enabled'
+  | 'no_model'
+  | 'ready';
 
 interface ChatEmptyStateProps {
   setupState: ChatSetupState;
@@ -94,13 +100,26 @@ export function ChatEmptyState({ setupState, modelPicker, onStarter }: ChatEmpty
   }
 
   const noProvider = setupState === 'no_provider';
-  const canPickModel = !noProvider && selectSelectableProviders(modelPicker.allMetadata).some(({ models }) => models?.length > 0);
+  const offered = selectSelectableProviders(modelPicker.allMetadata);
+  const canPickModel = !noProvider && offered.some((provider) => hasPickableModels(provider));
+  // Nothing is enabled while a provider is configured: what this user needs is the
+  // choice, not another provider and not a settings page, so the call to action opens
+  // the chooser - the one screen that names the provider waiting for a model.
+  const chooseFirst =
+    canPickModel || (setupState === 'nothing_enabled' && offered.length > 0);
+  const heading = noProvider
+    ? 'chatStarter.noProvider'
+    : setupState === 'nothing_enabled'
+      ? 'chatStarter.nothingEnabled'
+      : canPickModel
+        ? 'chatStarter.noSelection'
+        : 'chatStarter.noModels';
   return (
     <div className="flex flex-col items-center gap-3 px-5 text-center">
       <h2 className="text-xl font-semibold tracking-tight text-foreground">
-        {t(noProvider ? 'chatStarter.noProvider' : canPickModel ? 'chatStarter.noSelection' : 'chatStarter.noModels')}
+        {t(heading)}
       </h2>
-      {canPickModel ? (
+      {chooseFirst ? (
         <ModelSelector {...modelPicker} setupLabel={t('chatStarter.chooseModel')} />
       ) : androidNavigation ? (
         <Button onClick={() => androidNavigation.openModelSettings(noProvider)}>
