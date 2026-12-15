@@ -85,7 +85,6 @@ const renderCompactDetail = () => {
     .mockReturnValueOnce([false, vi.fn()]) // providerPickerOpen
     .mockReturnValueOnce([null, vi.fn()]) // lastUsedPair
     .mockReturnValueOnce([h.providerName, vi.fn()]) // openProviderName
-    .mockReturnValueOnce([false, vi.fn()]) // exportingLogs
     .mockReturnValueOnce(['', vi.fn()]) // searchQuery
     .mockReturnValueOnce(['all', vi.fn()]) // statusFilter
     .mockReturnValueOnce([[h.providerName], vi.fn()]); // orderedNames

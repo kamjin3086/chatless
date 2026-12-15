@@ -27,7 +27,7 @@ const STRATEGY_OPTIONS: Array<{ value: Exclude<Strategy, 'default' | 'auto'>; la
 const FIELD_CLASS = "w-full h-10 px-3 rounded-md border border-slate-200/70 dark:border-slate-700/70 bg-white dark:bg-slate-800/60 text-sm sm:h-8 sm:px-2.5 sm:text-xs focus:outline-none focus:ring-1 focus:ring-blue-500/40 focus:border-blue-400/50 transition-colors hover:border-slate-300 dark:hover:border-slate-600";
 const FIELD_LABEL_CLASS = "mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400 sm:hidden";
 
-export function ProviderAddModelDialog({ providerName, onAdded }: { providerName: string; onAdded?: () => void }) {
+export function ProviderAddModelDialog({ providerName, onAdded, compact }: { providerName: string; onAdded?: () => void; compact?: boolean }) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Row[]>([{ id: '', label: '', strategy: 'default' }]);
@@ -79,7 +79,14 @@ export function ProviderAddModelDialog({ providerName, onAdded }: { providerName
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="h-8 px-3 text-xs rounded-lg">{t('provider.models.add')}</Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={cn('h-8 px-3 text-xs rounded-lg', compact && 'h-11 px-4 text-[13px] rounded-xl')}
+        >
+          {t('provider.models.add')}
+        </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-h-none sm:overflow-visible sm:max-w-[720px] border-slate-200/80 dark:border-slate-700/80 shadow-lg">
         <DialogHeader className="border-b border-slate-200/60 dark:border-slate-700/60 pb-3">

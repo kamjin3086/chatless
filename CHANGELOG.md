@@ -4,7 +4,13 @@
 
 ### zh-CN
 
+- 手机端新增「设置」界面：左侧用图标在「模型」「技能」「日志」之间切换，返回键回到打开它的地方，下次打开还停在你上次看的分页。此前手机上没有任何地方能看到技能——模型会读随应用安装的内置技能，机主却看不到有哪些、也关不掉自己装的。技能点开可以看正文；随应用安装的技能标着"内置"并说明它没有停用一说，标题按界面语言显示、完整换行，不再被截成半句英文；行底下不再摆着整段说明，点行尾的提示图标才给一句口语化的交代（模型读的仍是原来那份 frontmatter）。抽屉右上角的齿轮现在进的是这个设置。
+
+- 手机设置界面重做了一遍观感：三个分页共用一套标题行、说明行和行卡样式，暗色模式下不再是黑底白框的空心卡片；模型服务列表与技能列表同一套行样式与按钮，服务详情里的「返回模型服务」也走了翻译。原来飘在模型页右下角的「日志导出」悬浮按钮取消，改为设置面里的「日志」一节——手机不接电脑时把现场带出去的那条路，如今有自己的位置和一句说明。
+
 - 手机端新增两项内置技能：附加文件夹的工作方式，以及如何整理手机上下载的东西。此前每一轮对话都要带上整套 Android 使用说明（约 2400 字），现在常驻的只有几条必须知道的平台事实（约 600 字），其余经验按需在 `skill__guide` 里读取；文件工具的说明与失败提示也精简到参数契约和下一步。内置技能没有开关，随应用版本一起更新，用户安装的 skill 不受影响。
+
+- 手机端的服务详情页（点开一家模型服务后的那一屏）按手机尺寸重排：服务地址与 API 密钥改成上下两栏、整行可点，按钮从 24px 换到 44dp；模型列表的筛选（思考 / 工具 / 视觉）与刷新、批量、添加改成带文字的按钮并允许换行（手机上没有悬停，光图标配提示词没用）；模型名过长时折行显示而不是被省略号砍掉；模型行上的体检按钮不再悬停才出现。
 
 - 哪些模型可用现在由用户勾选：聊天页模型下拉里的**管理模型**（手机上点提供商那一行的“已启用 N / 共 M”）打开**选择模型**面板，勾选、全选、反选都即时写入；关掉一个模型只是关掉它，各自的命名、请求策略、参数与模型级密钥都留着，重新勾上还是原来那一套。正在用它发送的会话改为未选择模型，全局默认一并清除，其他会话的选择不动。
 - 模型列表不再自己刷新：打开模型下拉、进入设置的模型列表、检查连接都不会悄悄拉取一次；要新列表就点面板里的**立即更新**。新拉到的模型默认未勾选。端点不再提供的模型会被连同附属记录移除；一次要移除超过 20 个或超过列表一半时先弹**确认移除这些模型**，确认前那些行标着“远端已下线”留在列表里。
@@ -27,7 +33,13 @@
 
 ### en-US
 
+- The phone has a Settings screen, with an icon rail on the left switching between Models, Skills and Logs; Back returns to wherever it was opened from, and the next opening comes back to the section you left. Before this there was nowhere on a phone to see skills at all: the model read the guides that ship with the app while the person holding the phone could not see which existed or switch off one they had installed. A skill opens to its full text; one that ships with the app carries a built-in mark, says why it has no off switch, and is titled in the interface language so the name reads in full instead of being cut off mid-English-sentence. What a guide covers is one plain sentence behind the info control at the end of the row, not a paragraph under every title (the model still reads the name and description written in the skill's own frontmatter). The gear in the conversation drawer now opens Settings.
+
+- The phone's settings got a visual pass: the three sections now share one header, hint and row style, a dark theme no longer draws hollow white outlines around every card, and the provider list uses the same rows and buttons as the skill list. The "back to providers" label is translated. The floating "Export logs" pill that used to sit over the model list is gone: log export now has a Logs section of its own, with the sentence that says what it is for.
+
 - The phone ships two built-in skills: how to work with a folder the user attached, and how to tidy up what is on the device. Every step used to carry the whole Android instruction set (about 2,400 characters); what stays always-on is the handful of platform facts a model cannot infer (about 600), and the operational know-how is now read on demand through `skill__guide`. Folder tool descriptions and rejection messages were trimmed to the parameter contract and the next step to match. Built-in skills have no toggle and travel with the app version; skills you install are unaffected.
+
+- The provider detail on a phone - the screen behind one provider in the list - is laid out for the phone: address and API key stack as full-width tappable rows with 44dp controls, the model toolbar's filters (reasoning / tools / vision) plus refresh, batch and add are labelled buttons that wrap instead of an icon row clipped at the edge, a long model id wraps rather than ending in an ellipsis, and the per-model health check no longer waits for a hover a phone never sends.
 
 - The phone's four server names (`android_countdown`, `android_document`, `android_photos`, `android_directory`) are now reserved by built-in capabilities on every platform, instead of three of them. A desktop MCP server configured under one of those names is renamed to `..._external` at save, import and load time, and keeps working under the new name.
 

@@ -55,10 +55,17 @@ describe('Android chat Back after the native IME is dismissed', () => {
   });
 
   it.each(['chat', 'conversations'] as const)(
-    'returns from model settings to %s',
+    'leaves settings from any section back to %s',
     (from) => {
+      // A section is a tab inside one surface, not a screen to escape from: Back on the skills
+      // list leaves settings, it does not walk back to the models list first.
       expect(
-        pressBack({ surface: 'models', from, addProvider: false }),
+        pressBack({
+          surface: 'settings',
+          section: 'skills',
+          from,
+          addProvider: false,
+        }),
       ).toMatchObject({
         handled: true,
         next: { surface: from },
