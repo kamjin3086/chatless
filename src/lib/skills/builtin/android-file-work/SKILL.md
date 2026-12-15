@@ -22,12 +22,19 @@ URI or drive letter.
 
 Call `android_directory__inventory` with no arguments first when you do not know what is
 here. It lists every authorized folder with its entries, nested folders included, and every
-entry carries its `path` under its folder.
+entry carries its `path` under the scanned folder and the `parentHandle` of the folder
+holding it, so the direct children of a folder are the entries whose `parentHandle` is
+that folder's `handle`.
 
 To look inside one subfolder, pass `under` with the name path from that listing (`合同/2024`)
 or a folder handle from an earlier result. A name that matches nothing answers with the
 subfolders that do exist - use one of those rather than guessing another spelling. A wrong
 `root` answers the same way with the folders that are authorized.
+
+A scan that used `under` answers with that same `under`, and every path in the answer is
+relative to that folder, not to the top of it: to read, rename or move `Alpha/2024` from a
+scan of `Projects`, pass `Projects/Alpha/2024`. If you scanned by handle, look up the full
+name path before acting; never prefix a path with a handle.
 
 Filters (`nameContains`, `mimeType`, size and date bounds) are applied while the folder is
 walked, so they work on folders of any size.
@@ -70,18 +77,23 @@ folders along the way, so "save the weekly note into 笔记/2026" is one call.
 
 `android_directory__rename` and `android_directory__move` work on the same name paths and
 need the write grant too. `rename` takes a bare new name; `move` takes a destination folder
-and creates missing folders. `EXISTS` on either means something already sits at that name -
-ask rather than replacing silently.
+and creates missing folders. `move`'s `to` is a folder path from the top of the authorized
+folder, never from the source parent. `""` or omitted means the root itself. For a file at
+`Projects/notes.txt`, use `Projects/Beta` for its sibling folder or `./Beta` for the Beta
+folder directly under the root. Report the final `to` from the receipt. `EXISTS` on either means
+something already sits at that name - ask rather than replacing silently.
 
 ## When a call fails
 
 The message names the next step, and the codes mean what they say: `INVALID_ROOT` and
-`INVALID_UNDER` are parameter shape (a name, not a path); `ROOT_NOT_FOUND` and
-`SUBFOLDER_NOT_FOUND` come with the names that do exist; `INVALID_PATH`, `NO_SUCH_FILE`,
-`NOT_A_FILE` and `IS_A_FOLDER` mean the name path is wrong, usually one level off - check
-one level with `inventory` rather than retrying the same guess; `ROOT_REQUIRED` means
-several folders are authorized and you must pick one; `DIRECTORY_NOT_SELECTED` and
-`DIRECTORY_ACCESS_LOST` are the user's to fix, by attaching or reselecting the folder.
+`INVALID_UNDER` are parameter shape (a name, not a path); `INVALID_TO` and `AMBIGUOUS_TO`
+are the move destination - a folder path from the top of the folder, never a bare name
+beside a nested file; `ROOT_NOT_FOUND` and `SUBFOLDER_NOT_FOUND` come with the names that
+do exist; `INVALID_PATH`, `NO_SUCH_FILE`, `NOT_A_FILE` and `IS_A_FOLDER` mean the name
+path is wrong, usually one level off - check one level with `inventory` rather than
+retrying the same guess; `ROOT_REQUIRED` means several folders are authorized and you
+must pick one; `DIRECTORY_NOT_SELECTED` and `DIRECTORY_ACCESS_LOST` are the user's to
+fix, by attaching or reselecting the folder.
 
 Never invent a path. Never retry a call that just failed with the same arguments. If the
 folder you need is not here, say which folder you need and ask the user to attach it.

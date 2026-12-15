@@ -274,7 +274,7 @@ export const ANDROID_DIRECTORY_MOVE: McpTool = {
           type: 'string',
           maxLength: 240,
           description:
-            'Destination folder as a name path, e.g. "报告/2026". Empty or omitted means the top of the authorized folder.',
+            'Destination folder as a name path from the top of the authorized folder ("" or omitted = the top), e.g. "报告/2026"; "./报告" selects 报告 directly under the root. A bare name from a nested file is refused: give the full path.',
         },
       },
       required: ['under'],
