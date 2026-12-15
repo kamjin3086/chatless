@@ -190,6 +190,42 @@ export function normalizeUnderName(value: unknown): string | undefined {
   return text.length > 240 ? undefined : text;
 }
 
+type MoveDestination =
+  | { to: string }
+  | { invalid: true }
+  | { ambiguous: true; parent: string; name: string };
+
+/**
+ * `to` of a move is a folder path from the top of the authorized folder - the basis the
+ * device walks from - never relative to the moved file's own parent, where a bare name
+ * cannot say which of two folders it means and the device would silently read the top
+ * one. Only "" or no value means the top; "./name" says the top on purpose. The texts the
+ * device itself reads as empty ("null", "undefined", a bare "/") are refused here rather
+ * than passed down as a silent move to the top.
+ */
+function moveDestination(raw: unknown, under: string): MoveDestination {
+  if (raw === undefined || raw === '') return { to: '' };
+  if (typeof raw !== 'string') return { invalid: true };
+  const text = normalizeUnderName(raw);
+  if (!text) return { invalid: true };
+  const atTop = text.startsWith('./');
+  const path = atTop ? text.slice(2) : text;
+  if (!path || /^(null|undefined)$/i.test(path)) return { invalid: true };
+  if (
+    path
+      .split('/')
+      .some((segment) => !segment || segment === '.' || segment === '..')
+  )
+    return { invalid: true };
+  if (!atTop && !path.includes('/') && under.includes('/'))
+    return {
+      ambiguous: true,
+      parent: under.slice(0, under.lastIndexOf('/')),
+      name: path,
+    };
+  return { to: path };
+}
+
 function parseFilters(args: Record<string, unknown>): Filters | undefined {
   if (Object.keys(args).some((key) => !allowedKeys.includes(key))) return;
   const { mimeType, groupBy, nameContains } = args;
@@ -399,7 +435,8 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
     extra: Record<string, unknown> = {},
     paged = false,
   ): Promise<
-    { failed: true; result: unknown } | { failed: false; receipt: Inventory }
+    | { failed: true; result: unknown }
+    | { failed: false; receipt: Inventory; underArg: string }
   > {
     const parsed = this.arguments(invocation);
     if ('failure' in parsed) return { failed: true, result: parsed.failure };
@@ -416,7 +453,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       parsed.underArg,
     );
     if (problem) return { failed: true, result: problem };
-    return { failed: false, receipt: answer };
+    return { failed: false, receipt: answer, underArg: parsed.underArg };
   }
 
   /**
@@ -542,7 +579,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       case 'read_only':
         return failure(
           'FOLDER_IS_READ_ONLY',
-          'That folder was authorized for reading only. Ask the user to turn writing on for it (附件 → 已授权文件夹 → 开启写入); until then nothing can be written there.',
+          'That folder was authorized for reading only. Ask the user to turn writing on for it (附件 → 已授权文件夹 → 开启写入).',
         );
       case 'is_a_folder':
         return failure(
@@ -609,7 +646,6 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
     const args = invocation.args ?? {};
     const under = normalizeUnderName(args.under);
     const rootArg = normalizeRootName(args.root);
-    const to = normalizeUnderName(args.to) ?? '';
     if (under === undefined || !under)
       return failure(
         'INVALID_PATH',
@@ -617,8 +653,21 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       );
     if (rootArg === undefined)
       return failure('INVALID_ROOT', '`root` names one authorized folder.');
+    const destination = moveDestination(args.to, under);
+    if ('invalid' in destination)
+      return failure(
+        'INVALID_TO',
+        '`to` is a folder path inside the authorized folder; "" means its top.',
+      );
+    if ('ambiguous' in destination) {
+      const { parent, name } = destination;
+      return failure(
+        'AMBIGUOUS_TO',
+        `Pass "${parent}/${name}" for the sibling folder, or "./${name}" for the top.`,
+      );
+    }
     return this.relocate('move_android_directory', invocation, rootArg, under, {
-      to,
+      to: destination.to,
     });
   }
 
@@ -641,15 +690,20 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
         : receipt?.status === 'moved'
           ? 'moved'
           : '';
-    if (done)
+    if (done) {
+      const at =
+        typeof receipt?.to === 'string' && receipt.to ? receipt.to : '';
       return {
         ok: true,
         [done]: true,
         path: receipt?.path,
         to: receipt?.to,
         directory: receipt?.directory,
-        hint: `Tell the user the ${receipt?.directory ? 'folder' : 'file'} is now at ${receipt?.to}.`,
+        hint: at
+          ? `Tell the user the ${receipt?.directory ? 'folder' : 'file'} is now at ${at}; quote this receipt's path, not one rebuilt from the old name.`
+          : `The device ${done === 'moved' ? 'moved' : 'renamed'} the ${receipt?.directory ? 'folder' : 'file'} but did not report its new path. Do not guess one; list the folder to see where it went.`,
       };
+    }
     if (receipt?.status === 'exists')
       return failure(
         'EXISTS',
@@ -687,7 +741,15 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       return failure('DIRECTORY_UNAVAILABLE', 'Unreachable.');
     const sections = this.sectionsOf(receipt);
     const entries: (Entry & { folderName: string })[] = [];
-    const folders: { handle: string; name: string; folderName: string }[] = [];
+    const folders: {
+      handle: string;
+      name: string;
+      folderName: string;
+      /** Name path under the scanned folder, as the device emitted it. */
+      path?: string;
+      /** The handle of the folder holding this one; its direct children share it. */
+      parentHandle: string;
+    }[] = [];
     const omissions: (Omission & { folderName?: string })[] = [];
     const groups: Group[] = [];
     for (const section of sections) {
@@ -705,6 +767,8 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
             handle: entry.handle,
             name: entry.name,
             folderName,
+            path: entry.path,
+            parentHandle: entry.parentHandle,
           })),
       );
       entries.push(
@@ -716,15 +780,26 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
     const totals = (receipt.totals ?? sections[0]?.totals) as
       | Totals
       | undefined;
+    // A scan with `under` lists paths relative to that folder, not to the top: the answer
+    // says which folder that was, so a later call can rebuild the full name path.
+    const hint = [
+      scanned.underArg
+        ? `These paths are relative to the folder you scanned with \`under\`: to read, rename or move one, use its full name path from the authorized root. Prefix the listed path with the scanned name path, never a handle.`
+        : undefined,
+      coverageHint(totals, 'list'),
+    ]
+      .filter(Boolean)
+      .join(' ');
     return {
       ok: true,
       folder: sections[0].folder,
+      ...(scanned.underArg ? { under: scanned.underArg } : {}),
       folders,
       entries,
       groups,
       totals,
       omissions,
-      hint: coverageHint(totals, 'list'),
+      hint: hint || undefined,
       unknownMetadata: totals?.unknownMetadata ?? 0,
     };
   }

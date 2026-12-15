@@ -16,12 +16,20 @@ vi.mock('@/lib/utils/fileOpener', () => ({
 vi.mock('@/lib/filesystemAllowlist/displayPathAliases', () => ({
   resolveAliasPath: ({ path }: { path: string }) => path,
 }));
+// Render the text/card inputs so tests can assert what the block actually shows;
+// a null mock would hide the exact text-loss regression these tests guard.
 vi.mock('@/components/chat/MessageTextContent', () => ({
-  MessageTextContent: () => null,
+  MessageTextContent: ({ text }: { text: string }) =>
+    createElement('span', null, text),
 }));
 vi.mock('@/components/chat/ThinkingBar', () => ({ ThinkingBar: () => null }));
 vi.mock('@/components/chat/ToolCallGroup', () => ({
-  ToolCallGroup: () => null,
+  ToolCallGroup: ({ cards }: { cards: Array<{ id: string }> }) =>
+    createElement(
+      'div',
+      { 'data-tool-group': cards.length },
+      cards.map((card) => card.id).join(','),
+    ),
 }));
 vi.mock('@/components/ui/FoldingLoader', () => ({ default: () => null }));
 vi.mock('@/components/chat/FileHistoryPopover', () => ({
@@ -85,4 +93,62 @@ describe('AIMessageBlock chatMessage localization', () => {
       expect(html).toContain(detectingLabel);
     },
   );
+});
+
+describe('AIMessageBlock keeps visible text after tool cards', () => {
+  const card = (id: string) =>
+    ({
+      kind: 'toolCard',
+      id,
+      server: 'android_document',
+      tool: 'search',
+      args: { query: 'answer' },
+      status: 'success',
+      messageId: 'msg-1',
+    }) as const;
+
+  it('renders a short final answer that follows a single tool card', () => {
+    const answer = '根据文档，答案是42。';
+    const html = renderBlock('zh', {
+      segments: [
+        { kind: 'think', text: '先搜索文档。' },
+        { kind: 'text', text: '' },
+        card('card-1'),
+        { kind: 'text', text: answer },
+      ],
+    });
+    expect(html).toContain(answer);
+  });
+
+  it('keeps whitespace-only text from splitting the card group and still renders the short answer', () => {
+    const answer = '短答案：42。';
+    const html = renderBlock('zh', {
+      segments: [
+        { kind: 'text', text: '' },
+        card('card-1'),
+        { kind: 'text', text: '  \n ' },
+        card('card-2'),
+        { kind: 'text', text: answer },
+      ],
+    });
+    expect(html).toContain('data-tool-group="2"');
+    expect(html).toContain('card-1,card-2');
+    expect(html).toContain(answer);
+  });
+
+  it('renders an answer that opens with a Chinese transition phrase', () => {
+    const answer = '好的，文档里写的是42。';
+    const html = renderBlock('zh', {
+      segments: [card('card-1'), { kind: 'text', text: answer }],
+    });
+    expect(html).toContain(answer);
+  });
+
+  it('renders a long answer after a card exactly once', () => {
+    const answer = '根据文档内容可以确认，' + '答案是42。'.repeat(15);
+    const html = renderBlock('zh', {
+      segments: [card('card-1'), { kind: 'text', text: answer }],
+    });
+    expect(html.split(answer).length - 1).toBe(1);
+  });
 });

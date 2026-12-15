@@ -601,4 +601,242 @@ describe('Android directory tool scope', () => {
     expect(mocks.connectRemote).not.toHaveBeenCalled();
     expect(mocks.ask).not.toHaveBeenCalled();
   });
+
+  it('keeps where each folder sits, so a nested one is told from a sibling and inspected by its path', async () => {
+    // The scan basis is the folder `under` names: the device builds every entry path from
+    // that folder, so the scanned folder's own name never appears in a path below it -
+    // `QA82129/Alpha/2024` is listed as `Alpha/2024` under a scan of `QA82129`.
+    const scanned = { handle: 'qa-handle', name: 'QA82129' };
+    const dir = (
+      handle: string,
+      name: string,
+      path: string,
+      parentHandle: string,
+    ) => ({
+      handle,
+      name,
+      kind: 'directory',
+      path,
+      parentHandle,
+      mimeType: null,
+      sizeBytes: null,
+      modifiedAt: null,
+    });
+    mocks.invoke.mockResolvedValue({
+      status: 'ready',
+      folder: scanned,
+      entries: [
+        dir('alpha-handle', 'Alpha', 'Alpha', scanned.handle),
+        dir('y2024-handle', '2024', 'Alpha/2024', 'alpha-handle'),
+        dir('beta-handle', 'Beta', 'Beta', scanned.handle),
+        {
+          handle: 'note-handle',
+          name: 'notes.txt',
+          kind: 'file',
+          path: 'Alpha/2024/notes.txt',
+          parentHandle: 'y2024-handle',
+          mimeType: 'text/plain',
+          sizeBytes: 12,
+          modifiedAt: 3,
+        },
+      ],
+      omissions: [],
+      groups: [],
+      totals: { ...totals, matched: 4, scanned: 4, files: 1, directories: 3 },
+    });
+    const result = (await run({
+      tool: 'inventory',
+      args: { under: 'QA82129' },
+    })) as {
+      ok?: boolean;
+      under?: string;
+      folders: {
+        handle: string;
+        name: string;
+        folderName: string;
+        path?: string;
+        parentHandle: string;
+      }[];
+      entries: { name: string; path?: string; parentHandle?: string }[];
+      hint?: string;
+    };
+    expect(result.ok).toBe(true);
+    // The basis is stated in the answer, not implied: every path below is relative to it.
+    expect(result.under).toBe('QA82129');
+    // Folders keep the fields that say where they sit, next to the ones they always had.
+    expect(result.folders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          handle: 'alpha-handle',
+          name: 'Alpha',
+          folderName: 'QA82129',
+          path: 'Alpha',
+          parentHandle: 'qa-handle',
+        }),
+        expect.objectContaining({
+          name: '2024',
+          path: 'Alpha/2024',
+          parentHandle: 'alpha-handle',
+        }),
+        expect.objectContaining({
+          name: 'Beta',
+          path: 'Beta',
+          parentHandle: 'qa-handle',
+        }),
+      ]),
+    );
+    // Direct children of the scanned folder hold its handle as parentHandle: Alpha and Beta
+    // are its children, and 2024 belongs to Alpha, not to the top.
+    expect(
+      result.folders
+        .filter((f) => f.parentHandle === 'qa-handle')
+        .map((f) => f.name)
+        .sort(),
+    ).toEqual(['Alpha', 'Beta']);
+    // Files keep their shape and the paths they were listed with.
+    expect(result.entries).toEqual([
+      expect.objectContaining({
+        name: 'notes.txt',
+        path: 'Alpha/2024/notes.txt',
+        parentHandle: 'y2024-handle',
+      }),
+    ]);
+    // The hint says what the relative basis means for the next call.
+    expect(String(result.hint)).toContain('relative to the folder');
+    // Inspecting a nested folder takes the full name path: the scanned folder plus the path.
+    await run({ tool: 'inventory', args: { under: 'QA82129/Alpha/2024' } });
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'inventory_android_directory',
+      expect.objectContaining({ under: 'QA82129/Alpha/2024' }),
+    );
+  });
+
+  it('refuses a move destination the device would silently read as the top', async () => {
+    mocks.ask.mockResolvedValue({
+      approved: true,
+      decision: 'once',
+      revision: 0,
+    });
+    // The device reads "", "null", "undefined" and a bare "/" as the top of the folder, and
+    // ".." steps out of it: none of these may reach the device as a silent move to the top.
+    const cases: [unknown, string][] = [
+      [5, 'a number'],
+      [null, 'null'],
+      ['null', 'the text the device reads as empty'],
+      ['Undefined', 'in any casing'],
+      ['/', 'a slash that normalizes to nothing'],
+      ['.', 'the current folder, which is not a name'],
+      ['./', 'a root marker with nothing after it'],
+      ['./null', 'a root marker hiding the text the device reads as empty'],
+      ['../Beta', 'a step out of the folder'],
+      ['报告/../../x', 'a step out mid-path'],
+      ['/etc/passwd', 'an absolute path'],
+      ['a//b', 'an empty segment'],
+    ];
+    for (const [to, why] of cases) {
+      const result = (await run({
+        tool: 'move',
+        args: { under: 'QA82129/notes.txt', to },
+      })) as { error?: { code?: string } };
+      expect(result.error?.code, `to=${why}`).toBe('INVALID_TO');
+    }
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('refuses a bare destination beside a nested file and names both ways to pass it', async () => {
+    mocks.ask.mockResolvedValue({
+      approved: true,
+      decision: 'once',
+      revision: 0,
+    });
+    // `to` is a path from the top of the authorized folder, so a bare "Beta" beside
+    // QA82129/notes.txt cannot say whether the sibling or the top one is meant, and the
+    // device would silently read the top one. The refusal has to name both resolutions.
+    const result = (await run({
+      tool: 'move',
+      args: { under: 'QA82129/notes.txt', to: 'Beta' },
+    })) as { error?: { code?: string; message?: string } };
+    expect(result.error?.code).toBe('AMBIGUOUS_TO');
+    expect(result.error?.message).toContain('QA82129/Beta');
+    expect(result.error?.message).toContain('./Beta');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('takes the top on purpose and a full destination path as written', async () => {
+    mocks.ask.mockResolvedValue({
+      approved: true,
+      decision: 'once',
+      revision: 0,
+    });
+    mocks.invoke.mockResolvedValue({
+      status: 'moved',
+      path: 'QA82129/notes.txt',
+      to: 'Beta/notes.txt',
+    });
+    // "./Beta" says the top on purpose, so the marker comes off and the device gets "Beta".
+    expect(
+      await run({
+        tool: 'move',
+        args: { under: 'QA82129/notes.txt', to: './Beta' },
+      }),
+    ).toMatchObject({ ok: true, moved: true });
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'move_android_directory',
+      expect.objectContaining({ under: 'QA82129/notes.txt', to: 'Beta' }),
+    );
+    // A full path from the top is taken as written.
+    await run({
+      tool: 'move',
+      args: { under: 'QA82129/notes.txt', to: 'QA82129/Beta' },
+    });
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'move_android_directory',
+      expect.objectContaining({ to: 'QA82129/Beta' }),
+    );
+    // "" is the agreed way to say the top, and stays that way.
+    await run({ tool: 'move', args: { under: 'QA82129/notes.txt', to: '' } });
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'move_android_directory',
+      expect.objectContaining({ to: '' }),
+    );
+    // No `to` at all is the other agreed way to say the top.
+    mocks.invoke.mockClear();
+    await run({ tool: 'move', args: { under: 'QA82129/notes.txt' } });
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      'move_android_directory',
+      expect.objectContaining({ to: '' }),
+    );
+  });
+
+  it('quotes the device receipt for where the file ended up, and never invents one', async () => {
+    mocks.ask.mockResolvedValue({
+      approved: true,
+      decision: 'once',
+      revision: 0,
+    });
+    mocks.invoke.mockResolvedValue({
+      status: 'moved',
+      path: '发票-一月.txt',
+      to: '发票/一月.txt',
+    });
+    const done = (await run({
+      tool: 'move',
+      args: { under: '发票-一月.txt', to: '发票' },
+    })) as { path?: string; to?: string; hint?: string };
+    // The receipt keeps the old path and the device's own destination.
+    expect(done.path).toBe('发票-一月.txt');
+    expect(done.to).toBe('发票/一月.txt');
+    // The hint points at the receipt instead of letting the model rebuild a path.
+    expect(String(done.hint)).toContain('发票/一月.txt');
+    expect(String(done.hint)).toContain('receipt');
+    // A receipt without the destination must not become a made-up "now at".
+    mocks.invoke.mockResolvedValue({ status: 'moved', path: '发票-一月.txt' });
+    const bare = (await run({
+      tool: 'move',
+      args: { under: '发票-一月.txt', to: '发票' },
+    })) as { to?: string; hint?: string };
+    expect(bare.to).toBeUndefined();
+    expect(String(bare.hint)).not.toContain('undefined');
+    expect(String(bare.hint)).toContain('did not report');
+  });
 });
