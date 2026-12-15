@@ -388,26 +388,26 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
 
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <Camera />视觉能力
+                <Camera />{t('provider.models.visionCapability')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-52">
                 {/* 名字推断认不出本地服务上的视觉模型，也没法推翻误判，这里让人接手。 */}
                 <DropdownMenuItem
                   onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', null)}
                 >
-                  <span className="flex-1">跟随自动判断</span>
+                  <span className="flex-1">{t('provider.models.visionFollowAuto')}</span>
                   {visionOverride === null && <Check className="w-3.5 h-3.5 text-blue-500" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', true)}
                 >
-                  <span className="flex-1">支持视觉（可发图片）</span>
+                  <span className="flex-1">{t('provider.models.visionCanSendImages')}</span>
                   {visionOverride === true && <Check className="w-3.5 h-3.5 text-blue-500" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', false)}
                 >
-                  <span className="flex-1">不支持视觉</span>
+                  <span className="flex-1">{t('provider.models.visionNoSupport')}</span>
                   {visionOverride === false && <Check className="w-3.5 h-3.5 text-blue-500" />}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>

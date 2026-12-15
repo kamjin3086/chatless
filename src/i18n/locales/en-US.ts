@@ -94,6 +94,7 @@ const enUS: TranslationDict = {
   'chatStarter.noProvider': 'Add a provider to start chatting',
   'chatStarter.noSelection': 'Choose a model for this conversation',
   'chatStarter.noModels': 'No models available',
+  'chatStarter.nothingEnabled': 'No models are enabled yet',
   'chatStarter.addProvider': 'Add provider',
   'chatStarter.chooseModel': 'Choose model',
   'chatStarter.manageModels': 'Manage models',
@@ -112,10 +113,37 @@ const enUS: TranslationDict = {
   'modelChooser.noModels': 'No models available',
   'modelChooser.noRecentModels': 'No recently used models',
   'modelChooser.modelId': 'Model ID',
+  'modelChooser.setDefault': 'Set as default',
+  'modelChooser.clearDefault': 'Clear default',
+  'modelChooser.defaultMarker': 'Default',
   'modelChooser.defaultCleared': 'Default model cleared',
   'modelChooser.defaultSet': '{0} set as the default model',
-  'modelChooser.refreshed': 'Model list refreshed',
-  'modelChooser.refreshFailed': 'Could not refresh the model list',
+  'modelEnablement.cleared.one':
+    'Turned off {0} model; the selection that used it is cleared',
+  'modelEnablement.cleared.other':
+    'Turned off {0} models; the selections that used them are cleared',
+  'modelEnablement.panel.title': 'Choose models',
+  'modelEnablement.panel.count': 'Enabled {0} of {1}',
+  'modelEnablement.panel.selectAll': 'Select all',
+  'modelEnablement.panel.selectNone': 'Select none',
+  'modelEnablement.panel.invert': 'Invert',
+  'modelEnablement.panel.retired': 'No longer offered',
+  'modelEnablement.panel.refresh': 'Refresh now',
+  'modelEnablement.panel.lastUpdated': 'Last updated {0}',
+  'modelEnablement.panel.neverUpdated': 'Never updated',
+  'modelEnablement.panel.onlyUnticked': 'Show unchecked only',
+  'modelEnablement.refresh.failed':
+    'Refresh failed; the model list is unchanged',
+  'modelEnablement.refresh.empty':
+    'The endpoint returned no models, so the list is unchanged',
+  'modelEnablement.refresh.throttled': 'Just refreshed; try again in a moment',
+  'modelEnablement.refresh.removed.one':
+    'Removed {0} model the endpoint no longer offers',
+  'modelEnablement.refresh.removed.other':
+    'Removed {0} models the endpoint no longer offers',
+  'modelEnablement.confirm.title': 'Remove these models?',
+  'modelEnablement.confirm.description':
+    'The {1} endpoint no longer offers {0} models. Confirming removes them with their label, strategy, parameters and capability overrides; cancelling leaves them in the list until the next refresh.',
   'toolApproval.title': 'Tool approvals',
   'toolApproval.scope':
     'Choose when Chatless must ask before running tools in this conversation.',
@@ -1226,8 +1254,6 @@ const enUS: TranslationDict = {
   'provider.models.overridesCleared': 'Cleared strategy overrides for {0}',
   'provider.models.clearOverridesFailed':
     'Could not clear the strategy overrides',
-  'provider.models.refreshed': 'Model list refreshed',
-  'provider.models.refreshFailed': 'Could not refresh the model list',
   'provider.models.deleted': 'Model deleted',
   'provider.models.uncategorized': 'Uncategorized',
   'provider.models.title': 'Models',
@@ -1241,12 +1267,10 @@ const enUS: TranslationDict = {
   'provider.models.reasoningShort': 'Reasoning',
   'provider.models.toolsShort': 'Tools',
   'provider.models.visionShort': 'Vision',
-  'provider.models.refreshShort': 'Refresh',
   'provider.models.closeSearch': 'Close search',
   'provider.models.filterReasoning': 'Show only reasoning models',
   'provider.models.filterTools': 'Show only models with tool calling',
   'provider.models.filterVision': 'Show only vision models',
-  'provider.models.refresh': 'Refresh model list',
   'provider.models.exitBatch': 'Exit batch',
   'provider.models.batch': 'Batch',
   'provider.models.chooseStrategy': 'Choose a strategy',
@@ -2102,7 +2126,6 @@ const enUS: TranslationDict = {
   'androidChat.conversations': 'Conversations',
   'androidChat.noModels': 'No matching models',
   'androidChat.providers': 'Providers',
-  'androidChat.backToProviders': 'Back to providers',
   'androidChat.recentModels': 'Recently used',
   'androidChat.searchConversations': 'Search conversations',
   'androidChat.searchModels': 'Search models or providers',
@@ -2208,6 +2231,13 @@ const enUS: TranslationDict = {
   'androidPhoto.acquiring': 'Opening photo…',
   'androidPhoto.unreadable':
     'Could not prepare this photo. Try taking or choosing a different or smaller image.',
+  'provider.list.backToProviders': 'Back to providers',
+  'provider.models.visionCapability': 'Vision capability',
+  'provider.models.visionFollowAuto': 'Follow automatic detection',
+  'provider.models.visionCanSendImages': 'Supports vision (can send images)',
+  'provider.models.visionNoSupport': 'No vision support',
+  'settings.universalModels.error.httpStatus': 'HTTP error: {0}',
+  'settings.universalModels.error.emptyResponseBody': 'Response body is empty',
 };
 
 export default enUS;

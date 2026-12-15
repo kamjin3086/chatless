@@ -1,0 +1,232 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { useModelSelection } from '../useModelSelection';
+
+// A deterministic effect scheduler exercises the real hook without a DOM or a new
+// test dependency (same harness shape as useKnowledgeBaseSelection.test.ts). It
+// retains state, compares deps and runs effect cleanup.
+const harness = vi.hoisted(() => ({
+  cells: [] as Array<{
+    value?: unknown;
+    deps?: unknown[];
+    cleanup?: () => void;
+  }>,
+  cursor: 0,
+  dirty: false,
+  pending: [] as Array<() => void>,
+  /** The provider list `providerMetaStore` hands the hook, as the chooser sees it. */
+  metaList: [] as unknown[],
+  conversationSelected: null as null | { provider: string; modelId: string },
+  lastPair: null as null | { provider: string; modelId: string },
+}));
+
+vi.mock('react', () => {
+  function cell(index: number) {
+    return (harness.cells[index] ??= {});
+  }
+  function recomputed(index: number, deps: unknown[]): boolean {
+    const current = cell(index);
+    if (
+      current.deps &&
+      !deps.some((dep, i) => !Object.is(dep, current.deps?.[i]))
+    ) {
+      return false;
+    }
+    current.deps = deps;
+    return true;
+  }
+  return {
+    useState: (initial: unknown) => {
+      const index = harness.cursor++;
+      const state = (harness.cells[index] ??= { value: initial });
+      return [
+        state.value,
+        (next: unknown) => {
+          if (Object.is(state.value, next)) return;
+          state.value = next;
+          harness.dirty = true;
+        },
+      ];
+    },
+    useEffect: (effect: () => (() => void) | undefined, deps: unknown[]) => {
+      const index = harness.cursor++;
+      const current = cell(index);
+      if (recomputed(index, deps)) {
+        harness.pending.push(() => {
+          current.cleanup?.();
+          current.cleanup = effect();
+        });
+      }
+    },
+    useMemo: (factory: () => unknown, deps: unknown[]) => {
+      const index = harness.cursor++;
+      const current = cell(index);
+      if (recomputed(index, deps)) current.value = factory();
+      return current.value;
+    },
+    useCallback: (fn: unknown, deps: unknown[]) => {
+      const index = harness.cursor++;
+      const current = cell(index);
+      if (recomputed(index, deps)) current.value = fn;
+      return current.value;
+    },
+  };
+});
+
+vi.mock('@/store/providerMetaStore', () => ({
+  useProviderMetaStore: (selector: (state: { list: unknown[] }) => unknown) =>
+    selector({ list: harness.metaList }),
+}));
+
+vi.mock('@/store/providerStore', () => {
+  const state = {
+    // One provider is enough for the hook to consider the store initialised.
+    providers: [{ name: 'Local' }],
+    isLoading: false,
+    init: vi.fn(async () => {}),
+  };
+  return {
+    useProviderStore: Object.assign(
+      (selector: (value: typeof state) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
+
+vi.mock('@/store/chatStore', () => {
+  const state = {
+    currentConversationId: 'chat-1',
+    conversations: [{ id: 'chat-1', model_provider: 'Local', model_id: 'off' }],
+    lastUsedModelPerChat: {} as Record<string, string>,
+    setLastUsedModelForChat: vi.fn(),
+    updateConversation: vi.fn(),
+  };
+  return {
+    useChatStore: Object.assign(
+      (selector: (value: typeof state) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
+
+vi.mock('@/lib/llm', () => ({
+  // An already-built interpreter short-circuits the LLM bootstrap to "ready".
+  getInterpreter: () => ({}),
+  initializeLLM: vi.fn(async () => true),
+}));
+
+vi.mock('@/lib/storage', () => ({
+  specializedStorage: {
+    models: {
+      getRecentModels: async () => [],
+      setRecentModels: vi.fn(),
+      getLastSelectedModelPair: async () => harness.lastPair,
+      setLastSelectedModelPair: vi.fn(),
+      getConversationSelectedModel: async () => harness.conversationSelected,
+      setConversationSelectedModel: vi.fn(),
+    },
+  },
+}));
+
+beforeEach(() => {
+  harness.cells = [];
+  harness.pending = [];
+  harness.cursor = 0;
+  harness.dirty = false;
+  harness.metaList = [];
+  harness.conversationSelected = null;
+  harness.lastPair = null;
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+type HookResult = ReturnType<typeof useModelSelection>;
+
+function setup() {
+  let result: HookResult;
+  function render() {
+    harness.cursor = 0;
+    harness.dirty = false;
+    result = useModelSelection();
+    for (const run of harness.pending.splice(0)) run();
+  }
+  async function flush() {
+    for (let i = 0; i < 30; i++) {
+      await Promise.resolve();
+      if (harness.dirty) render();
+    }
+    return result;
+  }
+  render();
+  return { render, flush };
+}
+
+const enabled = (name: string) => ({ name, aliases: [], enabled: true });
+const disabled = (name: string) => ({ name, aliases: [], enabled: false });
+
+it('hands every model decision a list without the models the user turned off', async () => {
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [disabled('off'), enabled('on')],
+    },
+    { name: 'Empty', requiresApiKey: false, models: [] },
+    { name: 'Off', requiresApiKey: false, models: [disabled('off-only')] },
+    {
+      name: 'Hidden',
+      requiresApiKey: false,
+      isVisible: false,
+      models: [enabled('hidden-model')],
+    },
+  ];
+  const { flush } = setup();
+  const result = await flush();
+
+  expect(
+    result.allMetadata.map((provider) => ({
+      name: provider.name,
+      models: provider.models.map((model) => model.name),
+    })),
+  ).toEqual([
+    { name: 'Local', models: ['on'] },
+    { name: 'Empty', models: [] },
+    { name: 'Off', models: [] },
+  ]);
+});
+
+it('selects an enabled model instead of the one the conversation was using', async () => {
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [disabled('off'), enabled('on')],
+    },
+  ];
+  // The conversation and the persisted pair both still point at the disabled model.
+  harness.conversationSelected = { provider: 'Local', modelId: 'off' };
+  harness.lastPair = { provider: 'Local', modelId: 'off' };
+  const { flush } = setup();
+
+  expect((await flush()).selectedModelId).toBe('on');
+});
+
+it('falls back to the first enabled model when the first provider has none', async () => {
+  harness.metaList = [
+    { name: 'Off', requiresApiKey: false, models: [disabled('off-only')] },
+    { name: 'Cloud', requiresApiKey: false, models: [enabled('cloud-on')] },
+  ];
+  const { flush } = setup();
+
+  expect((await flush()).selectedModelId).toBe('cloud-on');
+});
+
+it('leaves no model selected when every provider has nothing enabled', async () => {
+  harness.metaList = [
+    { name: 'Off', requiresApiKey: false, models: [disabled('off-only')] },
+    { name: 'Never fetched', requiresApiKey: false, models: [] },
+  ];
+  harness.conversationSelected = { provider: 'Off', modelId: 'off-only' };
+  const { flush } = setup();
+
+  expect((await flush()).selectedModelId).toBeNull();
+});

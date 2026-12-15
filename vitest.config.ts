@@ -1,10 +1,17 @@
+import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+// Only cap hosts where even watch mode (half the available CPUs) would use
+// at least 12 workers; below that, Vitest's own defaults stand.
+const highCoreWorkerCap =
+  os.availableParallelism() >= 24 ? { maxWorkers: 12, minWorkers: 1 } : {};
 
 export default defineConfig({
   // Node rendering tests do not compile the application's Tailwind pipeline.
   css: { postcss: { plugins: [] } },
   test: {
+    ...highCoreWorkerCap,
     globals: true,
     environment: 'node',
     // Streamdown imports KaTeX CSS; transform it for server-rendered UI tests.

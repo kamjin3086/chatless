@@ -101,10 +101,10 @@ describe('mobile model-service list', () => {
   it('names the way back in the reader language, not only in Chinese', () => {
     // 这一句以前写死在组件里，英文界面会直接露出中文。
     expect(
-      translate('zh', 'androidChat.backToProviders' as TranslationKey),
+      translate('zh', 'provider.list.backToProviders' as TranslationKey),
     ).toMatch(/[\u4e00-\u9fff]/);
     expect(
-      translate('en', 'androidChat.backToProviders' as TranslationKey),
+      translate('en', 'provider.list.backToProviders' as TranslationKey),
     ).not.toMatch(/[\u4e00-\u9fff]/);
   });
 

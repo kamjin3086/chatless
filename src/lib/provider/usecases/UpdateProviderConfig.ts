@@ -64,9 +64,10 @@ export class UpdateProviderConfigUseCase {
     //   }
     // } catch (_) {}
 
-    // 当 URL 发生变化时触发一次刷新（带模型），以便状态与模型列表快速收敛
+    // A changed URL re-checks connectivity so the status converges; the model
+    // list is not part of a save (#273) - it moves only when the panel asks.
     if (urlChanged) {
-      await refreshProviderUseCase.execute(name, { withModels: true });
+      await refreshProviderUseCase.execute(name);
     }
 
     // 同步动态 providers 到运行时注册表

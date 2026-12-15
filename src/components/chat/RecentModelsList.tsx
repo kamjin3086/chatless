@@ -12,7 +12,6 @@ interface RecentModelsListProps {
   globalDefaultModel: string | null;
   currentModelId: string | null;
   onSetDefault: (e: React.MouseEvent, providerName: string, modelName: string) => void;
-  onOpenParameters?: (providerName: string, modelId: string, modelLabel?: string) => void;
 }
 
 export function RecentModelsList({
@@ -20,7 +19,6 @@ export function RecentModelsList({
   globalDefaultModel,
   currentModelId,
   onSetDefault,
-  onOpenParameters,
 }: RecentModelsListProps) {
   const locale = useLocaleStore((state) => state.locale);
   if (recentModelDetails.length === 0) {
@@ -43,7 +41,6 @@ export function RecentModelsList({
             isSelected={currentModelId === model.name}
             showProviderIcon
             onSetDefault={onSetDefault}
-            onOpenParameters={onOpenParameters}
           />
         </SelectItem>
       ))}
