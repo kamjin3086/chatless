@@ -266,8 +266,7 @@ export function ChatInput({
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
       });
-      const base64Data = dataUrl.split(',')[1];
-      setAttachedImages(prev => [...prev, { name: nameHint, dataUrl, base64Data, fileSize: blob.size }]);
+      setAttachedImages(prev => [...prev, { name: nameHint, dataUrl, fileSize: blob.size }]);
     } catch (error) {
       console.error('[ChatInput] Could not read image attachment:', error);
       toast.error(translate(useLocaleStore.getState().locale, 'chatAttachment.imageReadFailed').replace('{name}', () => nameHint));
@@ -716,7 +715,7 @@ export function ChatInput({
     }
 
     if (attachedImages.length > 0) {
-      const imagesData = attachedImages.map(img => img.base64Data);
+      const imagesData = attachedImages.map(img => img.dataUrl);
       await onSendMessage(userMessage || '[图片]', undefined, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { images: imagesData, planOnly, explicitSkillIds });
     } else if (editingMessage) {
       // 编辑模式下，保留原引用信息
@@ -826,7 +825,7 @@ export function ChatInput({
     }
   };
 
-  const [attachedImages, setAttachedImages] = useState<{ name: string; dataUrl: string; base64Data: string; fileSize: number }[]>([]);
+  const [attachedImages, setAttachedImages] = useState<{ name: string; dataUrl: string; fileSize: number }[]>([]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);

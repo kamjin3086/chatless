@@ -120,7 +120,11 @@ export class OllamaProvider extends BaseProvider {
       
       // 如果有图片，添加到消息中
       if (m.images && m.images.length > 0) {
-        message.images = m.images;
+        // #288: Ollama's `images` field is bare base64 - the data URL prefix a
+        // fresh composer stores is not part of it.
+        message.images = m.images.map((image) =>
+          image.replace(/^data:[^,]*;base64,/i, ''),
+        );
       }
       
       return message;

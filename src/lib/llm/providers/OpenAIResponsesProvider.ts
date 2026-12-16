@@ -3,6 +3,7 @@ import { SSEClient } from '@/lib/sse-client';
 import { ThinkingStrategyFactory, type ThinkingModeStrategy } from './thinking';
 import { StreamEventAdapter } from '../adapters/StreamEventAdapter';
 import { toWireOptions } from '../wireOptions';
+import { toWireImage } from './messageMapping';
 import {
   PROVIDER_CONFIGS,
   mapProviderFields,
@@ -60,15 +61,23 @@ export class OpenAIResponsesProvider extends BaseProvider {
    * 将通用消息映射为 Responses API 的 input 结构
    */
   private mapMessagesToResponsesInput(messages: LlmMessage[]): any[] {
-    return messages.map((m) => ({
-      role: m.role,
-      content: [
+    return messages.map((m) => {
+      const content: Array<{ type: 'input_text'; text: string } | { type: 'input_image'; image_url: string }> = [
         {
           type: 'input_text',
           text: m.content,
         },
-      ],
-    }));
+      ];
+      // #288: the Responses protocol spells an attached image as `input_image`
+      // with a string `image_url`; dropping the part lost the image entirely,
+      // and the chat-completions `{ url }` object is not accepted here.
+      if (m.role === 'user') {
+        for (const image of m.images ?? []) {
+          content.push({ type: 'input_image', image_url: toWireImage(image) });
+        }
+      }
+      return { role: m.role, content };
+    });
   }
 
   async chatStream(
