@@ -33,12 +33,13 @@ One answer, three different durable effects, and the split is the thing a change
 | What an answer means | `planFilesystemPromotion` and `planShellPromotion` in `src/lib/mcp/pipeline/policy/policy.ts` - pure, six cells, no default branch (ADR-0002) |
 | Whether it may run while planning | `isPlanOnlyAllowed` and `isReplayableRead`, both derived from the one table in `src/lib/mcp/pipeline/policy/toolRisk.ts` (ADR-0003) |
 | Where `always` lands | filesystem: the allowlist the Rust side enforces, `src-tauri/src/sandbox/mod.rs` (ADR-0004); shell: `setGlobalAccess` in `src/lib/mcp/accessPolicy.ts` |
-| Where `unrestricted` lands | per-conversation grants in `src/store/conversationAccessStore.ts`, written from `ToolExecutionPipeline.serverGate` - a narrow grant per directory / scope / tool, never a mute of everything (ADR-0002 amendment) |
+| Where `unrestricted` lands | per-conversation grants in `src/store/conversationAccessStore.ts`, written from `ToolExecutionPipeline.filesystemGate` and `ToolExecutionPipeline.serverGate` - a narrow grant per directory / shell / tool, knowledge's three reads collapsing into one bucket - never a mute of everything (ADR-0002 amendment) |
 | The record | `agent_approvals`, created by `src/lib/migrations/scripts/017_agent_approvals.ts` - one row per call, whose durable state is a `status`; the answer itself is not a column |
 
-`conversationUnrestricted` on the planner's result is computed and read by nobody (#251): the
-conversation answer is executed as the narrow grants above, so a change that reads that field
-would mute approvals it should not.
+The planner's `conversationUnrestricted` column was removed as dead (#251): nothing read it. The
+conversation answer is executed only as the narrow grants above - a directory grant, a shell
+grant, a per-tool grant, knowledge's reads collapsed into one bucket - so no field on the
+planner is left to misread as a mute.
 ### Android tools
 
 Four native capabilities exist only on Android, and they are a builtin extension: one

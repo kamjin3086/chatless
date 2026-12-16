@@ -61,13 +61,15 @@ export function decideFilesystemCall(params: {
  * | --- | --- | --- |
  * | once | 什么都不变 | 什么都不变 |
  * | always | 记住该目录（删除不记） | 关掉全局 shell 审批 |
- * | unrestricted | 本会话免问 | 本会话免问 |
+ * | unrestricted | Approved directory (delete: exact target only) | Conversation shell grant |
+ *
+ * These planners return persistent changes only. The pipeline applies conversation
+ * grants: recursive directory access except for delete-only targets, the shell key,
+ * or server:tool (the three knowledge reads share a key). See ADR 0002.
  */
 export type Promotion = {
   /** 要写进持久允许名单的目录；undefined 表示不记。 */
   rememberDirectory?: string;
-  /** 本会话内不再询问该作用域。 */
-  conversationUnrestricted: boolean;
   /** 持久地关掉该作用域的审批。 */
   globalUnrestricted: boolean;
 };
@@ -80,7 +82,6 @@ export function planFilesystemPromotion(params: {
   const remember = params.answer === 'always' && !!params.approvableDirectory && !params.isDelete;
   return {
     rememberDirectory: remember ? params.approvableDirectory : undefined,
-    conversationUnrestricted: params.answer === 'unrestricted',
     globalUnrestricted: false,
   };
 }
@@ -88,7 +89,6 @@ export function planFilesystemPromotion(params: {
 export function planShellPromotion(params: { answer: ApprovalDecision }): Promotion {
   return {
     rememberDirectory: undefined,
-    conversationUnrestricted: params.answer === 'unrestricted',
     globalUnrestricted: params.answer === 'always',
   };
 }
