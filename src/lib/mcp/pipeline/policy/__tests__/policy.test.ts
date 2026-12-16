@@ -119,13 +119,13 @@ function oldNeedsAuthorization(server: string, tool: string, autoAuth: boolean):
 }
 
 describe('decideServerCall reproduces needsAuthorization', () => {
-  // The built-in skill server is not in this list on purpose - `skill`, `SKILL` and the
-  // rest normalize to one name: its approval answer no longer comes from a name list of
-  // its own but from the risk table, which the block at the end of this file pins.
+  // The built-in skill and system servers are not in this list on purpose - their names
+  // normalize to one entry each, and their approval answers no longer come from name lists
+  // of their own but from the risk table, which the blocks at the end of this file pin.
   // The external `skills` server keeps the old rule - its tool names are the package's.
   const SERVERS = ['shell', 'shell_executor', 'SHELL', 'Shell_Executor', 'fs', 'filesystem', 'FileSystem',
     'user_fs', 'User_FS', 'USER_FS', 'skills', 'Skills',
-    'skills_fs', 'Skills_FS', 'tools', 'Tools', 'TOOLS', 'system', 'System', 'SYSTEM',
+    'skills_fs', 'Skills_FS', 'tools', 'Tools', 'TOOLS',
     'web_search', 'web', 'some_mcp_server', ' Some_MCP ', ''];
   const TOOLS = ['run', 'logs', 'list', 'stop', 'write_user_file', 'WRITE_USER_FILE', 'Read_User_File', 'list',
     'read_skill_resource', 'Read_Skill_Resource', 'list_skill_resources', 'list_files', 'guide', 'use',
@@ -177,6 +177,41 @@ describe('the built-in skill row asks the risk table, not a second name list (#2
     expect(decideServerCall({ server: 'skills', tool: 'list_files', autoAuthorize: false })).toBe('allow');
     expect(decideServerCall({ server: 'skills', tool: 'install', autoAuthorize: false })).toBe('ask');
   });
+});
+
+describe('the built-in system row asks the risk table, not a second name list (#256)', () => {
+  // SystemToolAdapter routes exactly six names, all prompt management:
+  //   grep -n "case '" src/lib/mcp/pipeline/adapters/SystemToolAdapter.ts
+  const READS = ['list_prompts', 'get_prompt'];
+  const MANAGEMENT = ['create_prompt', 'update_prompt', 'delete_prompt', 'optimize_prompt'];
+
+  for (const tool of READS) {
+    it(`reads are approval-free: system__${tool}`, () => {
+      expect(decideServerCall({ server: 'system', tool, autoAuthorize: false })).toBe('allow');
+      expect(toolRisk('system', tool)).toBe('read');
+    });
+  }
+
+  for (const tool of MANAGEMENT) {
+    it(`prompt management still asks: system__${tool}`, () => {
+      expect(decideServerCall({ server: 'system', tool, autoAuthorize: false })).toBe('ask');
+      expect(toolRisk('system', tool)).toBe('unknown');
+    });
+  }
+
+  it('list_skills asks: the old gate list outlived the adapter that never routed it', () => {
+    // The frozen gate allowed `system__list_skills` while the risk table never registered
+    // it and SystemToolAdapter never routed it. The row now reads the table, so it asks.
+    expect(decideServerCall({ server: 'system', tool: 'list_skills', autoAuthorize: false })).toBe('ask');
+    expect(toolRisk('system', 'list_skills')).toBe('unknown');
+  });
+
+  for (const tool of ['anything_new', 'read', 'search']) {
+    it(`a name the server does not have is not treated as a read: system__${tool}`, () => {
+      expect(decideServerCall({ server: 'system', tool, autoAuthorize: false })).toBe('ask');
+      expect(toolRisk('system', tool)).toBe('unknown');
+    });
+  }
 });
 
 /**

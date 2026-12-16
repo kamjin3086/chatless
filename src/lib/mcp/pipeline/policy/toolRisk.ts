@@ -20,9 +20,8 @@ export type ToolRisk = 'read' | 'write' | 'create' | 'delete' | 'unknown';
  * 文件系统工具的操作种类。判定不到的工具名落到 `unknown`——
  * 调用方（见 filesystemOp）对此有明确的兜底策略，不能在这里偷偷兜。
  *
- * 成员集合就是旧的那份 fs 只读正则加上写/创建/删除的显式名字，没有扩：
- * `list_files`、`search_files` 这类未登记的名字由 filesystemOp 兜底成 `read`，
- * 但不会因此变成计划模式可放行或失败可重放。
+ * Both search names reach the same read operation. Unregistered names such as
+ * list_files fall back to read in filesystemOp, not in the plan or replay gates.
  */
 const FS_RISK: Record<string, ToolRisk> = {
   read: 'read',
@@ -34,6 +33,7 @@ const FS_RISK: Record<string, ToolRisk> = {
   stat: 'read',
   exists: 'read',
   search: 'read',
+  search_files: 'read',
 
   write: 'write',
   write_file: 'write',
@@ -67,10 +67,11 @@ const FS_RISK: Record<string, ToolRisk> = {
  * inside the skill package, and the index now really does send the model to call them -
  * reading a file a guide named should be allowed in plan mode.
  *
- * For the built-in server this row is also the approval answer: `decideServerCall` asks
- * this table instead of carrying its own skill name list, so a registered read is
- * plan-allowed and approval-free by one fact (#242). The external `skills` server keeps
- * its own approval list, because its tool names belong to that package.
+ * For the built-in `skill` and `system` servers this row is also the approval answer:
+ * `decideServerCall` asks this table instead of carrying its own name lists, so a
+ * registered read is plan-allowed and approval-free by one fact (#242, #256). The
+ * external `skills` server keeps its own approval list, because its tool names belong
+ * to that package.
  */
 const READ_TOOLS: Record<string, string[]> = {
   // Reading a folder and counting one are both read-only; `export` creates a new file in
