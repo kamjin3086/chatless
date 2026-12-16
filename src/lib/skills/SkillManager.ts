@@ -374,11 +374,23 @@ export class SkillManager {
       return false;
     }
 
+    // The platform owns its built-ins: an id that resolves to a built-in is
+    // never deleted, whatever a stale store record says.
+    if (this.isBuiltinId(id)) {
+      console.warn(`[SkillManager] Cannot uninstall built-in skill: ${id}`);
+      return false;
+    }
+
     try {
       if (skill.path) {
         const { remove } = await import('@tauri-apps/plugin-fs');
         await remove(skill.path, { recursive: true });
       }
+
+      // The folder is gone. Persist the deletion before the refresh below: a
+      // refresh that fails must not lose it, and a re-copied folder stays
+      // disabled until an explicit enable. A failed removal never gets here.
+      store.recordSkillDeletion(id, Date.now());
 
       // 刷新列表
       await this.refresh();

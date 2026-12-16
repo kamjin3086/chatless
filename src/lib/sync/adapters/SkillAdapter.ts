@@ -7,7 +7,7 @@
 
 import { BaseSyncAdapter, type SyncDoc } from '../core/SyncAdapter';
 import type { SyncDataType, SyncMetadataEntry, SyncItem } from '../core/types';
-import { useSkillStore } from '@/store/skillStore';
+import { readSkillSyncMeta, useSkillStore, type SkillSyncMeta } from '@/store/skillStore';
 
 /**
  * Skill 同步文档格式
@@ -51,44 +51,69 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
   readonly remotePath = 'skills/data';
   readonly displayName = '技能配置';
 
+  /** 本机设备 id：记录自身没有来源设备时，用它作为新改动的来源。 */
+  private readonly localDeviceId?: string;
+
+  constructor(localDeviceId?: string) {
+    super();
+    this.localDeviceId = localDeviceId;
+  }
+
   /**
    * 获取所有本地 Skill 元数据
+   *
+   * 一次快照、一趟枚举：先是库存里的技能，再是已不在库存里的 tombstone，
+   * 每个 id 只出现一次。删除因此能在记录缺席时照样推送出去。
    */
   async getLocalItems(): Promise<SkillSyncItem[]> {
-    const store = useSkillStore.getState();
-    const skills = store.skills;
-    
-    return skills.map(skill => ({
-      id: skill.id,
-      enabled: skill.enabled,
-      installedAt: skill.installedAt,
-      updated_at: skill.installedAt || Date.now(),
-      deleted_at: null,
-      updated_by_device_id: null,
-    }));
+    const { skills, syncMeta } = useSkillStore.getState();
+    const items: SkillSyncItem[] = [];
+    const liveIds = new Set<string>();
+
+    for (const skill of skills) {
+      liveIds.add(skill.id);
+      items.push(this.toLocalSyncItem(
+        skill.id,
+        skill.enabled,
+        skill.installedAt,
+        readSkillSyncMeta(syncMeta, skill.id),
+      ));
+    }
+
+    for (const [id, meta] of Object.entries(syncMeta)) {
+      if ((meta?.deletedAt ?? null) != null && !liveIds.has(id)) {
+        items.push(this.toLocalSyncItem(id, false, undefined, meta));
+      }
+    }
+
+    return items;
   }
 
   /**
    * 根据 ID 获取本地 Skill 元数据
+   *
+   * 与 getLocalItems 的库存视图一致：缺席的 tombstone 也是这台设备
+   * 知道的一条记录，必须能报告出来。
    */
   async getLocalItem(id: string): Promise<SkillSyncItem | null> {
-    const store = useSkillStore.getState();
-    const skill = store.skills.find(s => s.id === id);
-    
-    if (!skill) return null;
-    
-    return {
-      id: skill.id,
-      enabled: skill.enabled,
-      installedAt: skill.installedAt,
-      updated_at: skill.installedAt || Date.now(),
-      deleted_at: null,
-      updated_by_device_id: null,
-    };
+    const { skills, syncMeta } = useSkillStore.getState();
+    const meta = readSkillSyncMeta(syncMeta, id);
+    const skill = skills.find((s) => s.id === id);
+
+    if (skill) {
+      return this.toLocalSyncItem(skill.id, skill.enabled, skill.installedAt, meta);
+    }
+    if ((meta?.deletedAt ?? null) != null) {
+      return this.toLocalSyncItem(id, false, undefined, meta);
+    }
+    return null;
   }
 
   /**
    * 检查本地是否存在该 Skill
+   *
+   * “存在”指库存里真正装着它：tombstone（已删除）不算，
+   * 远端记录因此不会落到缺席的技能上。
    */
   async localItemExists(id: string): Promise<boolean> {
     const store = useSkillStore.getState();
@@ -98,54 +123,74 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
   /**
    * 创建本地 Skill 元数据
    * 
-   * 注意：这里只更新 Store 中的元数据，
-   * 实际的技能文件需要单独安装。
+   * 注意：远端记录从不安装文件，只更新这台设备已经安装了的技能；
+   * 缺席的记录保持缺席。
    */
   async createLocalItem(item: SkillSyncItem, deviceId: string): Promise<void> {
-    const store = useSkillStore.getState();
-    const existingSkill = store.skills.find(s => s.id === item.id);
-    
-    if (existingSkill) {
-      // 如果技能已存在，更新其元数据
-      store.updateSkill(item.id, {
-        enabled: item.enabled,
-        installedAt: item.installedAt,
-      });
-    }
-    // 如果技能不存在，不做任何操作
-    // 技能的安装需要通过技能管理器单独进行
+    this.applyRemoteRecord(item, deviceId);
   }
 
   /**
    * 更新本地 Skill 元数据
    */
   async updateLocalItem(id: string, item: SkillSyncItem, deviceId: string): Promise<void> {
-    const store = useSkillStore.getState();
-    const existingSkill = store.skills.find(s => s.id === id);
-    
-    if (existingSkill) {
-      store.updateSkill(id, {
-        enabled: item.enabled,
-        installedAt: item.installedAt,
-      });
-    }
+    this.applyRemoteRecord(item, deviceId);
   }
 
   /**
    * 删除本地 Skill 元数据
    * 
-   * 注意：这里不实际删除技能文件，
-   * 只是将其标记为禁用状态。
+   * 注意：这里不实际删除技能文件，只是把它标记为禁用状态，
+   * 并把删除时间记成这条记录的版本。
    */
   async deleteLocalItem(id: string, deletedAt: number, deviceId: string): Promise<void> {
+    // 远端删除只禁用：不卸载、不安装文件。删除时间戳就是它的版本，
+    // 执行删除的设备保留为它的来源。
+    useSkillStore.getState().recordSkillDeletion(id, deletedAt, deviceId);
+  }
+
+  /**
+   * 把一条远端记录落到本地：存活的记录更新启用状态并记下远端的版本与
+   * 来源；带删除时间的记录走 tombstone。对端的 installedAt 永远不写入
+   * 本地——安装时间是本地事实。
+   */
+  private applyRemoteRecord(item: SkillSyncItem, deviceId: string): void {
     const store = useSkillStore.getState();
-    const existingSkill = store.skills.find(s => s.id === id);
-    
-    if (existingSkill) {
-      store.updateSkill(id, {
-        enabled: false,
-      });
+    const origin = item.updated_by_device_id ?? deviceId;
+
+    if (item.deleted_at != null) {
+      store.recordSkillDeletion(item.id, item.deleted_at, origin);
+      return;
     }
+    store.applyRemoteSkillUpdate(item.id, {
+      enabled: item.enabled,
+      updatedAt: item.updated_at,
+      updatedByDeviceId: origin,
+    });
+  }
+
+  /**
+   * 一条记录（库存里的或 tombstone）的同步视图。
+   *
+   * 版本来自持久化的同步元数据，没有元数据的旧记录退回安装时间；
+   * 这里绝不读时钟——枚举不是一次编辑。
+   */
+  private toLocalSyncItem(
+    id: string,
+    enabled: boolean,
+    installedAt: number | undefined,
+    meta: SkillSyncMeta | undefined,
+  ): SkillSyncItem {
+    const deletedAt = meta?.deletedAt ?? null;
+    return {
+      id,
+      // 保留的 tombstone 一律呈现为禁用，哪怕库存里还写着启用。
+      enabled: deletedAt != null ? false : enabled,
+      installedAt,
+      updated_at: meta?.updatedAt ?? installedAt ?? 0,
+      deleted_at: deletedAt,
+      updated_by_device_id: meta?.updatedByDeviceId ?? this.localDeviceId ?? null,
+    };
   }
 
   /**
@@ -198,7 +243,10 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
 
 /**
  * 创建 Skill 适配器实例
+ *
+ * `deviceId` 是本机设备 id，用作没有自身来源的记录的新改动来源；
+ * 缺省时来源保持 null。
  */
-export function createSkillAdapter(): SkillAdapter {
-  return new SkillAdapter();
+export function createSkillAdapter(deviceId?: string): SkillAdapter {
+  return new SkillAdapter(deviceId);
 }

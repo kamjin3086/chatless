@@ -51,12 +51,17 @@ persist、providers 靠 CacheManager 广播、settings 在 setter 里就落库 |
    `SyncManager` 里那句 "A losing snapshot may carry a tombstone the winning version removed"
    说的就是这件事，改合并顺序时先读它。落到 adapter 上分四种：prompts 写 `deleted_at`（并把
    `updated_at` 抬到删除时刻）；providers 的删除是「隐藏」（`setVisibility(false)`），条目还在库里；
-   skills 的删除是把 `enabled` 置 false，**它不推进 `updated_at`**（见下条）；settings 根本不支持删除
-   （no-op）。
+   skills 的删除是 tombstone：本地卸载先把 `deletedAt`（即版本）写进 skill store 的 `syncMeta`，
+   再刷新；拉到的远端删除只把本地技能置 `enabled: false`，从不卸载或安装文件。保留的 tombstone
+   让重新出现的技能保持禁用，直到显式启用；settings 根本不支持删除（no-op）。
 4. **胜负看 `updated_at`，而各 adapter 填它的方式不一样**，这是"我改了但同步没动"的头号原因：
-   providers 用 `lastChecked || Date.now()`，skills 用 `installedAt || Date.now()`，settings 每次采集
-   打一个 `Date.now()`。后果具体：改 provider 的 URL、切技能的启用状态（含上面那种"删除"）都不会推进 `updated_at`，
-   这一改动在冲突里赢不了；settings 是整文档 last-writer-wins，没有字段级合并，所以它几乎总是本地胜。
+   providers 用 `lastChecked || Date.now()`，settings 每次采集打一个 `Date.now()`。后果具体：改
+   provider 的 URL 不会推进 `updated_at`，这一改动在冲突里赢不了；settings 是整文档
+   last-writer-wins，没有字段级合并，所以它几乎总是本地胜。skills 不一样：它的版本是
+   skill store 里按 id 持久化的 `syncMeta.updatedAt`，启用/禁用/切换/卸载只在真实变化时推进它，
+   枚举时绝不读时钟（无版本的旧记录退回 `installedAt`），所以切技能的启用状态、卸载技能现在都能
+   在冲突里赢。skills adapter 还接收本机设备 id（`createSkillAdapter(deviceId)`），给没有自身
+   来源的记录一个本机来源；对端的 `installedAt` 永不写入本地。
    （metadata 文件另有 `version: 1`，目前是 `types.ts` 里的字面量类型，读入处没有版本分支——真要改字段
    形状，得先在那儿加兼容，不是把数字加 1 就完事。）
 
@@ -82,7 +87,11 @@ persist、providers 靠 CacheManager 广播、settings 在 setter 里就落库 |
 
 - 单元（都在 `pnpm test` 里）：`src/lib/sync/core/__tests__/SyncManager.conflict.test.ts`、
   `src/lib/sync/transports/__tests__/WebDAVTransport.test.ts`、
-  `src/components/settings/__tests__/WebDavSyncSettings.test.ts`。
+  `src/components/settings/__tests__/WebDavSyncSettings.test.ts`、
+  `src/store/__tests__/skillStoreSyncMeta.test.ts`、
+  `src/lib/skills/__tests__/skillManagerUninstall.test.ts`、
+  `src/lib/sync/adapters/__tests__/SkillAdapter.test.ts`、
+  `src/lib/sync/core/__tests__/SkillSync.conflict.test.ts`。
 - 手工：设置 → 同步里先「检测连接」（`settings.sync.checkConnection`）再「立即同步」
   （`settings.sync.syncNow`）；然后两台设备各改同一条提示词，第二次同步应当保留较新的那条，
   且不把已删除的那条复活。ETag compare-and-swap 的失败分支只有真服务器能给，测试里是夹具。
