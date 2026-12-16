@@ -151,9 +151,9 @@ export function decideServerCall(params: {
 
   if (srv === 'tools') return 'allow';
 
-  // system 的读取是安全的，prompt 与技能的行政管理不是。
+  // As for skill, only registered system reads bypass approval.
   if (srv === 'system') {
-    return /^(list_prompts|get_prompt|list_skills)$/.test(tl) ? 'allow' : 'ask';
+    return toolRisk('system', tl) === 'read' ? 'allow' : 'ask';
   }
 
   // 文件系统由允许名单门禁单独管，这里不参与，免得全局自动授权绕过它。

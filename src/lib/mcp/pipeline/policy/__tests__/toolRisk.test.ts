@@ -69,11 +69,30 @@ const TOOLS = [
  */
 const NARROWED_SKILL_ALIASES = ['use', 'read_file', 'list_files'];
 
+/**
+ * Combinations where the table now deliberately differs from the frozen oracle above,
+ * each named here and owned by the test that introduced the difference (ADR 0003
+ * amendments). `fs/search_files` (#249): FilesystemAdapter has always routed it -
+ * `search` and `search_files` share one branch - so the frozen predicate was blocking
+ * a call that only reads. Registering it makes it plan-allowed and replayable, which
+ * is the fix, not drift. The oracle itself stays frozen as history.
+ */
+const REGISTERED_AFTER_FREEZE: Array<[server: string, tool: string]> = [
+  ['fs', 'search_files'],
+];
+
+function isRegisteredAfterFreeze(server: string, tool: string): boolean {
+  const srv = normalizeServerName(server).toLowerCase();
+  const tl = String(tool || '').toLowerCase();
+  return REGISTERED_AFTER_FREEZE.some(([s, t]) => s === srv && t === tl);
+}
+
 describe('toolRisk table reproduces the predicates it replaces', () => {
   it('agrees with the old plan-only allow list on every combination', () => {
     for (const server of SERVERS) {
       for (const tool of TOOLS) {
         const tl = String(tool || '').toLowerCase();
+        if (isRegisteredAfterFreeze(server, tool)) continue;
         if (normalizeServerName(server).toLowerCase() === 'skill' && NARROWED_SKILL_ALIASES.includes(tl)) continue;
         expect(isPlanOnlyAllowed(server, tool), `planOnly ${server}/${tool}`).toBe(
           oldIsPlanOnlyAllowed(server, tool),
@@ -85,6 +104,7 @@ describe('toolRisk table reproduces the predicates it replaces', () => {
   it('agrees with the old retry read-only test on every combination', () => {
     for (const server of SERVERS) {
       for (const tool of TOOLS) {
+        if (isRegisteredAfterFreeze(server, tool)) continue;
         const srvForRetry = normalizeServerName(server).toLowerCase();
         expect(isReplayableRead(server, tool), `retry ${server}/${tool}`).toBe(
           oldIsReadOnlyRetry(srvForRetry, String(tool || '').toLowerCase()),
@@ -137,6 +157,24 @@ describe('toolRisk classification itself', () => {
     // normalizeServerName does not fold skills -> skill, and never did.
     expect(isPlanOnlyAllowed('skills', 'list')).toBe(false);
     expect(toolRisk('skills', 'list')).toBe('unknown');
+  });
+});
+
+describe('fs/search_files is registered as the read it always was (#249)', () => {
+  it('plan mode lets the routed search through and retry may replay it', () => {
+    expect(toolRisk('fs', 'search_files')).toBe('read');
+    expect(isPlanOnlyAllowed('fs', 'search_files')).toBe(true);
+    expect(isReplayableRead('fs', 'search_files')).toBe(true);
+    expect(filesystemOp('search_files')).toBe('read');
+  });
+
+  it('does not widen to the names that stay unregistered', () => {
+    // `list_files` is not routed by the filesystem adapter under that name: the
+    // fail-open op fallback still answers read, but neither predicate lets it through.
+    expect(toolRisk('fs', 'list_files')).toBe('unknown');
+    expect(isPlanOnlyAllowed('fs', 'list_files')).toBe(false);
+    expect(isReplayableRead('fs', 'list_files')).toBe(false);
+    expect(filesystemOp('list_files')).toBe('read');
   });
 });
 
