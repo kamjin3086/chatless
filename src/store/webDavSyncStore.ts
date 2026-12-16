@@ -239,7 +239,7 @@ export const useWebDavSyncStore = create<WebDavSyncState>((set, get) => ({
       
       // 注册适配器
       manager.registerAdapter(createPromptAdapter());
-      manager.registerAdapter(createSkillAdapter());
+      manager.registerAdapter(createSkillAdapter(deviceId));
       manager.registerAdapter(createProviderAdapter());
       manager.registerAdapter(createSettingsAdapter());
       
