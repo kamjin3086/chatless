@@ -63,11 +63,11 @@ describe('decideFilesystemCall', () => {
 describe('promotion grid: three answers, two scopes, six cells, no default', () => {
   it('fs: once changes nothing, always remembers, unrestricted is per-conversation', () => {
     expect(planFilesystemPromotion({ answer: 'once', approvableDirectory: 'C:/w', isDelete: false }))
-      .toEqual({ rememberDirectory: undefined, conversationUnrestricted: false, globalUnrestricted: false });
+      .toEqual({ rememberDirectory: undefined, globalUnrestricted: false });
     expect(planFilesystemPromotion({ answer: 'always', approvableDirectory: 'C:/w', isDelete: false }))
-      .toEqual({ rememberDirectory: 'C:/w', conversationUnrestricted: false, globalUnrestricted: false });
+      .toEqual({ rememberDirectory: 'C:/w', globalUnrestricted: false });
     expect(planFilesystemPromotion({ answer: 'unrestricted', approvableDirectory: 'C:/w', isDelete: false }))
-      .toEqual({ rememberDirectory: undefined, conversationUnrestricted: true, globalUnrestricted: false });
+      .toEqual({ rememberDirectory: undefined, globalUnrestricted: false });
   });
 
   it('fs: always never remembers a delete, and never toggles the global switch', () => {
@@ -83,11 +83,11 @@ describe('promotion grid: three answers, two scopes, six cells, no default', () 
 
   it('shell: always is the global switch, unrestricted the conversation one - never both', () => {
     expect(planShellPromotion({ answer: 'once' }))
-      .toEqual({ rememberDirectory: undefined, conversationUnrestricted: false, globalUnrestricted: false });
+      .toEqual({ rememberDirectory: undefined, globalUnrestricted: false });
     expect(planShellPromotion({ answer: 'always' }))
-      .toEqual({ rememberDirectory: undefined, conversationUnrestricted: false, globalUnrestricted: true });
+      .toEqual({ rememberDirectory: undefined, globalUnrestricted: true });
     expect(planShellPromotion({ answer: 'unrestricted' }))
-      .toEqual({ rememberDirectory: undefined, conversationUnrestricted: true, globalUnrestricted: false });
+      .toEqual({ rememberDirectory: undefined, globalUnrestricted: false });
   });
 
   it('the same answer word means a different thing per scope', () => {

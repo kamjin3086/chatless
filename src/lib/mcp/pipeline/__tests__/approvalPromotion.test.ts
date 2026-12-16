@@ -144,6 +144,28 @@ describe('fs promotion: what each answer changes', () => {
     expect(mocks.grantCallScope).toHaveBeenCalledOnce();
   });
 
+  it('unrestricted on a delete is the exception: the exact target, delete-only, nothing wider', async () => {
+    mocks.decision = 'unrestricted';
+    const pipeline = pipelineThatExecutes();
+    await pipeline.run(fsCall('delete_file', 'C:/outside/dir/file.txt', 'p-del-unr'));
+
+    // The delete exception, in the session grant: bound to the exact target rather
+    // than its parent, and carrying delete and nothing else.
+    expect(mocks.grantCallScope).toHaveBeenCalledWith(expect.objectContaining({ path: 'C:/outside/dir/file.txt' }));
+    const directories = useConversationAccessStore.getState().conversations[CONVERSATION]?.directories ?? [];
+    expect(directories).toHaveLength(1);
+    expect(directories[0]).toMatchObject({ path: 'C:/outside/dir/file.txt', operations: ['delete'], recursive: false });
+    expect(mocks.ensureAllowlistedDirectory).not.toHaveBeenCalled();
+
+    // Scoped, not a mute: a write to the same file and a delete of a sibling still ask.
+    mocks.approvals.length = 0;
+    await pipeline.run(fsCall('write_file', 'C:/outside/dir/file.txt', 'p-after-del'));
+    expect(mocks.approvals).toHaveLength(1);
+    mocks.approvals.length = 0;
+    await pipeline.run(fsCall('delete_file', 'C:/outside/dir/sibling.txt', 'p-sibling'));
+    expect(mocks.approvals).toHaveLength(1);
+  });
+
   it('still asks about a different directory after temporary approval', async () => {
     mocks.decision = 'unrestricted';
     const pipeline = pipelineThatExecutes();
