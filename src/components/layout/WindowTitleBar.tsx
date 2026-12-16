@@ -54,6 +54,7 @@ export function WindowTitleBar() {
 
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    let frame: number | undefined;
 
     void (async () => {
       try {
@@ -68,17 +69,45 @@ export function WindowTitleBar() {
           // ACL / older runtime: Rust setup still forces this off.
         }
 
+        if (cancelled) return;
         const left = windowControlsOnLeft(platform());
         setOnLeft(left);
         document.documentElement.classList.toggle('custom-titlebar-left', left);
         document.documentElement.classList.toggle('custom-titlebar-right', !left);
-        setMaximized(await win.isMaximized());
+        const initialMaximized = await win.isMaximized();
         if (cancelled) return;
+        setMaximized(initialMaximized);
         setActive(true);
 
-        unlisten = await win.onResized(async () => {
-          setMaximized(await win.isMaximized());
-        });
+        // Never query the window inside its resize callback. Coalesce bursts
+        // and remember a single trailing refresh if the last read is still pending.
+        let reading = false;
+        let trailing = false;
+        const scheduleRead = () => {
+          if (cancelled || frame !== undefined) return;
+          if (reading) {
+            trailing = true;
+            return;
+          }
+          frame = requestAnimationFrame(async () => {
+            frame = undefined;
+            reading = true;
+            try {
+              const value = await win.isMaximized();
+              if (!cancelled) setMaximized(value);
+            } catch (error) {
+              console.warn('Failed to read maximized state:', error);
+            } finally {
+              reading = false;
+              if (trailing) {
+                trailing = false;
+                scheduleRead();
+              }
+            }
+          });
+        };
+
+        unlisten = await win.onResized(scheduleRead);
         if (cancelled) unlisten?.();
       } catch (error) {
         console.warn('窗口标题栏初始化失败:', error);
@@ -88,6 +117,7 @@ export function WindowTitleBar() {
 
     return () => {
       cancelled = true;
+      if (frame !== undefined) cancelAnimationFrame(frame);
       unlisten?.();
     };
   }, []);

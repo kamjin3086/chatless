@@ -26,21 +26,31 @@ messages to a released `NSWindow` - the same class of bug that passes every buil
 
 `window.onResized(() => window.isMaximized())` looks harmless but was a feedback
 loop on macOS: AppKit recomputes the zoom state while the resize is still being
-delivered, and the query makes it emit another resize. Measured: **2101 resize
-events in 6 seconds**, a pinned core, and a window that could not be closed,
-resized or clicked (moving it still worked, because the window server moves
-windows without the app). tao even carries an `is_checking_zoomed_in` flag for
-this.
+delivered, and the query makes it emit another resize. Historical macOS
+measurement (0.7.x): **2101 resize events in 6 seconds**, a pinned core, and a
+window that could not be closed, resized or clicked (moving it still worked,
+because the window server moves windows without the app). tao even carries an
+`is_checking_zoomed_in` flag for this. That 2101 figure is a historical macOS
+measurement; no test reproduces it.
 
 What `945e794` actually did: the loop was cut on the Rust side - `macos_window.rs`
 stopped making Tauri calls from the event path (pitfall 1) - and the one JS
 listener that was deferred is gone with it (`appCleanup.ts` used to debounce a
 minimize-to-tray resize query by 200 ms; that preference no longer exists, so
-grep finds no `onResized` there today). Do not read the fix as "the JS handlers are
-now all deferred": `src/components/layout/WindowTitleBar.tsx` still calls
-`isMaximized()` directly inside `onResized`, and whether that still storms on the
-current tao/AppKit has not been re-measured. The guard for this class of bug is the
-resize check in `scripts/verify-app-startup.sh` below, not the prose here.
+grep finds no `onResized` there today).
+
+The remaining JS listener was `src/components/layout/WindowTitleBar.tsx`, which
+used to call `isMaximized()` directly inside `onResized`. It now defers resize-triggered
+reads to an animation frame (#252): one read at a time, events inside a frame
+coalesce, and a move during a running read costs exactly one trailing refresh.
+Its regression test
+(`src/components/layout/__tests__/WindowTitleBar.resize.test.ts`) drives the real
+listener with 2101 synthetic events in one burst. Excluding initialization,
+`isMaximized` calls fell from 2101 to 1. This is a deterministic test, not a
+macOS measurement: whether the current tao/AppKit still storms has not been
+re-measured, and native macOS acceptance for this fix is still open. The guard
+for the native side of this class of bug remains the resize check in
+`scripts/verify-app-startup.sh` below, not the prose here.
 
 ## 3. A restored "hidden" state produces an invisible app
 
