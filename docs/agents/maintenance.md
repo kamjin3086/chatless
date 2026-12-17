@@ -230,6 +230,22 @@ To check a version without building, tagging, or publishing, run
 `CHANGELOG.md` for new versions; its `release_notes` input applies only to
 legacy versions.
 
+## Information access
+
+On Linux, run `pnpm perf:startup` after building the release binary, or
+`pnpm perf:startup /path/to/chatless` for another trusted build. Requires
+`dbus-run-session`, `dbus-daemon`, `xvfb-run`, `Xvfb`, `xdotool`, `xauth` and `mcookie`
+on PATH. The probe uses temporary HOME/XDG directories, a private session bus
+without desktop service activation, and an X11 display without a compositor.
+It stops the launched app after the first visible window titled Chatless with
+that PID, or fails after a timeout. This is profile isolation, not a sandbox.
+
+The JSON result measures spawn to first observed visibility (100 ms between
+polls), not first paint, webview console output or readiness for input. A fresh
+profile does not clear OS caches. Compare repeated runs of the same binary and
+record its identity; do not treat the result as a timing for the current commit
+unless the binary was built from it.
+
 ## Repo reality an agent needs to know
 - **A comment that names a symbol promises that symbol exists.** `pnpm check:comments`
   (`scripts/comment-symbols.mjs`) pulls the backticked lowerCamelCase names out of comments in
