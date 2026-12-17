@@ -21,6 +21,9 @@ vi.mock('@/lib/storage', () => ({
       removeModelParameters: vi.fn(),
       getSessionParameters: (conversationId: string) =>
         Promise.resolve(stored[`session:${conversationId}`] ?? null),
+      // The boundary migrates a legacy bag on first read and writes the versioned shape
+      // back, so the fixture's storage has to accept a session write (#173).
+      setSessionParameters: vi.fn(),
     },
     sessions: {
       getParameters: vi.fn(() => Promise.resolve(null)),
