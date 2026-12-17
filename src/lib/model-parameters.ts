@@ -1,167 +1,242 @@
 import { migrateLegacyThinkingBoolean } from '@/lib/chat/thinkingScope';
 import {
+  decodeParameterBag,
+  encodeParameterBag,
+  isUnknownVersionParameterBag,
+  isVersionedParameterBag,
+  normalizeLegacyModelFlags,
+  PARAMETER_BAG_SCHEMA_VERSION,
+  sanitizeParameterPatch,
+  validateStoredParameterBag,
+} from './parameterBagCodec';
+import type { StoredParameterBag } from './parameterBagCodec';
+import {
   DEFAULT_MODEL_PARAMETERS,
   MODEL_PARAMETER_FLAGS,
-  MODEL_PARAMETER_LIMITS,
 } from '@/types/model-params';
 import type {
   ModelParameterPatch,
   ModelParameters,
 } from '@/types/model-params';
 import { resolveOutputBudget } from './llm/outputBudget';
-import { THINKING_LEVELS } from './llm/thinkingLevels';
 import { specializedStorage } from './storage';
 
-type FieldShape =
-  | { kind: 'number' }
-  | { kind: 'int' }
-  | { kind: 'boolean' }
-  | { kind: 'string' }
-  | { kind: 'enum'; allowed: readonly string[] }
-  | { kind: 'stringArray' }
-  | { kind: 'object' };
+// The sanitizer belongs to the storage boundary now (#173); it is re-exported from here
+// because callers have always imported it from this module.
+export { sanitizeParameterPatch } from './parameterBagCodec';
 
 /**
- * Every field a parameter bag may carry and what a trustworthy value looks like.
+ * #173: one migration seam for every storage consumer of a parameter bag. The typed model
+ * reader, the session reader and both guarded writers all decode or migrate here, so the
+ * representation decision exists exactly once in the codebase and the raw reader, the
+ * dialogs and the send path cannot drift apart over what a stored bag means.
  *
- * The bag is JSON written by older versions of this app and edited by hand often enough to
- * be worth expecting the unexpected. Without this table a stored `"0.7"`, a `null` array or
- * a temperature of 99 went straight through to a request, and one of those shapes reached a
- * user as a crash (#137). The type is what keeps this table honest: a field added to
- * `ModelParameters` without a row here does not compile, so there is no such thing as a
- * parameter this table has simply never heard of.
+ * Saves, migration write-backs and explicit removes share one per-key lock, so a save or
+ * a remove cannot land between a migration's read and its write, and a record from a
+ * version this code does not know is neither decoded nor overwritten.
  */
-const PARAM_FIELDS: Record<keyof ModelParameters, FieldShape> = {
-  temperature: { kind: 'number' },
-  maxTokens: { kind: 'int' },
-  contextWindow: { kind: 'int' },
-  observedContextWindow: { kind: 'int' },
-  topP: { kind: 'number' },
-  topK: { kind: 'int' },
-  minP: { kind: 'number' },
-  frequencyPenalty: { kind: 'number' },
-  presencePenalty: { kind: 'number' },
-  stopSequences: { kind: 'stringArray' },
-  thinking: { kind: 'boolean' },
-  thinkingLevel: { kind: 'enum', allowed: THINKING_LEVELS },
-  streaming: { kind: 'boolean' },
-  format: { kind: 'string' },
-  responseFormat: { kind: 'enum', allowed: ['none', 'json', 'schema'] },
-  responseFormatSchema: { kind: 'string' },
-  advancedOptions: { kind: 'object' },
-  enableTemperature: { kind: 'boolean' },
-  enableMaxTokens: { kind: 'boolean' },
-  enableTopP: { kind: 'boolean' },
-  enableTopK: { kind: 'boolean' },
-  enableMinP: { kind: 'boolean' },
-  enableFrequencyPenalty: { kind: 'boolean' },
-  enablePresencePenalty: { kind: 'boolean' },
-  enableStopSequences: { kind: 'boolean' },
-  enableThinking: { kind: 'boolean' },
-  enableThinkingLevel: { kind: 'boolean' },
-  enableStreaming: { kind: 'boolean' },
-  enableFormat: { kind: 'boolean' },
-};
+const bagWriteLocks = new Map<string, Promise<unknown>>();
 
 /**
- * A bag stored before the switches existed has a value but no `enableX`. The old send path
- * read that value as a choice when it differed from the default; the strict model rule
- * requires the switch, so infer it here rather than silently dropping a setting the user
- * once made. Equal-to-default values stay switch-less: the old path did not send those and
- * the new path must not start.
- *
- * `thinking`/`thinkingLevel` are deliberately skipped: `migrateLegacyThinkingBoolean` owns
- * their translation, and a second opinion here would compete with it.
+ * A real per-key mutex: every task waits for the one registered before it to settle, so
+ * two saves - or a save and a remove - cannot interleave even when they arrive in the
+ * same tick. The queue entry never rejects: a failed task must not poison the tasks
+ * behind it.
  */
-function normalizeLegacyModelFlags(params: ModelParameters): ModelParameters {
-  const next = { ...params } as unknown as Record<string, unknown>;
-  const source = params as unknown as Record<string, unknown>;
-  for (const { flag, value: key } of MODEL_PARAMETER_FLAGS) {
-    if (flag in source) continue;
-    if (flag === 'enableThinking' || flag === 'enableThinkingLevel') continue;
-    const value = source[key];
-    if (value === undefined) continue;
-
-    if (key === 'maxTokens') {
-      if (value !== DEFAULT_MODEL_PARAMETERS.maxTokens) next[flag] = true;
-      continue;
-    }
-    if (key === 'format') {
-      // format was previewed but never assembled before this change; a stored format is
-      // a value the user set, and the new assembly is what lets it travel. Only a provider
-      // whose row declares format uses it; the others drop it at the wire boundary.
-      if (typeof value === 'string' && value !== 'none') next[flag] = true;
-      continue;
-    }
-    if (key === 'stopSequences') {
-      if (Array.isArray(value) && value.length > 0) next[flag] = true;
-      continue;
-    }
-    if (value !== DEFAULT_MODEL_PARAMETERS[key]) next[flag] = true;
-  }
-  return next as unknown as ModelParameters;
+function withParameterBagLock<T>(
+  key: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  const previous = bagWriteLocks.get(key) ?? Promise.resolve();
+  const result = previous.then(() => task());
+  const queued = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  bagWriteLocks.set(key, queued);
+  void queued.then(() => {
+    if (bagWriteLocks.get(key) === queued) bagWriteLocks.delete(key);
+  });
+  return result;
 }
 
-function cleanNumber(raw: number, key: string): number {
-  const limits = (
-    MODEL_PARAMETER_LIMITS as Record<string, Partial<ModelParameters>>
-  )[key] as
-    | { min?: number; max?: number; inputMin?: number; inputMax?: number }
-    | undefined;
-  const low = limits?.inputMin ?? limits?.min;
-  const high = limits?.inputMax ?? limits?.max;
-  let value = raw;
-  if (low !== undefined && value < low) value = low;
-  if (high !== undefined && value > high) value = high;
-  return value;
-}
-
-function cleanValue(raw: unknown, shape: FieldShape, key: string): unknown {
-  switch (shape.kind) {
-    case 'number':
-      return typeof raw === 'number' && Number.isFinite(raw)
-        ? cleanNumber(raw, key)
-        : undefined;
-    case 'int':
-      return typeof raw === 'number' && Number.isFinite(raw)
-        ? Math.round(cleanNumber(raw, key))
-        : undefined;
-    case 'boolean':
-      return typeof raw === 'boolean' ? raw : undefined;
-    case 'string':
-      return typeof raw === 'string' ? raw : undefined;
-    case 'enum':
-      return shape.allowed.includes(raw as string) ? raw : undefined;
-    case 'stringArray':
-      return Array.isArray(raw)
-        ? raw.filter((x) => typeof x === 'string')
-        : undefined;
-    case 'object':
-      return raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? raw
-        : undefined;
+/**
+ * The store's explicit `false` from a save, write-back or remove is a failed operation
+ * and must never look like a success. `undefined` - what an older fixture mock answers -
+ * is not a failure this code can act on, so only the explicit `false` is refused.
+ */
+function assertWriteSucceeded(result: unknown, action: string): void {
+  if (result === false) {
+    throw new Error(`${action}失败：存储拒绝该操作`);
   }
 }
 
 /**
- * Clean one scope's bag without completing it.
- *
- * A session that never mentioned stop sequences must keep not mentioning it: `auto` and
- * "this scope has no opinion" are carried by absence, and filling the gaps would make the
- * session appear to have chosen every model default. Untrustworthy values are dropped,
- * which is the same as never having chosen them.
+ * True for a version-2 record that does not hold the shape it claims: no `parameters`
+ * map at all, or an entry that is not a `{mode, value?}` object. A save would destroy
+ * data a later reader might still represent, so it is refused the same way an unknown
+ * version is (#173). An untrustworthy *value* inside an otherwise well-formed entry is
+ * not malformation - the read path sanitizes it, and a save may replace the record.
  */
-export function sanitizeParameterPatch(raw: unknown): ModelParameterPatch {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+function isMalformedVersionedParameterBag(raw: unknown): boolean {
+  if (!isVersionedParameterBag(raw)) return false;
   const source = raw as Record<string, unknown>;
-  const patch: ModelParameterPatch = {};
-  for (const [key, shape] of Object.entries(PARAM_FIELDS)) {
-    if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
-    const value = cleanValue(source[key], shape, key);
-    if (value === undefined) continue;
-    (patch as Record<string, unknown>)[key] = value;
+  if (source.schemaVersion !== PARAMETER_BAG_SCHEMA_VERSION) return false;
+  const parameters = source.parameters;
+  if (
+    !parameters ||
+    typeof parameters !== 'object' ||
+    Array.isArray(parameters)
+  ) {
+    return true;
   }
-  return patch;
+  // Sanitizing may recover a usable subset for display, but saving over a
+  // record with unrecognized entries would silently discard them.
+  const clean = validateStoredParameterBag(raw);
+  if (
+    !clean ||
+    Object.keys(parameters).length !== Object.keys(clean.parameters).length
+  )
+    return true;
+  const remembered = source.remembered;
+  return (
+    remembered !== undefined &&
+    (!remembered ||
+      typeof remembered !== 'object' ||
+      Array.isArray(remembered) ||
+      Object.keys(remembered).length !==
+        Object.keys(clean.remembered ?? {}).length)
+  );
+}
+
+/**
+ * Whether a legacy record's migration may be written back (#173). The write-back upgrades
+ * a record that is still a legacy bag; it must never manufacture one:
+ * - a primitive or an array is not a bag at all - an empty v2 record written over it
+ *   would be a stored bag that never existed;
+ * - a legacy object whose every value was untrustworthy sanitizes to nothing, and an
+ *   empty v2 record written over it would launder the garbage into a well-formed empty
+ *   bag;
+ * - an empty legacy object is a real (if empty) bag: its empty v2 record is exactly
+ *   what it always was, so it migrates.
+ */
+function legacyMigrationIsWritable(
+  raw: unknown,
+  record: StoredParameterBag,
+): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  if (Object.keys(raw as Record<string, unknown>).length === 0) return true;
+  if (Object.keys(record.parameters).length > 0) return true;
+  if (record.remembered && Object.keys(record.remembered).length > 0) {
+    return true;
+  }
+  return (
+    record.contextWindow !== undefined ||
+    record.observedContextWindow !== undefined ||
+    record.responseFormat !== undefined ||
+    record.responseFormatSchema !== undefined ||
+    record.advancedOptions !== undefined
+  );
+}
+
+/**
+ * Whether the store still holds the exact record a migration read (#173). A record that
+ * was cleared, replaced by a different legacy bag or migrated by someone else must not
+ * receive this migration's output. JSON comparison is enough for store-shaped values
+ * and fails safe: anything not comparable counts as changed, so nothing is written over
+ * it.
+ */
+function sameStoredRecord(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The one decode/migrate path every bag read goes through. Returns the flat bag existing
+ * consumers read, or null when the store has nothing this code can trust for it.
+ *
+ * - nothing stored: null, never a defaulted bag;
+ * - a versioned record: decoded, and never written again (re-reading v2 is a no-op);
+ * - a version this code does not know: null - not decoded, not migrated, not replaced;
+ * - a primitive or an array: null - not a bag, and never written into an empty one;
+ * - unversioned (legacy): migrated in memory, and the new shape is written back once,
+ *   only while the record is still the one that was migrated. A failed or skipped
+ *   write-back leaves the legacy record in place and the next read migrates again; the
+ *   read itself still answers with the migrated bag, never with defaults.
+ *
+ * The whole read -> migrate -> write pipeline runs under the one per-key lock, and the
+ * write-back only fires while the store still holds the exact record that was read, so a
+ * stale read can neither resurrect a cleared record nor replace a changed legacy one.
+ */
+async function readStoredParameterBag(args: {
+  scope: 'model' | 'session';
+  lockKey: string;
+  read: () => Promise<unknown>;
+  writeBack: (record: StoredParameterBag) => Promise<void>;
+}): Promise<ModelParameters | null> {
+  return withParameterBagLock(args.lockKey, async () => {
+    let raw: unknown;
+    try {
+      raw = await args.read();
+    } catch (error) {
+      console.error('读取参数存储失败:', error);
+      return null;
+    }
+    if (raw === null || raw === undefined) return null;
+    if (isUnknownVersionParameterBag(raw)) return null;
+    if (isVersionedParameterBag(raw)) {
+      const bag = validateStoredParameterBag(raw);
+      return bag ? decodeParameterBag(bag, args.scope) : null;
+    }
+    // Unversioned means legacy - but a primitive or an array is not a legacy bag: there
+    // is nothing to migrate, and an empty v2 record written over it would fabricate a
+    // stored bag that never existed.
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const sanitized = sanitizeParameterPatch(raw) as ModelParameters;
+    // A broken legacy pair cannot be represented as a valid set. Serve the
+    // historical sanitized view without replacing its source on disk.
+    const invalidPair = MODEL_PARAMETER_FLAGS.some(
+      ({ flag, value }) =>
+        (flag in raw && sanitized[flag] === undefined) ||
+        (sanitized[flag] === true && sanitized[value] === undefined),
+    );
+    if (invalidPair)
+      return args.scope === 'model'
+        ? normalizeLegacyModelFlags(sanitized)
+        : sanitized;
+    const flat = normalizeLegacyModelFlags(sanitized);
+    // Preserve the boolean itself: a conversation can later switch models.
+    if (
+      args.scope === 'session' &&
+      flat.thinking === false &&
+      flat.enableThinking === undefined
+    )
+      flat.enableThinking = true;
+    // The migration record is validated before it is written, and only written when the
+    // migration preserved something: an empty record over a non-empty legacy bag would
+    // launder garbage into a well-formed empty bag.
+    const record = encodeParameterBag(flat);
+    const validated = record ? validateStoredParameterBag(record) : null;
+    if (!validated || !legacyMigrationIsWritable(raw, validated)) {
+      return flat;
+    }
+    try {
+      // Only migrate the record that is still the one that was read: a record cleared,
+      // replaced or migrated underneath must not receive this output.
+      const current = await args.read();
+      if (!sameStoredRecord(current, raw)) {
+        return decodeParameterBag(validated, args.scope);
+      }
+      await args.writeBack(validated);
+    } catch (error) {
+      console.error('参数迁移写回失败:', error);
+    }
+    return decodeParameterBag(validated, args.scope);
+  });
 }
 
 export class ModelParametersService {
@@ -194,22 +269,35 @@ export class ModelParametersService {
     providerName: string,
     modelId: string,
   ): Promise<ModelParameters | null> {
-    const saved = await ModelParametersService.readStoredModelParameters(
-      providerName,
-      modelId,
-    );
+    const saved = await readStoredParameterBag({
+      scope: 'model',
+      lockKey: `model:${providerName.toLowerCase()}/${modelId.toLowerCase()}`,
+      read: () =>
+        specializedStorage.models.getModelParameters(providerName, modelId),
+      writeBack: async (record) => {
+        assertWriteSucceeded(
+          await specializedStorage.models.setModelParameters(
+            providerName,
+            modelId,
+            record,
+          ),
+          '参数迁移写回',
+        );
+      },
+    });
     if (!saved) return null;
     // #100 retired the boolean's entry point; what is already stored is translated here,
-    // once, so the wire and every screen read the same meaning. `getRawModelParameters`
-    // stays available for the one thing that must know a migration happened: the control's
-    // explanation. Defaults are not migrated - they are this code's own baseline, not a
-    // user's old choice.
-    const migrated = migrateLegacyThinkingBoolean({
+    // on every read, so the wire and every screen read the same meaning. The storage
+    // boundary deliberately does not bake this translation into the record: it is
+    // provider-dependent, and a record outlives the table that answers for it.
+    // `getRawModelParameters` stays available for the one thing that must know a
+    // migration happened: the control's explanation. Defaults are not migrated - they are
+    // this code's own baseline, not a user's old choice.
+    return migrateLegacyThinkingBoolean({
       provider: providerName,
       modelId,
       params: saved,
     }).params;
-    return normalizeLegacyModelFlags(migrated);
   }
 
   /**
@@ -217,20 +305,41 @@ export class ModelParametersService {
    * stored. Null matters: `DEFAULT_MODEL_PARAMETERS` carries `enableThinkingLevel: false`,
    * which means "this bag refused a level", and handing that to a model the user never
    * configured would make the control blame the model for an absence.
+   *
+   * A legacy record is handed back exactly as stored: this reader never migrates and
+   * never writes, so an explanation of a migration always describes the bag that is
+   * actually in the store. A versioned record is decoded to the flat shape instead - its
+   * envelope (`schemaVersion`, `parameters`) is not a bag, and a consumer typed as
+   * `ModelParameters` must never receive it as one. A version this code does not know,
+   * or a record that is not a bag at all, is null here, exactly as the typed reader
+   * says null.
    */
   static async getRawModelParameters(
     providerName: string,
     modelId: string,
   ): Promise<ModelParameters | null> {
-    // Deliberately not `readStoredModelParameters`. This reader exists so a control can
-    // explain a migration to the user, and that explanation has to be about the bag as it
-    // was written: a clamped or trimmed bag would describe a value the store never held.
+    // Deliberately the one reader that skips the migration seam. This reader exists so a
+    // control can explain a migration to the user, and that explanation has to be about
+    // the bag as it was written: a clamped, trimmed or migrated bag would describe a
+    // value the store never held.
     try {
       const saved = await specializedStorage.models.getModelParameters(
         providerName,
         modelId,
       );
-      return saved ? (saved as ModelParameters) : null;
+      if (saved === null || saved === undefined) return null;
+      if (isUnknownVersionParameterBag(saved)) return null;
+      if (isVersionedParameterBag(saved)) {
+        // An envelope is never handed to a bag consumer as a bag (#173): a version-2
+        // record is decoded to the flat shape, any other version is null - the same
+        // answer the typed reader gives for it.
+        const bag = validateStoredParameterBag(saved);
+        return bag ? decodeParameterBag(bag) : null;
+      }
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+        return null;
+      }
+      return saved as ModelParameters;
     } catch (error) {
       console.error('读取原始模型参数失败:', error);
       return null;
@@ -238,34 +347,37 @@ export class ModelParametersService {
   }
 
   /**
-   * A stored bag, cleaned: a wrong type is dropped as if it had never been chosen, a number
-   * is clamped to what the UI allows, an unknown field is not forwarded, and absence is
-   * preserved. Every read of a stored bag comes through here, so a consumer does not have to
-   * re-guess what a hand-edited or older store may contain - the model parameter dialog used
-   * to read storage itself and showed a value the wire dropped (#144).
-   *
-   * The one reader that skips this is `getRawModelParameters` above, on purpose: a migration
-   * hint has to describe the bag as it was written. Both reads of a bag are findable with
-   * `grep -rn "getModelParameters\|getSessionParameters" src`.
+   * The one write path for a stored bag (#173). The bag is cleaned and encoded as the
+   * versioned record, validated before it is written, and written under the same per-key
+   * lock as a migration write-back and an explicit remove, so a save cannot interleave
+   * with either. A record from a version this code does not know - or a versioned record
+   * that does not hold the shape it claims - is never overwritten: the save is refused
+   * rather than destroying data this code cannot represent. A current record that could
+   * not be read is a refusal too: the strict boundary read throws instead of answering
+   * "nothing stored".
    */
-  private static cleanStoredBag(saved: unknown): ModelParameters | null {
-    return saved ? (sanitizeParameterPatch(saved) as ModelParameters) : null;
-  }
-
-  private static async readStoredModelParameters(
-    providerName: string,
-    modelId: string,
-  ): Promise<ModelParameters | null> {
-    try {
-      const savedParams = await specializedStorage.models.getModelParameters(
-        providerName,
-        modelId,
-      );
-      return ModelParametersService.cleanStoredBag(savedParams);
-    } catch (error) {
-      console.error('获取模型参数失败:', error);
-      return null;
+  private static async writeStoredParameterBag(args: {
+    lockKey: string;
+    readCurrent: () => Promise<unknown>;
+    write: (record: StoredParameterBag) => Promise<void>;
+    parameters: ModelParameters;
+  }): Promise<void> {
+    const flat = sanitizeParameterPatch(args.parameters) as ModelParameters;
+    const record = encodeParameterBag(flat);
+    const validated = record ? validateStoredParameterBag(record) : null;
+    if (!validated) {
+      throw new Error('参数包无法写入存储：内容不受支持');
     }
+    await withParameterBagLock(args.lockKey, async () => {
+      const current = await args.readCurrent();
+      if (isUnknownVersionParameterBag(current)) {
+        throw new Error('检测到更高版本的参数记录，拒绝覆盖');
+      }
+      if (isMalformedVersionedParameterBag(current)) {
+        throw new Error('检测到损坏的版本化参数记录，拒绝覆盖');
+      }
+      await args.write(validated);
+    });
   }
 
   /**
@@ -277,11 +389,22 @@ export class ModelParametersService {
     parameters: ModelParameters,
   ): Promise<void> {
     try {
-      await specializedStorage.models.setModelParameters(
-        providerName,
-        modelId,
+      await ModelParametersService.writeStoredParameterBag({
+        lockKey: `model:${providerName.toLowerCase()}/${modelId.toLowerCase()}`,
+        readCurrent: () =>
+          specializedStorage.models.getModelParameters(providerName, modelId),
+        write: async (record) => {
+          assertWriteSucceeded(
+            await specializedStorage.models.setModelParameters(
+              providerName,
+              modelId,
+              record,
+            ),
+            '保存模型参数',
+          );
+        },
         parameters,
-      );
+      });
     } catch (error) {
       console.error('保存模型参数失败:', error);
       throw error;
@@ -296,9 +419,20 @@ export class ModelParametersService {
     modelId: string,
   ): Promise<void> {
     try {
-      await specializedStorage.models.removeModelParameters(
-        providerName,
-        modelId,
+      // Under the same per-key lock as the migration and the saves (#173): a remove that
+      // lands between a migration's read and its write would otherwise be resurrected by
+      // that migration's write-back.
+      await withParameterBagLock(
+        `model:${providerName.toLowerCase()}/${modelId.toLowerCase()}`,
+        async () => {
+          assertWriteSucceeded(
+            await specializedStorage.models.removeModelParameters(
+              providerName,
+              modelId,
+            ),
+            '删除模型参数',
+          );
+        },
       );
     } catch (error) {
       console.error('删除模型参数失败:', error);
@@ -697,16 +831,25 @@ export class ModelParametersService {
   static async getSessionParameters(
     conversationId: string,
   ): Promise<ModelParameters | null> {
-    try {
-      const savedParams =
-        await specializedStorage.models.getSessionParameters(conversationId);
-      // Same boundary as a model's bag: a conversation's bag is read by a send *and* by
-      // the dialog, and the two must not disagree about what a stored value said.
-      return ModelParametersService.cleanStoredBag(savedParams);
-    } catch (error) {
-      console.error('获取会话参数失败:', error);
-      return null;
-    }
+    // Same boundary as a model's bag: a conversation's bag is read by a send *and* by
+    // the dialog, and the two must not disagree about what a stored value said. The
+    // session scope gets no legacy-flag normalization and no thinking translation here:
+    // the send path applies both, with the provider it is actually sending to.
+    return readStoredParameterBag({
+      scope: 'session',
+      lockKey: `session:${conversationId}`,
+      read: () =>
+        specializedStorage.models.getSessionParameters(conversationId),
+      writeBack: async (record) => {
+        assertWriteSucceeded(
+          await specializedStorage.models.setSessionParameters(
+            conversationId,
+            record,
+          ),
+          '会话参数迁移写回',
+        );
+      },
+    });
   }
 
   /**
@@ -717,10 +860,21 @@ export class ModelParametersService {
     parameters: ModelParameters,
   ): Promise<void> {
     try {
-      await specializedStorage.models.setSessionParameters(
-        conversationId,
+      await ModelParametersService.writeStoredParameterBag({
+        lockKey: `session:${conversationId}`,
+        readCurrent: () =>
+          specializedStorage.models.getSessionParameters(conversationId),
+        write: async (record) => {
+          assertWriteSucceeded(
+            await specializedStorage.models.setSessionParameters(
+              conversationId,
+              record,
+            ),
+            '保存会话参数',
+          );
+        },
         parameters,
-      );
+      });
     } catch (error) {
       console.error('保存会话参数失败:', error);
       throw error;
@@ -732,7 +886,16 @@ export class ModelParametersService {
    */
   static async removeSessionParameters(conversationId: string): Promise<void> {
     try {
-      await specializedStorage.models.removeSessionParameters(conversationId);
+      // Under the same per-key lock as the migration and the saves (#173), for the same
+      // reason as the model record: a remove must not be resurrected by a stale read.
+      await withParameterBagLock(`session:${conversationId}`, async () => {
+        assertWriteSucceeded(
+          await specializedStorage.models.removeSessionParameters(
+            conversationId,
+          ),
+          '删除会话参数',
+        );
+      });
     } catch (error) {
       console.error('删除会话参数失败:', error);
       throw error;

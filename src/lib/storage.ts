@@ -101,6 +101,25 @@ export class StorageUtil {
   }
 
   /**
+   * #173: a read that refuses to swallow a failed store access. The generic getItem
+   * hands back its default on any error, which is indistinguishable from "nothing
+   * stored" - fine for a cached label, but the parameter bag's migration and guarded
+   * writer act on what this returns, and a failed read must never look like an empty
+   * store. Throws when the read failed (or the store itself failed to load); returns
+   * null only when there is no store in this context at all (server-side rendering),
+   * where "nothing stored" is the truth.
+   */
+  static async getItemStrict<T = any>(key: string, storeName?: string): Promise<T | null> {
+    if (!this.isClientSide()) return null;
+    const store = await this.getStore(storeName);
+    if (!store) {
+      throw new Error(`存储不可用，无法读取 ${key}`);
+    }
+    const value = await store.get<T>(key);
+    return value !== null && value !== undefined ? value : null;
+  }
+
+  /**
    * 删除存储中的数据
    * @param key 键名
    * @param storeName 存储文件名（可选）
@@ -402,7 +421,9 @@ export const specializedStorage = {
         },
         getModelParameters: (providerName: string, modelId: string) => {
           const key = `${providerName.toLowerCase()}_${modelId.toLowerCase()}_params`;
-          return StorageUtil.getItem(key, null, 'model-parameters.json');
+          // #173: strict - a failed read must not look like "nothing stored" to the
+          // migration and the guarded writer above this boundary.
+          return StorageUtil.getItemStrict(key, 'model-parameters.json');
         },
         getAllModelParameters: () => {
           return StorageUtil.keys('model-parameters.json');
@@ -419,7 +440,8 @@ export const specializedStorage = {
         },
         getSessionParameters: (conversationId: string) => {
           const key = `session_${conversationId}_params`;
-          return StorageUtil.getItem(key, null, 'session-parameters.json');
+          // #173: strict, for the same reason as the model bag's read.
+          return StorageUtil.getItemStrict(key, 'session-parameters.json');
         },
         getAllSessionParameters: () => {
           return StorageUtil.keys('session-parameters.json');

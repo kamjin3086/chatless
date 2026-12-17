@@ -22,7 +22,6 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { X, Plus, RotateCcw, Settings, Check, HelpCircle } from 'lucide-react';
-import { specializedStorage } from '@/lib/storage';
 import { ModelParametersService } from '@/lib/model-parameters';
 import type { ModelParameters } from '@/types/model-params';
 import {
@@ -486,8 +485,10 @@ export function ModelParametersDialog({
       }
       // What is written is what this dialog read (cleaned) plus what the user changed here: a
       // hand-edited value the boundary rejected is not written back. Round-tripping it would
-      // restore the split #144 removed.
-      await specializedStorage.models.setModelParameters(
+      // restore the split #144 removed. The save goes through the service so the bag reaches
+      // storage in the versioned shape every reader decodes (#173) - a direct store write
+      // would put an unversioned bag back into a store that now speaks v2.
+      await ModelParametersService.setModelParameters(
         providerName,
         modelId,
         configToSave,
