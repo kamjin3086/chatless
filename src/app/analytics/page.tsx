@@ -15,11 +15,9 @@ import { useTranslation } from '@/i18n/useTranslation';
 
 // 统计组件
 import { AnalyticsToolbar } from "@/components/analytics/AnalyticsToolbar";
-import { MessageSquare, Bot, Tags, TrendingUp, Star } from "lucide-react";
+import { AnalyticsStatsCards } from "@/components/analytics/AnalyticsStatsCards";
 import { historyService } from "@/lib/historyService";
 import { HistoryStats as HistoryStatsType } from "@/types/history";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 
 export default function AnalyticsPage() {
   const searchParams = useSearchParams();
@@ -93,6 +91,7 @@ function HistoryContent() {
 
 // 统计内容
 function AnalyticsContent() {
+  const t = useTranslation();
   const [stats, setStats] = useState<HistoryStatsType | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [range, setRange] = useState<string>('30');
@@ -116,18 +115,10 @@ function AnalyticsContent() {
   if (isLoading) {
     return (
       <div className="h-full flex items-center justify-center text-slate-500">
-        加载统计数据中...
+        {t('analytics.loadingStats')}
       </div>
     );
   }
-
-  const topModels = stats ? Object.entries(stats.modelUsage)
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 5) : [];
-
-  const topTags = stats ? Object.entries(stats.tagsUsage)
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 8) : [];
 
   return (
     <div className="flex flex-col h-full">
@@ -139,114 +130,7 @@ function AnalyticsContent() {
       />
       
       <div className="flex-1 p-4 overflow-y-auto bg-slate-50 dark:bg-slate-900/50">
-        {/* 概览统计卡片 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <Card className="glass-panel bg-white/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/40">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs font-medium text-slate-500">总对话数</CardTitle>
-              <MessageSquare className="h-4 w-4 text-slate-500" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-semibold text-slate-800 dark:text-slate-100">{stats?.totalConversations || 0}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                共 {stats?.totalMessages || 0} 条消息
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="glass-panel bg-white/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/40">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs font-medium text-slate-500">收藏对话</CardTitle>
-              <Star className="h-4 w-4 text-amber-500" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-semibold text-slate-800 dark:text-slate-100">{stats?.favoriteCount || 0}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                占比 {stats && stats.totalConversations > 0 ? Math.round((stats.favoriteCount / stats.totalConversations) * 100) : 0}%
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="glass-panel bg-white/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/40">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs font-medium text-slate-500">平均消息数</CardTitle>
-              <TrendingUp className="h-4 w-4 text-emerald-500" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-xl font-semibold text-slate-800 dark:text-slate-100">
-                {stats && stats.totalConversations > 0 ? Math.round(stats.totalMessages / stats.totalConversations) : 0}
-              </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">每个对话平均</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* 详细统计图表 */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* 模型使用统计 */}
-          <Card className="glass-panel bg-white/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/40">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-xs font-medium text-slate-500 flex items-center gap-2">
-                <Bot className="h-4 w-4" />
-                模型使用统计
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {topModels.length > 0 ? (
-                <div className="space-y-2.5">
-                  {topModels.map(([model, count]) => (
-                    <div key={model} className="flex items-center justify-between">
-                      <Badge variant="outline" className="text-[11px] border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                        {model}
-                      </Badge>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">{count}</span>
-                        <div className="w-16 bg-slate-200 dark:bg-slate-700 rounded-full h-1.5">
-                          <div 
-                            className="bg-slate-600 dark:bg-slate-400 h-1.5 rounded-full" 
-                            style={{ width: `${stats ? (count / stats.totalConversations) * 100 : 0}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">暂无数据</p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* 标签使用统计 */}
-          <Card className="glass-panel bg-white/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/40">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-xs font-medium text-slate-500 flex items-center gap-2">
-                <Tags className="h-4 w-4" />
-                热门标签
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {topTags.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {topTags.map(([tag, count]) => (
-                    <Badge 
-                      key={tag} 
-                      variant="secondary" 
-                      className="text-[11px] flex items-center gap-1 bg-slate-100 dark:bg-slate-700"
-                    >
-                      {tag}
-                      <span className="bg-slate-200 dark:bg-slate-600 text-slate-600 dark:text-slate-300 rounded-full px-1 text-[10px]">
-                        {count}
-                      </span>
-                    </Badge>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">暂无标签数据</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        <AnalyticsStatsCards stats={stats} />
       </div>
     </div>
   );

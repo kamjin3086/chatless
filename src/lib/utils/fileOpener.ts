@@ -3,6 +3,7 @@ import { exists } from '@tauri-apps/plugin-fs';
 import { toast } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n/types';
+import { useLocaleStore } from '@/store/localeStore';
 import { useState } from 'react';
 import { resolveAliasPath } from '@/lib/filesystemAllowlist/displayPathAliases';
 import { openCheckedPath } from '@/lib/filesystemAllowlist/openCheckedPath';
@@ -47,7 +48,7 @@ export class FileOpener {
    * @param fileName 文件名（用于提示信息）
    * @returns Promise<boolean> 是否成功打开
    */
-  static async openFile(filePath: string, fileName?: string, locale: Locale = 'zh'): Promise<boolean> {
+  static async openFile(filePath: string, fileName?: string, locale: Locale = useLocaleStore.getState().locale): Promise<boolean> {
     try {
       const normalized = this.normalizeForOpen(filePath);
       if (!normalized) {
@@ -131,10 +132,11 @@ export class FileOpener {
    * @returns Promise<boolean> 是否成功打开
    */
   static async openFileLocation(filePath: string): Promise<boolean> {
+    const locale = useLocaleStore.getState().locale;
     try {
       const normalized = this.normalizeForOpen(filePath);
       if (!normalized) {
-        toast.error('无法打开文件位置', { description: '路径为空' });
+        toast.error(translate(locale, 'fileOpener.openLocationFailed'), { description: translate(locale, 'fileOpener.emptyPath') });
         return false;
       }
 
@@ -148,12 +150,12 @@ export class FileOpener {
       const openedDir = await openCheckedPath(directory);
       if (!openedDir) await openPath(directory);
       
-      toast.success('已打开文件位置');
+      toast.success(translate(locale, 'fileOpener.locationOpened'));
       
       return true;
     } catch (error) {
       console.error('打开文件位置失败:', error);
-      toast.error('无法打开文件位置');
+      toast.error(translate(locale, 'fileOpener.openLocationFailed'));
       return false;
     }
   }
@@ -161,7 +163,7 @@ export class FileOpener {
   /**
    * 打开目录（不依赖 fs 权限校验；仅做去重与别名解析）
    */
-  static async openDirectory(dirPath: string, locale: Locale = 'zh'): Promise<boolean> {
+  static async openDirectory(dirPath: string, locale: Locale = useLocaleStore.getState().locale): Promise<boolean> {
     const failureTitle = translate(locale, 'chatAttachment.openDirectoryFailed');
     try {
       const normalized = this.normalizeForOpen(dirPath);
@@ -211,8 +213,9 @@ export class FileOpener {
     if (filePaths.length === 0) return;
     
     if (filePaths.length > 10) {
-      toast.warning('文件数量过多', {
-        description: `您选择了${filePaths.length}个文件，建议分批打开`
+      const locale = useLocaleStore.getState().locale;
+      toast.warning(translate(locale, 'fileOpener.tooManyFiles'), {
+        description: translate(locale, 'fileOpener.tooManyFilesDetails').replace('{0}', () => String(filePaths.length))
       });
       return;
     }

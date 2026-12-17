@@ -51,6 +51,8 @@ const HistoryCard = memo(function HistoryCard({
   onToggleFavorite,
 }: HistoryCardProps) {
   const t = useTranslation();
+  const displayTitle = title || t('history.untitled');
+  const displaySummary = summary || t('history.noContent');
 
   // 格式化时间显示 - 更紧凑的格式
   const formatCompactTime = (timestamp: number) => {
@@ -76,7 +78,7 @@ const HistoryCard = memo(function HistoryCard({
   };
 
   // 截取摘要文本
-  const truncatedSummary = summary.length > 80 ? summary.substring(0, 80) + '...' : summary;
+  const truncatedSummary = displaySummary.length > 80 ? displaySummary.substring(0, 80) + '...' : displaySummary;
 
   return (
     <SectionCard
@@ -106,8 +108,8 @@ const HistoryCard = memo(function HistoryCard({
                 "font-medium text-sm text-slate-900 dark:text-slate-100 cursor-pointer transition-colors duration-150 truncate hover:text-slate-700 dark:hover:text-slate-200"
               )}
                 onClick={() => onView?.(id)}
-                title={title}>
-                {title}
+                title={displayTitle}>
+                {displayTitle}
               </h4>
               <div className="flex items-center gap-1.5 text-xs text-slate-500 flex-shrink-0">
                 <Clock className="h-3 w-3" />
@@ -118,7 +120,7 @@ const HistoryCard = memo(function HistoryCard({
             </div>
             
             {/* 摘要 - 改进显示 */}
-            <p className="text-xs text-slate-600 dark:text-slate-400 text-truncate-2 mb-2 leading-relaxed" title={summary}>
+            <p className="text-xs text-slate-600 dark:text-slate-400 text-truncate-2 mb-2 leading-relaxed" title={displaySummary}>
               {truncatedSummary}
             </p>
           </div>
@@ -132,7 +134,7 @@ const HistoryCard = memo(function HistoryCard({
               "px-1.5 py-0.5 rounded-md text-xs font-medium transition-all duration-150",
               getModelColor(model)
             )}>
-              {model}
+              {model || t('history.unknownModel')}
             </span>
             
             {/* 消息数 */}

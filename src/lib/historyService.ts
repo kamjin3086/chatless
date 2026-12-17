@@ -2,6 +2,7 @@ import { HistoryItem, HistoryFilter, HistoryGroup, HistoryStats } from '@/types/
 import { Conversation, Message } from '@/types/chat';
 import { format, isToday, isYesterday, isThisWeek, isThisMonth } from 'date-fns';
 import { DatabaseService } from '@/lib/database/services/DatabaseService';
+import { useLocaleStore } from '@/store/localeStore';
 
 /**
  * 历史记录服务 - 重构版本
@@ -221,9 +222,8 @@ export class HistoryService {
       
       // 统计模型使用情况
       history.forEach(item => {
-        if (item.model) {
-          stats.modelUsage[item.model] = (stats.modelUsage[item.model] || 0) + 1;
-        }
+        // Count missing models separately from real names, even ones matching a translated label.
+        stats.modelUsage[item.model] = (stats.modelUsage[item.model] || 0) + 1;
       });
       
       // 统计标签使用情况
@@ -364,9 +364,9 @@ export class HistoryService {
     return {
       id: conv.id,
       conversationId: conv.id,
-      title: conv.title || '未命名对话',
+      title: conv.title || '',
       summary,
-      model: conv.modelId || conv.model_id || '未知模型',
+      model: conv.modelId || conv.model_id || '',
       tags,
       timestamp: conv.updatedAt || conv.updated_at || conv.createdAt || conv.created_at,
       fullTimestamp: format(new Date(conv.updatedAt || conv.updated_at || conv.createdAt || conv.created_at), 'yyyy-MM-dd HH:mm:ss'),
@@ -379,7 +379,7 @@ export class HistoryService {
   }
 
   private generateSummary(content: string): string {
-    if (!content) return '暂无内容';
+    if (!content) return '';
     
     // 移除多余的空白字符
     const cleaned = content.replace(/\s+/g, ' ').trim();
@@ -475,16 +475,18 @@ export class HistoryService {
   }
 
   private exportToMarkdown(conversation: any, messages: any[]): string {
-    const title = conversation.title || '未命名对话';
+    // Labels resolve per export, so a language switch re-renders the same conversation.
+    const { t } = useLocaleStore.getState();
+    const title = conversation.title || t('history.untitled');
     const date = format(new Date(conversation.createdAt || conversation.created_at), 'yyyy-MM-dd HH:mm:ss');
     
     let markdown = `# ${title}\n\n`;
-    markdown += `**创建时间**: ${date}\n\n`;
-    markdown += `**模型**: ${conversation.modelId || conversation.model_id || '未知'}\n\n`;
+    markdown += `**${t('history.export.createdAt')}**: ${date}\n\n`;
+    markdown += `**${t('history.export.model')}**: ${conversation.modelId || conversation.model_id || t('history.export.unknownModel')}\n\n`;
     markdown += `---\n\n`;
     
     messages.forEach((message, index) => {
-      const role = (message).role === 'user' ? '👤 用户' : '🤖 助手';
+      const role = (message).role === 'user' ? `👤 ${t('history.export.roleUser')}` : `🤖 ${t('history.export.roleAssistant')}`;
       const timestamp = format(new Date(message.createdAt || (message).created_at), 'HH:mm:ss');
       
       markdown += `## ${role} (${timestamp})\n\n`;
@@ -504,16 +506,18 @@ export class HistoryService {
   }
 
   private exportToText(conversation: any, messages: any[]): string {
-    const title = conversation.title || '未命名对话';
+    // Labels resolve per export, so a language switch re-renders the same conversation.
+    const { t } = useLocaleStore.getState();
+    const title = conversation.title || t('history.untitled');
     const date = format(new Date(conversation.createdAt || conversation.created_at), 'yyyy-MM-dd HH:mm:ss');
     
     let text = `${title}\n`;
-    text += `创建时间: ${date}\n`;
-    text += `模型: ${conversation.modelId || conversation.model_id || '未知'}\n`;
+    text += `${t('history.export.createdAt')}: ${date}\n`;
+    text += `${t('history.export.model')}: ${conversation.modelId || conversation.model_id || t('history.export.unknownModel')}\n`;
     text += `${'='.repeat(50)}\n\n`;
     
     messages.forEach((message, index) => {
-      const role = (message).role === 'user' ? '用户' : '助手';
+      const role = (message).role === 'user' ? t('history.export.roleUser') : t('history.export.roleAssistant');
       const timestamp = format(new Date(message.createdAt || (message).created_at), 'HH:mm:ss');
       
       text += `[${timestamp}] ${role}:\n`;

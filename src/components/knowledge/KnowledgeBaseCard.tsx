@@ -60,9 +60,9 @@ export function KnowledgeBaseCard({ kb, onClick, onManage, onRename, onEditDesc,
             <div className="w-8 h-8 rounded-md bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
               <BrainCircuit className="h-4 w-4 text-slate-500 dark:text-slate-400" />
             </div>
-            <p className="truncate font-medium text-xs flex-1 pr-6 text-slate-700 dark:text-slate-200">{kb.name}</p>
+            <p data-stored-field="name" translate="no" className="truncate font-medium text-xs flex-1 pr-6 text-slate-700 dark:text-slate-200">{kb.name}</p>
           </div>
-          <p className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed flex-1">{desc || t('knowledge.noDescription')}</p>
+          <p data-stored-field={desc ? 'description' : undefined} translate={desc ? 'no' : undefined} className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed flex-1">{desc || t('knowledge.noDescription')}</p>
 
           <div className="mt-auto pt-2 flex items-center justify-between text-[10px] text-slate-400">
             <span className="flex items-center gap-1">

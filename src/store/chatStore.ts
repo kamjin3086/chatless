@@ -47,7 +47,8 @@ async function resolveConversationWorkspace(conversationId: string, title?: stri
     attachments.setWorkspaceError(cid, message);
     try {
       const { toast } = await import('@/components/ui/sonner');
-      toast.error('无法准备会话工作目录', { description: message });
+      const { useLocaleStore } = await import('@/store/localeStore');
+      toast.error(useLocaleStore.getState().t('chatUi.workspacePrepareFailed'), { description: message });
     } catch {
       // 提示失败不影响会话本身
     }
