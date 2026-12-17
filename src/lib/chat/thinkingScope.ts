@@ -396,9 +396,10 @@ export function migrateLegacyThinkingBoolean<
   if (!enabled) return { params, migration: 'none' };
 
   // Everything below keeps the boolean pair intact until a level can genuinely replace it.
-  // Deleting the enable flag is not cosmetic: `shouldSet` treats an absent flag as "same as
-  // the default, so omit it", and the default for `thinking` is true - so a stripped flag
-  // made a stored "think" disappear from the wire while the screen claimed it was still on.
+  // Deleting the enable flag is not cosmetic: `chooseManagedParameter` treats an absent
+  // flag as "same as the default, so omit it", and the default for `thinking` is true -
+  // so a stripped flag made a stored "think" disappear from the wire while the screen
+  // claimed it was still on.
   if (params.thinking === true) return { params, migration: 'kept-on' };
 
   if (!thinkingOptionsFor(args.provider, args.modelId).includes('off')) {

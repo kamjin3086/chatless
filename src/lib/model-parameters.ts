@@ -15,6 +15,7 @@ import {
   MODEL_PARAMETER_FLAGS,
 } from '@/types/model-params';
 import type {
+  ModelParameterFlagRow,
   ModelParameterPatch,
   ModelParameters,
 } from '@/types/model-params';
@@ -24,6 +25,52 @@ import { specializedStorage } from './storage';
 // The sanitizer belongs to the storage boundary now (#173); it is re-exported from here
 // because callers have always imported it from this module.
 export { sanitizeParameterPatch } from './parameterBagCodec';
+
+/**
+ * What one scope says about one registry row: a value to put on the wire, a refusal that
+ * removes the option, or silence that inherits. #174: the three meanings live in the data
+ * - the switch's value and the row's shape - not in a predicate that re-guesses per field.
+ * `shouldSet` did all three jobs at once and could not tell "off" from "default" from
+ * "inherit" without a scope argument; this answers one question for one row.
+ */
+export type ManagedParameterChoice =
+  | { kind: 'set'; value: unknown }
+  | { kind: 'omit' }
+  | { kind: 'inherit' };
+
+/**
+ * The single per-row decision the send-time assembly and the conversation merge share.
+ * A complete model bag only sends what an explicit `enableX: true` chose; a session or
+ * message patch also honours the older rule that a value differing from the default is a
+ * choice, unless the row says a bare value is never an opinion (`legacyIntent: false`).
+ */
+export function chooseManagedParameter(
+  row: ModelParameterFlagRow,
+  parameters: ModelParameterPatch,
+  scope: 'model' | 'session',
+): ManagedParameterChoice {
+  const flag = parameters[row.flag];
+  // The row's shape decides whether the stored value is a wire value at all: an empty
+  // stop list, the `none` format and the `auto` level are silence, not a value.
+  const wire = row.wire
+    ? row.wire(parameters[row.value])
+    : parameters[row.value];
+  if (flag === false) return { kind: 'omit' };
+  if (flag === true) {
+    return wire === undefined
+      ? { kind: 'inherit' }
+      : { kind: 'set', value: wire };
+  }
+  // No switch at all. In a complete model bag that is "not chosen" - the value is just
+  // the stored default. A patch keeps the older meaning, at this compatibility boundary
+  // only: a value that differs from the default is the way of saying "send this".
+  if (scope === 'model' || row.legacyIntent === false)
+    return { kind: 'inherit' };
+  if (wire === undefined) return { kind: 'inherit' };
+  return wire === row.defaultValue
+    ? { kind: 'inherit' }
+    : { kind: 'set', value: wire };
+}
 
 /**
  * #173: one migration seam for every storage consumer of a parameter bag. The typed model
@@ -532,134 +579,36 @@ export class ModelParametersService {
     input: ModelParameterPatch,
     scope: 'model' | 'session' = 'model',
   ): Record<string, any> {
-    // A conversation or a message hands this a patch - only what the user touched - so it
-    // is cleaned here rather than trusted. Absence is preserved on purpose; a wrong type is
-    // dropped as if the value had never been chosen.
-    const parameters: ModelParameters = sanitizeParameterPatch(
-      input,
-    ) as ModelParameters;
-    // App-side payloads (advancedOptions) are explicit user input and travel as written;
-    // every named parameter below has to earn its way onto the wire.
-    const opts: Record<string, any> = { ...(parameters.advancedOptions || {}) };
-    // #128: the carrier declaration names the field the model's endpoint reads, and it is
-    // a statement about the model made once in its advanced options. A session or message
-    // patch chooses levels, never the carrier, so a session-side copy is dropped here
-    // instead of winning the merge in mergeSessionParameterOptions.
-    if (scope === 'session') delete opts.thinkingCarrier;
-    // Only the policy may record the level it actually emitted.
+    return scope === 'model'
+      ? this.assembleChatOptions(input, null)
+      : this.assembleChatOptions({}, input);
+  }
+
+  /** The preview, send and regenerate paths resolve managed options in one pass.
+   * Within a scope a chosen value wins over advanced JSON; session JSON still
+   * beats a model value. A session refusal suppresses both sources. */
+  static assembleChatOptions(
+    model: ModelParameterPatch,
+    session: ModelParameterPatch | null | undefined,
+  ): Record<string, any> {
+    const base = sanitizeParameterPatch(model);
+    const patch = session ? sanitizeParameterPatch(session) : {};
+    const overrides = { ...patch.advancedOptions };
+    // Carrier declarations belong to the model. Only policy records a sent level.
+    delete overrides.thinkingCarrier;
+    const opts: Record<string, any> = { ...base.advancedOptions, ...overrides };
     delete opts.thinkingDeclaredLevel;
-    const def = DEFAULT_MODEL_PARAMETERS;
-
-    const shouldSet = (
-      enabledFlag: boolean | undefined,
-      value: any,
-      defValue: any,
-    ) => {
-      if (value === undefined) return false;
-      // An explicit off is an off everywhere: never read it as "inherit" or "default".
-      if (enabledFlag === false) return false;
-      if (enabledFlag === true) return true;
-      // No switch at all. In a complete model bag that is "not chosen" - the value is
-      // just the stored default. In a patch, a value that differs from the default is
-      // the older way of saying "send this", so keep that meaning for sessions only.
-      return scope === 'session' && value !== defValue;
-    };
-
-    if (
-      shouldSet(
-        parameters.enableTemperature,
-        parameters.temperature,
-        def.temperature,
-      )
-    ) {
-      opts.temperature = parameters.temperature;
-    }
-    if (
-      shouldSet(parameters.enableMaxTokens, parameters.maxTokens, def.maxTokens)
-    ) {
-      opts.maxTokens = parameters.maxTokens;
-    }
-    if (shouldSet(parameters.enableTopP, parameters.topP, def.topP)) {
-      opts.topP = parameters.topP;
-    }
-    if (
-      shouldSet(
-        (parameters as any).enableTopK,
-        (parameters as any).topK,
-        (def as any).topK,
-      )
-    ) {
-      (opts as any).topK = (parameters as any).topK;
-    }
-    if (
-      shouldSet(
-        (parameters as any).enableMinP,
-        (parameters as any).minP,
-        (def as any).minP,
-      )
-    ) {
-      (opts as any).minP = (parameters as any).minP;
-    }
-    if (
-      shouldSet(
-        parameters.enableFrequencyPenalty,
-        parameters.frequencyPenalty,
-        def.frequencyPenalty,
-      )
-    ) {
-      opts.frequencyPenalty = parameters.frequencyPenalty;
-    }
-    if (
-      shouldSet(
-        parameters.enablePresencePenalty,
-        parameters.presencePenalty,
-        def.presencePenalty,
-      )
-    ) {
-      opts.presencePenalty = parameters.presencePenalty;
-    }
-    // `stopSequences` lives in the stored bag, not in the type: a session bag written by a
-    // partial save simply does not have the key, and this read `.length` off the missing
-    // value before the enabled flag was even consulted - so a chat that had never opened the
-    // parameters dialog threw on every send once a session bag appeared for it.
-    const stopSequences = Array.isArray(parameters.stopSequences)
-      ? parameters.stopSequences
-      : [];
-    if (shouldSet(parameters.enableStopSequences, stopSequences.length, 0)) {
-      if (stopSequences.length > 0) {
-        opts.stop = stopSequences;
+    for (const row of MODEL_PARAMETER_FLAGS) {
+      const choice = chooseManagedParameter(row, patch, 'session');
+      if (choice.kind === 'omit') {
+        delete opts[row.option];
+      } else if (choice.kind === 'set') {
+        opts[row.option] = choice.value;
+      } else if (!Object.prototype.hasOwnProperty.call(overrides, row.option)) {
+        const inherited = chooseManagedParameter(row, base, 'model');
+        if (inherited.kind === 'set') opts[row.option] = inherited.value;
       }
     }
-
-    // 处理思考和流式响应参数
-    if (
-      shouldSet(parameters.enableThinking, parameters.thinking, def.thinking)
-    ) {
-      opts.thinking = parameters.thinking;
-    }
-    // A level is sent only when explicitly enabled and not `auto`, so a model that
-    // never touched the control sends exactly what it always sent.
-    if (
-      parameters.enableThinkingLevel === true &&
-      parameters.thinkingLevel &&
-      parameters.thinkingLevel !== 'auto'
-    ) {
-      opts.thinkingLevel = parameters.thinkingLevel;
-    }
-    if (
-      shouldSet(parameters.enableStreaming, parameters.streaming, def.streaming)
-    ) {
-      opts.streaming = parameters.streaming;
-    }
-    // Format is a generic app name; each provider that understands it puts it on the
-    // wire in its own shape. It used to be previewed but never assembled.
-    if (
-      shouldSet(parameters.enableFormat, parameters.format, def.format) &&
-      parameters.format !== 'none'
-    ) {
-      opts.format = parameters.format;
-    }
-
     return opts;
   }
 

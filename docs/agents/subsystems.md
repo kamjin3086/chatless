@@ -112,9 +112,13 @@ rows stay on the list, marked 远端已下线, until then.
 
 ## Parameters and the wire
 
-- The stored bag: `src/types/model-params.ts` (`ModelParameters`, twelve `enable*` flags).
-- Send-time assembly: `src/lib/model-parameters.ts` (`shouldSet`), then
-  `src/lib/chat/sendParameterMerge.ts` / `sessionParameterMerge.ts`, then the loop.
+- Storage: `src/lib/parameterBagCodec.ts` encodes sparse v2 records (absent, set, omit).
+  `src/types/model-params.ts` derives the flat editor types and defaults from the twelve
+  rows of `MODEL_PARAMETER_FLAGS`. Add a regular parameter there and in its control.
+- Send, regenerate and preview: `mergeSessionParameterOptions` in
+  `src/lib/chat/sendParameterMerge.ts` calls `ModelParametersService.assembleChatOptions`
+  in `src/lib/model-parameters.ts`. It resolves both scopes in one traversal before the
+  output-budget and provider rules run.
 - Which provider takes which field, and what it is called: `src/lib/llm/provider-field-support.ts`
   (`PROVIDER_CONFIGS`, `mapProviderFields`) is the one table, read by the dialogs **and** by every
   provider under `src/lib/llm/providers/` - #142 closed that gap through #184 and #187. What must

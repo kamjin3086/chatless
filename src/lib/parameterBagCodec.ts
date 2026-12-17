@@ -81,36 +81,24 @@ type FieldShape =
  * `ModelParameters` without a row here does not compile, so there is no such thing as a
  * parameter this table has simply never heard of.
  */
+type ManagedKeys = ModelParameterFlagRow['flag' | 'value'];
+const managedFields = Object.fromEntries(
+  MODEL_PARAMETER_FLAGS.flatMap(({ flag, value, kind }) => [
+    [flag, { kind: 'boolean' }],
+    [
+      value,
+      kind === 'level' ? { kind: 'enum', allowed: THINKING_LEVELS } : { kind },
+    ],
+  ]),
+) as Record<ManagedKeys, FieldShape>;
+
 const PARAM_FIELDS: Record<keyof ModelParameters, FieldShape> = {
-  temperature: { kind: 'number' },
-  maxTokens: { kind: 'int' },
+  ...managedFields,
   contextWindow: { kind: 'int' },
   observedContextWindow: { kind: 'int' },
-  topP: { kind: 'number' },
-  topK: { kind: 'int' },
-  minP: { kind: 'number' },
-  frequencyPenalty: { kind: 'number' },
-  presencePenalty: { kind: 'number' },
-  stopSequences: { kind: 'stringArray' },
-  thinking: { kind: 'boolean' },
-  thinkingLevel: { kind: 'enum', allowed: THINKING_LEVELS },
-  streaming: { kind: 'boolean' },
-  format: { kind: 'string' },
   responseFormat: { kind: 'enum', allowed: ['none', 'json', 'schema'] },
   responseFormatSchema: { kind: 'string' },
   advancedOptions: { kind: 'object' },
-  enableTemperature: { kind: 'boolean' },
-  enableMaxTokens: { kind: 'boolean' },
-  enableTopP: { kind: 'boolean' },
-  enableTopK: { kind: 'boolean' },
-  enableMinP: { kind: 'boolean' },
-  enableFrequencyPenalty: { kind: 'boolean' },
-  enablePresencePenalty: { kind: 'boolean' },
-  enableStopSequences: { kind: 'boolean' },
-  enableThinking: { kind: 'boolean' },
-  enableThinkingLevel: { kind: 'boolean' },
-  enableStreaming: { kind: 'boolean' },
-  enableFormat: { kind: 'boolean' },
 };
 
 const RESPONSE_FORMATS = ['none', 'json', 'schema'] as const;
