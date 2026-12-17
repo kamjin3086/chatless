@@ -119,6 +119,19 @@ rows stay on the list, marked 远端已下线, until then.
   (`PROVIDER_CONFIGS`, `mapProviderFields`) is the one table, read by the dialogs **and** by every
   provider under `src/lib/llm/providers/` - #142 closed that gap through #184 and #187. What must
   never reach the wire is a narrower, separate rule: `src/lib/llm/wireOptions.ts`.
+- Which thinking field a model reads when the mapping table has never met it: the model's advanced
+  options may carry a `thinkingCarrier` declaration (#128), next to the sibling-model-name template:
+
+  ```json
+  { "thinkingCarrier": { "field": "enable_thinking" } }
+  { "thinkingCarrier": { "field": "thinking_budget", "budgets": { "off": 0, "low": 1024 } } }
+  ```
+
+  Only `enable_thinking`, `reasoning_effort` and `thinking_budget` are accepted
+  (`parseThinkingCarrier` in `src/lib/llm/thinkingLevels.ts`); the declaration replaces the generic
+  guess for endpoints nothing is known about, is provenance the user wrote (never endpoint-verified),
+  cannot be overridden by a session or message bag, and is stripped at the request boundary like
+  every other app-only name.
 
 ## Output budget and history compaction
 

@@ -34,6 +34,7 @@ import {
   type ProviderFieldSupport,
 } from '@/lib/llm/provider-field-support';
 import {
+  activeThinkingCarrier,
   supportedThinkingLevels,
   type ThinkingLevel,
 } from '@/lib/llm/thinkingLevels';
@@ -293,13 +294,6 @@ export function ModelParametersDialog({
   modelLabel,
 }: ModelParametersDialogProps) {
   const t = useTranslation();
-  // Empty means the table has never seen this provider/model: the control says so
-  // instead of offering tiers nobody verified.
-  const thinkingTiers = supportedThinkingLevels(providerName, modelId);
-  const levelLabel = (level: ThinkingLevel) =>
-    level === 'auto'
-      ? t('modelParams.thinkingLevel.auto')
-      : t(`thinkingLevel.${level}` as TranslationKey);
   const [parameters, setParameters] = useState<ModelParameters>(
     DEFAULT_MODEL_PARAMETERS,
   );
@@ -568,6 +562,29 @@ export function ModelParametersDialog({
     }
     return merged;
   }, [advancedJsonText, customParameters]);
+  // #128: the tier list follows the same bag the send reads. A declaration in the
+  // advanced JSON names the field this endpoint reads, so the picker offers the tiers
+  // that field can express; with none, an endpoint the table has never met still gets
+  // the generic tiers, and one the table declined stays empty.
+  const declaredCarrier = activeThinkingCarrier(
+    providerName,
+    modelId,
+    pendingAdvanced.thinkingCarrier,
+  );
+  const thinkingTiers = supportedThinkingLevels(
+    providerName,
+    modelId,
+    declaredCarrier,
+  );
+  const levelLabel = (level: ThinkingLevel) => {
+    if (declaredCarrier?.field === 'enable_thinking') {
+      if (level === 'off') return t('thinkingCarrier.off');
+      if (level === 'medium') return t('thinkingCarrier.on');
+    }
+    return level === 'auto'
+      ? t('modelParams.thinkingLevel.auto')
+      : t(`thinkingLevel.${level}` as TranslationKey);
+  };
   const thinkingIssue = useMemo(
     () =>
       validateThinkingRequest({

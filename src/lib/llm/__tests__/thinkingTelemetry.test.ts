@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildThinkingTurn,
+  createThinkingTurnWatcher,
   formatThinkingDuration,
   mergeThinkingTurn,
   formatThinkingTokens,
@@ -122,6 +123,68 @@ describe('one turn record', () => {
       usage: undefined,
     });
     expect(turn.sent).toBe(false);
+  });
+});
+
+describe('the declared carrier in telemetry (#128)', () => {
+  it('names the declared field as the carrier of the turn', () => {
+    const turn = buildThinkingTurn({
+      provider: 'somegateway',
+      model: 'mystery-9000',
+      level: 'medium',
+      declaration: { field: 'enable_thinking' },
+      startedAt: AT,
+      endedAt: AT + 100,
+      usage: undefined,
+    });
+    expect(turn.sent).toBe(true);
+    expect(turn.carrier).toBe('enable_thinking');
+    expect(turn.level).toBe('medium');
+  });
+
+  it('records a level the declaration cannot express as not sent', () => {
+    const turn = buildThinkingTurn({
+      provider: 'somegateway',
+      model: 'mystery-9000',
+      level: 'high',
+      declaration: { field: 'enable_thinking' },
+      startedAt: AT,
+      endedAt: AT + 100,
+      usage: undefined,
+    });
+    expect(turn.sent).toBe(false);
+    expect(turn.carrier).toBe(null);
+  });
+
+  it('an invalid declaration records the generic guess as before', () => {
+    const turn = buildThinkingTurn({
+      provider: 'somegateway',
+      model: 'mystery-9000',
+      level: 'low',
+      declaration: { field: 'bogus' },
+      startedAt: AT,
+      endedAt: AT + 100,
+      usage: undefined,
+    });
+    expect(turn.sent).toBe(true);
+    expect(turn.carrier).toBe('reasoning_effort');
+  });
+
+  it('the watcher passes the declaration from the run context through', () => {
+    const watcher = createThinkingTurnWatcher({
+      startedAt: AT,
+      now: () => AT + 500,
+      context: () => ({
+        provider: 'somegateway',
+        model: 'mystery-9000',
+        level: 'off',
+        declaration: { field: 'enable_thinking' },
+      }),
+    });
+    const turn = watcher.finish();
+    expect(turn.sent).toBe(true);
+    expect(turn.carrier).toBe('enable_thinking');
+    expect(turn.level).toBe('off');
   });
 });
 

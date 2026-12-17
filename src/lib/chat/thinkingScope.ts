@@ -12,7 +12,10 @@
  */
 import type { ModelParameters } from '@/types/model-params';
 import {
+  type ThinkingCarrierDeclaration,
+  type ThinkingCarrierField,
   type ThinkingLevel,
+  activeThinkingCarrier,
   isVerifiedThinkingModel,
   supportedThinkingLevels,
 } from '@/lib/llm/thinkingLevels';
@@ -77,33 +80,77 @@ export interface ThinkingView {
   stale: boolean;
   /** False when the tiers come from the generic field rather than a verified mapping. */
   verified: boolean;
+  /**
+   * The wire field a user declaration says this endpoint reads, when a declaration
+   * governs the wire (#128): the table has never met this model, the provider is not a
+   * named dialect, and the declaration parsed. Never endpoint-verified - the user
+   * wrote it. Undefined for every other model.
+   */
+  declaredField?: ThinkingCarrierField;
 }
 
 /** Tiers worth choosing, `auto` first. Never empty: an unknown model gets the generic tiers. */
 export function thinkingOptionsFor(
   provider: string,
   modelId: string,
+  declaration?: ThinkingCarrierDeclaration | null,
 ): ThinkingLevel[] {
-  return ['auto', ...supportedThinkingLevels(provider, modelId)];
+  return ['auto', ...supportedThinkingLevels(provider, modelId, declaration)];
 }
 
 export function effectiveThinking(state: ThinkingState): ThinkingView {
-  const options = thinkingOptionsFor(state.provider, state.modelId);
+  // #128: the declaration is a statement about the model's endpoint, made once in the
+  // model's advanced options. Session and message scopes choose levels, never the
+  // carrier, so only the model bag is read here.
+  const declaration = activeThinkingCarrier(
+    state.provider,
+    state.modelId,
+    state.modelParams?.advancedOptions?.thinkingCarrier,
+  );
+  const options = thinkingOptionsFor(
+    state.provider,
+    state.modelId,
+    declaration,
+  );
   const verified = isVerifiedThinkingModel(state.provider, state.modelId);
   const unverified = !verified;
+  // The declaration governs the wire exactly where the generic guess would have: an
+  // endpoint the table has never met that is not a named dialect it declined for.
+  const declared = declaration ? { declaredField: declaration.field } : {};
 
   for (const { scope, read } of SCOPE_PRIORITY) {
     const choice = readThinkingChoice(read(state));
     if (choice === 'inherit') continue;
     if (choice === 'suppress') {
-      return { level: 'auto', source: scope, options, stale: false, verified };
+      return {
+        level: 'auto',
+        source: scope,
+        options,
+        stale: false,
+        verified,
+        ...declared,
+      };
     }
     if (!options.includes(choice)) {
       // A tier this pair cannot express (an `xhigh` saved before the table changed, say):
       // the honest answer is that it will not be sent, not a nearby tier.
-      return { level: 'auto', source: scope, options, stale: true, verified };
+      return {
+        level: 'auto',
+        source: scope,
+        options,
+        stale: true,
+        verified,
+        ...declared,
+      };
     }
-    return { level: choice, source: scope, options, stale: false, verified };
+    return {
+      level: choice,
+      source: scope,
+      options,
+      stale: false,
+      verified,
+      ...declared,
+    };
   }
 
   return {
@@ -112,6 +159,7 @@ export function effectiveThinking(state: ThinkingState): ThinkingView {
     options,
     stale: false,
     verified,
+    ...declared,
   };
 }
 

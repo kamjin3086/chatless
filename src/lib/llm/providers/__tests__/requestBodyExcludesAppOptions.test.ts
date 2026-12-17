@@ -49,6 +49,11 @@ const appOptions = {
   conversationId: 'conversation-1',
   messageId: 'message-1',
   contextWindowTokens: 8192,
+  // #128: the model's carrier declaration rides in the bag (telemetry reads it there),
+  // so the boundary below is what keeps it off every request body.
+  thinkingCarrier: { field: 'enable_thinking' },
+  // #128: the level a valid declaration carried onto the wire, captured at composition.
+  thinkingDeclaredLevel: 'off',
   __schedulerLease: true,
   __requestId: 'request-1',
   __internal: true,
@@ -68,6 +73,8 @@ const neverWireKeys = [
   'contextWindowTokens',
   'thinkingLevel',
   'thinkingModelSuffixes',
+  'thinkingCarrier',
+  'thinkingDeclaredLevel',
   'maxTokens',
   'maxOutputTokens',
   'topP',

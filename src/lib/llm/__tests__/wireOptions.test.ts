@@ -23,6 +23,12 @@ describe('app options never become wire fields', () => {
         contextWindowTokens: 8192,
         thinkingModelSuffixes: ['-thinking'],
         thinkingLevel: 'high',
+        // #128: the declaration travels in the bag so the telemetry watcher can name the
+        // carrier, and is stripped here like every other app-only name.
+        thinkingCarrier: { field: 'enable_thinking' },
+        // #128: the level a valid declaration carried onto the wire, captured by the
+        // policy at composition; app-only like the declaration itself.
+        thinkingDeclaredLevel: 'off',
         __schedulerLease: true,
         __requestId: 'request-1',
         __signal: new AbortController().signal,

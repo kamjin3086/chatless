@@ -205,6 +205,15 @@ export class LLMInterpreter {
         provider: policyProviderName || useProvider,
         model,
         level: (options as Record<string, any> | undefined)?.thinkingLevel,
+        // #128: the model's carrier declaration travels in the bag - the policy reads it
+        // but does not strip it - so a declared send is recorded as the carrier it used.
+        declaration: (options as Record<string, any> | undefined)
+          ?.thinkingCarrier,
+        // #128: a composed bag has already been through the policy, which removed
+        // `thinkingLevel` from it; a valid declaration captured the level it carried
+        // onto the wire here instead, and that capture is the level that went out.
+        declaredLevel: (options as Record<string, any> | undefined)
+          ?.thinkingDeclaredLevel,
         conversationId: (options as Record<string, any> | undefined)?.conversationId,
         messageId: (options as Record<string, any> | undefined)?.messageId,
       }),

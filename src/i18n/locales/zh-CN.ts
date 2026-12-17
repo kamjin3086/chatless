@@ -853,6 +853,7 @@ const zhCN: TranslationDict = {
     '端点未经确认：所选档位按 reasoning_effort 下发',
 
   'thinkingSwitch.staleHint': '保存的档位此模型不提供，本次不下发',
+  'thinkingSwitch.declaredHint': '由你声明：所选档位按 {0} 下发',
   'thinkingSwitch.pendingHint': '下一条消息只发一次',
   'thinkingShortcut.help': 'Alt+D 循环切换，Alt+Shift+D 反向',
   'thinkingSwitch.migration.off': '旧版“思考模式：关”已换成“不思考”档位',
@@ -868,6 +869,9 @@ const zhCN: TranslationDict = {
   'thinkingLevel.high': '高',
   'thinkingLevel.xhigh': '极高',
   'thinkingLevel.max': '尽力思考',
+  // The two states a declared boolean carrier has, labelled by what they do.
+  'thinkingCarrier.off': '关闭',
+  'thinkingCarrier.on': '开启',
   'modelParams.thinking.conflictEffortDisabled':
     '关闭思考和 xhigh / max 档不能同时使用：请把思考等级降到 high 或更低，或者让思考保持开启。',
   'modelParams.thinking.conflictDisabledUnsupported':

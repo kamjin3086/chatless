@@ -217,9 +217,16 @@ export function ThinkingLevelSwitch({
   /**
    * The tier names are the wire vocabulary (`reasoning_effort` takes `low`, `medium`,
    * `high`), so they are shown as-is. A translated 中 next to a server that says `medium`
-   * is one more thing to translate in your head for no benefit.
+   * is one more thing to translate in your head for no benefit. The one exception is a
+   * declared boolean carrier (#128): the wire never sees its rung names, so its two
+   * rungs are labelled by what they do instead.
    */
-  const rawLevel = (level: ThinkingLevel) => level;
+  const booleanCarrier = view.declaredField === 'enable_thinking';
+  const labelFor = (level: ThinkingLevel) => {
+    if (booleanCarrier && level === 'off') return t('thinkingCarrier.off');
+    if (booleanCarrier && level === 'medium') return t('thinkingCarrier.on');
+    return level;
+  };
   const canSayOff = view.options.includes('off');
   const tiers = view.options.filter(
     (level) => level !== 'auto' && level !== 'off',
@@ -234,12 +241,14 @@ export function ThinkingLevelSwitch({
           : null;
   const hint = view.stale
     ? t('thinkingSwitch.staleHint')
-    : !view.verified
-      ? t('thinkingSwitch.unverifiedHint')
-      : migrationNote(migration) || migrationNote(sessionMigration);
+    : view.declaredField
+      ? t('thinkingSwitch.declaredHint').replace('{0}', view.declaredField)
+      : !view.verified
+        ? t('thinkingSwitch.unverifiedHint')
+        : migrationNote(migration) || migrationNote(sessionMigration);
   // Whether this chat is the scope currently refusing to send a level.
   const suppressing = readThinkingChoice(sessionParameters) === 'suppress';
-  const readout = rawLevel(view.level);
+  const readout = labelFor(view.level);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -248,7 +257,7 @@ export function ThinkingLevelSwitch({
           type="button"
           disabled={disabled}
           aria-label={`${t('thinkingSwitch.label')}: ${readout}`}
-          title={`${t('thinkingSwitch.label')} · ${readout} — ${t('thinkingShortcut.help')}`}
+          title={`${t('thinkingSwitch.label')} · ${readout} — ${t('thinkingShortcut.help')}${view.declaredField ? ` · ${view.declaredField}` : ''}`}
           className={cn(
             'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors',
             'hover:bg-slate-100/60 dark:hover:bg-slate-800/40',
@@ -292,7 +301,7 @@ export function ThinkingLevelSwitch({
                 (view.level === 'off' || suppressing) && 'font-medium',
               )}
             >
-              off
+              {booleanCarrier ? t('thinkingCarrier.off') : 'off'}
             </button>
           </li>
           {tiers.map((level) => (
@@ -308,7 +317,7 @@ export function ThinkingLevelSwitch({
                   level === view.level && 'font-medium',
                 )}
               >
-                {rawLevel(level)}
+                {labelFor(level)}
               </button>
             </li>
           ))}

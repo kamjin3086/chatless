@@ -165,6 +165,74 @@ describe('effective thinking level', () => {
   });
 });
 
+describe('a model declaration of its thinking field (#128)', () => {
+  const DECLARED = {
+    provider: 'somegateway',
+    modelId: 'mystery-9000',
+    modelParams: {
+      advancedOptions: { thinkingCarrier: { field: 'enable_thinking' } },
+    },
+  };
+
+  it("offers the tiers the declared carrier can express, as the user's claim", () => {
+    const view = effectiveThinking(DECLARED);
+    expect(view.options).toEqual(['auto', 'off', 'medium']);
+    expect(view.declaredField).toBe('enable_thinking');
+    // The user wrote the declaration; the endpoint never confirmed it.
+    expect(view.verified).toBe(false);
+  });
+
+  it('reads it from the model bag only: a session copy does not override', () => {
+    const view = effectiveThinking({
+      provider: 'somegateway',
+      modelId: 'mystery-9000',
+      modelParams: {
+        advancedOptions: { thinkingCarrier: { field: 'reasoning_effort' } },
+      },
+      conversationParams: {
+        advancedOptions: { thinkingCarrier: { field: 'enable_thinking' } },
+      },
+    });
+    expect(view.options).toEqual(['auto', 'minimal', 'low', 'medium', 'high']);
+    expect(view.declaredField).toBe('reasoning_effort');
+  });
+
+  it('a saved level the declared carrier cannot express is stale, not coerced', () => {
+    const view = effectiveThinking({
+      ...DECLARED,
+      modelParams: {
+        enableThinkingLevel: true,
+        thinkingLevel: 'high',
+        advancedOptions: { thinkingCarrier: { field: 'enable_thinking' } },
+      },
+    });
+    expect(view.level).toBe('auto');
+    expect(view.stale).toBe(true);
+  });
+
+  it('a verified model ignores the declaration entirely', () => {
+    const view = effectiveThinking({
+      ...KNOWN,
+      modelParams: {
+        advancedOptions: { thinkingCarrier: { field: 'enable_thinking' } },
+      },
+    });
+    expect(view.declaredField).toBeUndefined();
+    expect(view.verified).toBe(true);
+    expect(view.options).toContain('xhigh');
+  });
+
+  it('an invalid declaration leaves the generic tiers and no declared field', () => {
+    const view = effectiveThinking({
+      provider: 'somegateway',
+      modelId: 'mystery-9000',
+      modelParams: { advancedOptions: { thinkingCarrier: { field: 'bogus' } } },
+    });
+    expect(view.options).toEqual(['auto', 'minimal', 'low', 'medium', 'high']);
+    expect(view.declaredField).toBeUndefined();
+  });
+});
+
 describe('reading one scope', () => {
   it('reads the tri-state a params bag carries', () => {
     expect(readThinkingChoice({})).toBe('inherit');

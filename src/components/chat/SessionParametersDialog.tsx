@@ -44,6 +44,7 @@ import {
   type ProviderFieldSupport,
 } from '@/lib/llm/provider-field-support';
 import {
+  activeThinkingCarrier,
   supportedThinkingLevels,
   type ThinkingLevel,
 } from '@/lib/llm/thinkingLevels';
@@ -88,18 +89,6 @@ export function SessionParametersDialog({
     DEFAULT_MODEL_PARAMETERS,
   );
   const t = useTranslation();
-  // What this conversation may choose. An unverified model gets the generic tiers - they
-  // are sent through reasoning_effort and labelled as unverified, not hidden.
-  const thinkingTiers = supportedThinkingLevels(providerName, modelId);
-  const thinkingChoice = readSessionThinkingChoice(parameters);
-  const thinkingOptions: ThinkingLevel[] =
-    thinkingChoice !== 'inherit' &&
-    thinkingChoice !== 'suppress' &&
-    !thinkingTiers.includes(thinkingChoice)
-      ? [thinkingChoice, ...thinkingTiers]
-      : thinkingTiers;
-  const levelLabel = (level: ThinkingLevel) =>
-    t(`thinkingLevel.${level}` as TranslationKey);
   const [stopSequences, setStopSequences] = useState<string[]>([]);
   const [customParameters, setCustomParameters] = useState<CustomParameter[]>(
     [],
@@ -109,6 +98,34 @@ export function SessionParametersDialog({
   >([]); // 仅展示用途
   const [modelParamsState, setModelParamsState] =
     useState<ModelParameters | null>(null);
+  // What this conversation may choose. An unverified model gets the generic tiers - they
+  // are sent through reasoning_effort and labelled as unverified, not hidden. A model
+  // that declares its carrier (#128) offers the tiers that carrier can express; the
+  // declaration is read from the model's bag, because a session cannot override it.
+  const declaredCarrier = activeThinkingCarrier(
+    providerName,
+    modelId,
+    modelParamsState?.advancedOptions?.thinkingCarrier,
+  );
+  const thinkingTiers = supportedThinkingLevels(
+    providerName,
+    modelId,
+    declaredCarrier,
+  );
+  const thinkingChoice = readSessionThinkingChoice(parameters);
+  const thinkingOptions: ThinkingLevel[] =
+    thinkingChoice !== 'inherit' &&
+    thinkingChoice !== 'suppress' &&
+    !thinkingTiers.includes(thinkingChoice)
+      ? [thinkingChoice, ...thinkingTiers]
+      : thinkingTiers;
+  const levelLabel = (level: ThinkingLevel) => {
+    if (declaredCarrier?.field === 'enable_thinking') {
+      if (level === 'off') return t('thinkingCarrier.off');
+      if (level === 'medium') return t('thinkingCarrier.on');
+    }
+    return t(`thinkingLevel.${level}` as TranslationKey);
+  };
   const [parameterSource, setParameterSource] = useState<
     'default' | 'model' | 'session'
   >('default');

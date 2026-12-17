@@ -912,6 +912,8 @@ const enUS: TranslationDict = {
 
   'thinkingSwitch.staleHint':
     'The saved level is not offered by this model, so nothing is sent',
+  'thinkingSwitch.declaredHint':
+    'Declared by you: a chosen tier goes out as {0}',
   'thinkingSwitch.pendingHint': 'Sent once, with the next message',
   'thinkingShortcut.help': 'Alt+D cycles levels, Alt+Shift+D reverses',
   'thinkingSwitch.migration.off':
@@ -928,6 +930,9 @@ const enUS: TranslationDict = {
   'thinkingLevel.high': 'High',
   'thinkingLevel.xhigh': 'Very high',
   'thinkingLevel.max': 'Maximum',
+  // The two states a declared boolean carrier has, labelled by what they do.
+  'thinkingCarrier.off': 'Off',
+  'thinkingCarrier.on': 'On',
   'modelParams.thinking.conflictEffortDisabled':
     'Turning thinking off cannot be combined with xhigh or max: choose high or lower, or leave thinking on.',
   'modelParams.thinking.conflictDisabledUnsupported':
