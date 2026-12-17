@@ -7,7 +7,6 @@ import {
   effectiveThinking,
   readThinkingChoice,
 } from '../thinkingScope';
-import { dropInheritedThatSessionDisabled } from '../sessionParameterMerge';
 import type { ThinkingLevel } from '@/lib/llm/thinkingLevels';
 import { ModelParametersService } from '@/lib/model-parameters';
 import {
@@ -482,7 +481,12 @@ describe('folding a message choice into the send', () => {
     const folded = foldMessageScopeIntoSession(null, {
       enableThinkingLevel: false,
     });
-    expect(dropInheritedThatSessionDisabled(modelOpts, folded)).toEqual({
+    expect(
+      ModelParametersService.assembleChatOptions(
+        { advancedOptions: modelOpts },
+        folded,
+      ),
+    ).toEqual({
       temperature: 0.5,
     });
   });
@@ -591,7 +595,10 @@ describe('a migrated bag still says on the wire what the boolean said', () => {
       params: { enableThinking: false, thinking: false },
     });
     expect(
-      dropInheritedThatSessionDisabled({ thinking: true }, params).thinking,
+      ModelParametersService.assembleChatOptions(
+        { advancedOptions: { thinking: true } },
+        params,
+      ).thinking,
     ).toBeUndefined();
   });
 

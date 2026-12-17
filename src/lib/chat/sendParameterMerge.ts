@@ -3,7 +3,6 @@ import {
   foldMessageScopeIntoSession,
   migrateLegacyThinkingBoolean,
 } from '@/lib/chat/thinkingScope';
-import { dropInheritedThatSessionDisabled } from '@/lib/chat/sessionParameterMerge';
 import {
   ModelParametersService,
   sanitizeParameterPatch,
@@ -68,12 +67,5 @@ export function mergeSessionParameterOptions(
   model: ModelParameters,
   session: ModelParameterPatch | null | undefined,
 ): Record<string, any> {
-  const modelOptions = ModelParametersService.convertToChatOptions(model);
-  const sessionOptions = session
-    ? ModelParametersService.convertToChatOptions(session, 'session')
-    : {};
-  return {
-    ...dropInheritedThatSessionDisabled(modelOptions, session),
-    ...sessionOptions,
-  };
+  return ModelParametersService.assembleChatOptions(model, session);
 }
