@@ -407,7 +407,8 @@ export class ModelParametersService {
     lockKey: string;
     readCurrent: () => Promise<unknown>;
     write: (record: StoredParameterBag) => Promise<void>;
-    parameters: ModelParameters;
+    /** A sparse patch is a complete write of what the scope says; absence is silence. */
+    parameters: ModelParameterPatch;
   }): Promise<void> {
     const flat = sanitizeParameterPatch(args.parameters) as ModelParameters;
     const record = encodeParameterBag(flat);
@@ -540,11 +541,15 @@ export class ModelParametersService {
 
   /**
    * 会话参数只覆盖"要不要下发输出上限"，窗口始终来自模型本身。
+   *
+   * The model side is read as a patch, not a complete bag: a dialog whose model
+   * baseline has not loaded yet has nothing to spread, and every field here is an
+   * optional read anyway - the result only ever feeds `applyOutputBudget`.
    */
   static resolveBudgetParameters(
-    model: ModelParameters,
+    model: ModelParameterPatch,
     session?: ModelParameterPatch | null,
-  ): ModelParameters {
+  ): ModelParameterPatch {
     if (!session) return model;
     return {
       ...model,
@@ -803,10 +808,14 @@ export class ModelParametersService {
 
   /**
    * 保存会话参数配置
+   *
+   * The bag is a sparse patch: the keys present are the conversation's opinions, and a
+   * key's absence is inheritance. Callers must not complete it with model or system
+   * defaults first - that would store an opinion the user never made (#140).
    */
   static async setSessionParameters(
     conversationId: string,
-    parameters: ModelParameters,
+    parameters: ModelParameterPatch,
   ): Promise<void> {
     try {
       await ModelParametersService.writeStoredParameterBag({

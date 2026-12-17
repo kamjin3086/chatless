@@ -22,7 +22,7 @@ import { ChatMessageList } from '@/components/chat/ChatMessageList';
 import { useModelSelection } from '@/hooks/useModelSelection';
 import { useChatActions } from '@/hooks/useChatActions';
 import { useScrollManagement } from '@/hooks/useScrollManagement';
-import type { ModelParameters } from '@/types/model-params';
+import type { ModelParameterPatch } from '@/types/model-params';
 import { ModelParametersService } from '@/lib/model-parameters';
 import { resolveChatSetupState } from '@/lib/chat/resolveChatSetupState';
 
@@ -77,9 +77,9 @@ export default function ChatPage() {
     modelsLoading,
   } = useModelSelection();
 
-  // 会话参数相关状态
+  // 会话参数相关状态：会话只保存它自己的稀疏补丁，缺失的键跟随模型。
   const [currentSessionParameters, setCurrentSessionParameters] = useState<
-    ModelParameters | undefined
+    ModelParameterPatch | undefined
   >(undefined);
   const [sessionParametersDialogOpen, setSessionParametersDialogOpen] =
     useState(false);
@@ -338,7 +338,7 @@ export default function ChatPage() {
   };
 
   // 处理会话参数变更
-  const handleSessionParametersChange = (parameters: ModelParameters) => {
+  const handleSessionParametersChange = (parameters: ModelParameterPatch) => {
     setCurrentSessionParameters(parameters);
   };
 
@@ -397,7 +397,10 @@ export default function ChatPage() {
         hideModelSelector={showStarter && !canSend}
         modelSelectorLoading={modelsLoading}
         tokenCount={tokenCount}
-        hasSessionParameters={!!currentSessionParameters}
+        hasSessionParameters={
+          currentSessionParameters !== undefined &&
+          Object.keys(currentSessionParameters).length > 0
+        }
         onOpenSessionParameters={() => setSessionParametersDialogOpen(true)}
         sessionParameters={currentSessionParameters}
         onSessionParametersSaved={loadSessionParameters}

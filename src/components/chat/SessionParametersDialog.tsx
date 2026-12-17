@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -26,15 +26,15 @@ import {
   X,
   Search,
   Star,
+  ChevronDown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ModelParametersService } from '@/lib/model-parameters';
-import type { ModelParameters } from '@/types/model-params';
-import {
-  DEFAULT_MODEL_PARAMETERS,
-  MODEL_FLAG_BY_VALUE,
-  MODEL_PARAMETER_LIMITS,
+import type {
+  ModelParameterPatch,
+  ModelParameters,
 } from '@/types/model-params';
+import { MODEL_PARAMETER_LIMITS } from '@/types/model-params';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { usePromptStore } from '@/store/promptStore';
 import { useChatStore } from '@/store/chatStore';
@@ -53,9 +53,73 @@ import {
   withSessionThinkingChoice,
   type SessionThinkingChoice,
 } from '@/lib/chat/sessionParameterMerge';
+import {
+  findModelParameterRow,
+  loadSessionParameterState,
+  pickCustomChoiceValue,
+  sessionFieldView,
+  withSessionFieldChoice,
+  type SessionFieldChoice,
+  type SessionFieldView,
+} from '@/lib/chat/sessionParameterScope';
 import { mergeSessionParameterOptions } from '@/lib/chat/sendParameterMerge';
+import {
+  displayTextForStoredValue,
+  rowsFromAdvancedOptions,
+  rowsToAdvancedOptions,
+  type CustomParameterRow,
+} from '@/lib/chat/advancedParameterMerge';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { TranslationKey } from '@/i18n/types';
+
+/** One row of the custom-parameter editor. `raw` keeps a loaded value verbatim
+ * until the row's text is edited, so opaque JSON survives the dialog. */
+type CustomParameter = CustomParameterRow;
+
+type NumberFieldLimits =
+  (typeof MODEL_PARAMETER_LIMITS)[keyof typeof MODEL_PARAMETER_LIMITS];
+
+/** The sparse patch as it is stored: managed fields plus the custom rows, absent when
+ * there are none - a session with no custom parameters carries no advancedOptions key.
+ * Exported for the test that pins the save/preview merge at the component boundary. */
+export function patchForStorage(
+  patch: ModelParameterPatch,
+  rows: CustomParameter[],
+): ModelParameterPatch {
+  const custom = rowsToAdvancedOptions(rows);
+  const next: ModelParameterPatch = { ...patch };
+  if (Object.keys(custom).length > 0) {
+    next.advancedOptions = custom;
+  } else {
+    delete next.advancedOptions;
+  }
+  return next;
+}
+
+/**
+ * The preview the send path would produce for this conversation: the merge of the model
+ * baseline and the stored-shaped patch, then the output budget converging on top - the
+ * same two steps `useChatActions` runs at send time, so a previewed limit is the limit
+ * that goes out, a refusal forbids the option whatever the JSON says, and the effective
+ * window (user value and provider report, smaller wins) stays visible.
+ */
+export function buildSessionPreviewOptions(
+  model: ModelParameterPatch | null | undefined,
+  patch: ModelParameterPatch,
+  rows: CustomParameter[],
+): Record<string, any> {
+  const bag = patchForStorage(patch, rows);
+  const merged = mergeSessionParameterOptions(model ?? {}, bag);
+  return ModelParametersService.applyOutputBudget(
+    merged,
+    ModelParametersService.resolveBudgetParameters(model ?? {}, bag),
+  );
+}
+
+function calcPercent(value: number, min: number, max: number) {
+  if (max === min) return 0;
+  return Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+}
 
 interface SessionParametersDialogProps {
   open: boolean;
@@ -64,8 +128,9 @@ interface SessionParametersDialogProps {
   modelId: string;
   modelLabel?: string;
   conversationId: string; // 会话ID
-  onParametersChange: (parameters: ModelParameters) => void;
-  currentParameters?: ModelParameters;
+  /** The sparse patch the conversation now says; the parent keeps it for sends. */
+  onParametersChange: (parameters: ModelParameterPatch) => void;
+  currentParameters?: ModelParameterPatch;
 }
 
 export function SessionParametersDialog({
@@ -78,26 +143,82 @@ export function SessionParametersDialog({
   onParametersChange,
   currentParameters,
 }: SessionParametersDialogProps) {
-  // 自定义参数类型
-  interface CustomParameter {
-    key: string;
-    value: string;
-    asString: boolean; // 是否强制作为字符串处理
-  }
-
-  const [parameters, setParameters] = useState<ModelParameters>(
-    DEFAULT_MODEL_PARAMETERS,
-  );
   const t = useTranslation();
-  const [stopSequences, setStopSequences] = useState<string[]>([]);
-  const [customParameters, setCustomParameters] = useState<CustomParameter[]>(
-    [],
+
+  // The conversation's own opinions, sparse: a field with no entry here follows the
+  // model. `patchRef` is the latest complete patch, so two quick edits cannot lose
+  // the first one to a stale render closure.
+  const [patch, setPatchState] = useState<ModelParameterPatch>(
+    currentParameters ?? {},
   );
-  const [modelInheritedParameters, setModelInheritedParameters] = useState<
-    CustomParameter[]
-  >([]); // 仅展示用途
+  const patchRef = useRef(patch);
+  const [customParameters, setCustomParameters] = useState<CustomParameter[]>(
+    () => rowsFromAdvancedOptions(currentParameters?.advancedOptions),
+  );
+  const customParametersRef = useRef(customParameters);
+  // The model's bag is the baseline every inherited value is read from. Null until
+  // the first load answers; fields then show the row defaults and no model source.
   const [modelParamsState, setModelParamsState] =
     useState<ModelParameters | null>(null);
+  // A drag or a typing burst edits a draft; the write happens when the edit ends
+  // (pointer up / keyboard / blur), and always from the latest complete patch. The ref
+  // mirrors the state so two ending gestures in one tick commit once, not twice.
+  const [editorDraft, setEditorDraft] = useState<{
+    valueKey: string;
+    value: string;
+  } | null>(null);
+  const editorDraftRef = useRef<{ valueKey: string; value: string } | null>(
+    null,
+  );
+  const [newStopSequence, setNewStopSequence] = useState('');
+
+  // The draft's one setter and one clearer: the ref is what ending gestures read, so
+  // it is updated synchronously and never re-synced from state (a re-render must not
+  // resurrect a draft a commit just retired).
+  const updateEditorDraft = (valueKey: string, value: string) => {
+    const draft = { valueKey, value };
+    editorDraftRef.current = draft;
+    setEditorDraft(draft);
+  };
+  const clearEditorDraft = () => {
+    editorDraftRef.current = null;
+    setEditorDraft(null);
+  };
+
+  const commitGeneration = useRef(0);
+  // Bumped by every load start, every commit and every reset, so a slow answer from
+  // an older conversation, model or edit lands nowhere.
+  const loadGeneration = useRef(0);
+  // The identity (conversation + model) whose bags are on screen. The parameter
+  // surface stays disabled until a load for the current identity has answered, so a
+  // reopen or a switch can never be edited against the previous identity's state.
+  const identityKey = `${conversationId}\u0000${providerName}\u0000${modelId}`;
+  const [loadedIdentity, setLoadedIdentity] = useState<string | null>(null);
+  const ready = loadedIdentity === identityKey;
+  // The last identity the dialog loaded, to tell a switch (wipe the screen state)
+  // from a reopen of the same identity (keep it, but revalidate).
+  const previousIdentityRef = useRef<string | null>(null);
+
+  // One write path for every control: store the sparse patch, then hand the parent
+  // the same patch. The generation counter makes a superseded write's notification
+  // drop instead of racing a newer one to the screen. A pending load is retired too:
+  // an edit that outranks it must not be overwritten by a slow read of the old state.
+  const handleApplyImmediate = (nextPatch: ModelParameterPatch) => {
+    patchRef.current = nextPatch;
+    setPatchState(nextPatch);
+    const generation = ++commitGeneration.current;
+    ++loadGeneration.current;
+    const toStore = patchForStorage(nextPatch, customParametersRef.current);
+    void ModelParametersService.setSessionParameters(conversationId, toStore)
+      .then(() => {
+        if (generation === commitGeneration.current)
+          onParametersChange(toStore);
+      })
+      .catch((error) => {
+        console.error('应用会话参数失败:', error);
+      });
+  };
+
   // What this conversation may choose. An unverified model gets the generic tiers - they
   // are sent through reasoning_effort and labelled as unverified, not hidden. A model
   // that declares its carrier (#128) offers the tiers that carrier can express; the
@@ -112,7 +233,7 @@ export function SessionParametersDialog({
     modelId,
     declaredCarrier,
   );
-  const thinkingChoice = readSessionThinkingChoice(parameters);
+  const thinkingChoice = readSessionThinkingChoice(patch);
   const thinkingOptions: ThinkingLevel[] =
     thinkingChoice !== 'inherit' &&
     thinkingChoice !== 'suppress' &&
@@ -126,11 +247,6 @@ export function SessionParametersDialog({
     }
     return t(`thinkingLevel.${level}` as TranslationKey);
   };
-  const [parameterSource, setParameterSource] = useState<
-    'default' | 'model' | 'session'
-  >('default');
-  const [_hasChanges, setHasChanges] = useState(false);
-  const [previewJson, setPreviewJson] = useState<string>('{}');
 
   // Provider字段支持信息
   const [providerSupport, setProviderSupport] = useState<ProviderFieldSupport>(
@@ -338,393 +454,83 @@ export function SessionParametersDialog({
     /* deprecated */
   };
 
-  // 检查参数是否有变更
-  const checkForChanges = (currentParams: ModelParameters) => {
-    let baseParams: ModelParameters;
-
-    // 根据参数来源确定基准参数
-    switch (parameterSource) {
-      case 'session':
-        // 会话参数：与当前会话参数比较（即没有变化）
-        baseParams = currentParams;
-        break;
-      case 'model':
-        // 模型参数：与模型默认参数比较
-        ModelParametersService.getModelParameters(providerName, modelId)
-          .then((modelParams) => {
-            if (modelParams) {
-              const hasParameterChanges =
-                currentParams.temperature !== modelParams.temperature ||
-                currentParams.maxTokens !== modelParams.maxTokens ||
-                currentParams.topP !== modelParams.topP ||
-                currentParams.frequencyPenalty !==
-                  modelParams.frequencyPenalty ||
-                currentParams.presencePenalty !== modelParams.presencePenalty ||
-                (currentParams as any).thinking !==
-                  (modelParams as any).thinking ||
-                (currentParams as any).streaming !==
-                  (modelParams as any).streaming ||
-                JSON.stringify(currentParams.stopSequences || []) !==
-                  JSON.stringify(modelParams.stopSequences || []);
-              setHasChanges(hasParameterChanges);
-            } else {
-              setHasChanges(false);
-            }
-          })
-          .catch(() => setHasChanges(false));
-        return; // 异步处理，直接返回
-      case 'default':
-      default:
-        // 系统默认参数：与系统默认参数比较
-        baseParams = DEFAULT_MODEL_PARAMETERS;
-        break;
-    }
-
-    // 同步比较
-    const hasParameterChanges =
-      currentParams.temperature !== baseParams.temperature ||
-      currentParams.maxTokens !== baseParams.maxTokens ||
-      currentParams.topP !== baseParams.topP ||
-      currentParams.frequencyPenalty !== baseParams.frequencyPenalty ||
-      currentParams.presencePenalty !== baseParams.presencePenalty ||
-      (currentParams as any).thinking !== (baseParams as any).thinking ||
-      (currentParams as any).streaming !== (baseParams as any).streaming ||
-      JSON.stringify(currentParams.stopSequences || []) !==
-        JSON.stringify(baseParams.stopSequences || []);
-
-    setHasChanges(hasParameterChanges);
-  };
-
-  // 监听参数变更
+  // Load when opened, and when the conversation or model changes underneath an open
+  // dialog. The dependency list deliberately omits `currentParameters`: every write
+  // in this dialog updates it, and reloading on it would clobber in-flight edits.
+  //
+  // Starting a load always closes the gate and retires pending notifications: the
+  // parameter surface is disabled until this identity's bags arrive, a write started
+  // for the previous identity cannot notify the parent afterwards, and an uncommitted
+  // draft dies with the edit that made it. A switch also wipes the screen state, so
+  // the previous conversation's values are never shown under the new one.
   useEffect(() => {
-    checkForChanges(parameters);
-  }, [parameters, stopSequences]);
-
-  // 加载参数
-  useEffect(() => {
-    if (open && conversationId) {
-      loadParameters();
-    }
-  }, [open, providerName, modelId, conversationId, currentParameters]);
-
-  // 计算百分比工具
-  const calcPercent = (value: number, min: number, max: number) => {
-    if (max === min) return 0;
-    return Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-  };
-
-  // 智能类型转换
-  const convertValue = (value: string, asString: boolean = false): any => {
-    if (asString) return value;
-
-    // 尝试转换为数字
-    const numValue = parseFloat(value);
-    if (!isNaN(numValue) && isFinite(numValue) && value.trim() !== '') {
-      return numValue;
-    }
-
-    // 尝试转换为布尔值
-    const lowerValue = value.toLowerCase().trim();
-    if (lowerValue === 'true') return true;
-    if (lowerValue === 'false') return false;
-
-    // 默认为字符串
-    return value;
-  };
-
-  // 生成预览JSON。The same two conversions the send path runs: a strict model bag,
-  // then this conversation's patch, with the shared "switch this off" table on top.
-  const generatePreviewJson = () => {
-    const custom: Record<string, any> = {};
-    customParameters.forEach((param) => {
-      if (param.key && param.value !== '') {
-        custom[param.key] = convertValue(param.value, param.asString);
-      }
-    });
-
-    const sessionPatch = {
-      ...parameters,
-      stopSequences,
-      advancedOptions: {
-        ...((parameters as any).advancedOptions || {}),
-        ...custom,
-      },
-    };
-
-    const merged = modelParamsState
-      ? mergeSessionParameterOptions(modelParamsState, sessionPatch)
-      : ModelParametersService.convertToChatOptions(sessionPatch, 'session');
-    return JSON.stringify(merged, null, 2);
-  };
-
-  // 更新预览JSON
-  useEffect(() => {
-    setPreviewJson(generatePreviewJson());
-  }, [parameters, stopSequences, customParameters]);
-
-  const loadParameters = async () => {
-    try {
-      // 优先级：当前会话参数 > 已保存的会话参数 > 模型默认参数 > 系统默认参数
-      if (currentParameters) {
-        setParameters(currentParameters);
-        setStopSequences(currentParameters.stopSequences || []);
-        setParameterSource('session');
-        // 加载模型参数用于继承展示与预览合成
-        const mp = await ModelParametersService.getModelParameters(
-          providerName,
-          modelId,
-        );
-        setModelParamsState(mp);
-        // 计算未被会话覆盖的模型自定义参数
-        const sessionAdv = currentParameters.advancedOptions || {};
-        const inherited: CustomParameter[] = [];
-        if (mp.advancedOptions && typeof mp.advancedOptions === 'object') {
-          Object.entries(mp.advancedOptions).forEach(([key, value]) => {
-            if (!(key in (sessionAdv as any))) {
-              inherited.push({
-                key,
-                value: String(value),
-                asString: typeof value === 'string',
-              });
-            }
-          });
-        }
-        setModelInheritedParameters(inherited);
-      } else {
-        // 尝试加载已保存的会话参数
-        const sessionParams =
-          await ModelParametersService.getSessionParameters(conversationId);
-        if (sessionParams) {
-          setParameters(sessionParams);
-          setStopSequences(sessionParams.stopSequences || []);
-          setParameterSource('session');
-          // 恢复自定义参数
-          if (
-            sessionParams.advancedOptions &&
-            typeof sessionParams.advancedOptions === 'object'
-          ) {
-            const customParams: CustomParameter[] = [];
-            Object.entries(sessionParams.advancedOptions).forEach(
-              ([key, value]) => {
-                // 检查是否应该强制作为字符串处理（如果是字符串且看起来像数字或布尔值）
-                const stringValue = String(value);
-                let asString = false;
-                if (typeof value === 'string') {
-                  const numValue = parseFloat(stringValue);
-                  const isNumeric =
-                    !isNaN(numValue) &&
-                    isFinite(numValue) &&
-                    stringValue.trim() !== '';
-                  const isBoolean =
-                    stringValue.toLowerCase() === 'true' ||
-                    stringValue.toLowerCase() === 'false';
-                  // 如果字符串看起来像数字或布尔值但被保存为字符串，标记为asString
-                  asString = isNumeric || isBoolean;
-                }
-                customParams.push({ key, value: stringValue, asString });
-              },
-            );
-            setCustomParameters(customParams);
-          }
-          const mp = await ModelParametersService.getModelParameters(
-            providerName,
-            modelId,
-          );
-          setModelParamsState(mp);
-          // 仅作为未覆盖提示
-          const inherited: CustomParameter[] = [];
-          const sessionKeys = new Set(
-            Object.keys(sessionParams.advancedOptions || {}),
-          );
-          if (mp.advancedOptions && typeof mp.advancedOptions === 'object') {
-            Object.entries(mp.advancedOptions).forEach(([key, value]) => {
-              if (!sessionKeys.has(key))
-                inherited.push({
-                  key,
-                  value: String(value),
-                  asString: typeof value === 'string',
-                });
-            });
-          }
-          setModelInheritedParameters(inherited);
-        } else {
-          // 尝试加载模型默认参数
-          const modelParams = await ModelParametersService.getModelParameters(
-            providerName,
-            modelId,
-          );
-          if (modelParams && modelParams !== DEFAULT_MODEL_PARAMETERS) {
-            setParameters(modelParams);
-            setStopSequences(modelParams.stopSequences || []);
-            setParameterSource('model');
-            setModelParamsState(modelParams);
-            // 自定义参数不直接写入，以避免无意中“覆盖”继承；展示为“继承自模型”的候选
-            const inherited: CustomParameter[] = [];
-            if (
-              modelParams.advancedOptions &&
-              typeof modelParams.advancedOptions === 'object'
-            ) {
-              Object.entries(modelParams.advancedOptions).forEach(
-                ([key, value]) => {
-                  inherited.push({
-                    key,
-                    value: String(value),
-                    asString: typeof value === 'string',
-                  });
-                },
-              );
-            }
-            setModelInheritedParameters(inherited);
-          } else {
-            setParameters(DEFAULT_MODEL_PARAMETERS);
-            setStopSequences([]);
-            setParameterSource('default');
-            setModelParamsState(null);
-            setModelInheritedParameters([]);
-          }
-        }
-      }
-    } catch (error) {
-      console.error('加载参数失败:', error);
-      setParameters(DEFAULT_MODEL_PARAMETERS);
-      setStopSequences([]);
-      setParameterSource('default');
+    if (!open || !conversationId) return;
+    const generation = ++loadGeneration.current;
+    ++commitGeneration.current;
+    setLoadedIdentity(null);
+    clearEditorDraft();
+    if (previousIdentityRef.current !== identityKey) {
+      patchRef.current = {};
+      setPatchState({});
+      customParametersRef.current = [];
+      setCustomParameters([]);
       setModelParamsState(null);
-      setModelInheritedParameters([]);
     }
-  };
-
-  // 即时应用参数（不关闭对话框）
-  const handleApplyImmediate = async (params: ModelParameters) => {
-    try {
-      // 处理自定义参数
-      const customOptions: Record<string, any> = {};
-      customParameters.forEach((param) => {
-        if (param.key && param.value !== '') {
-          customOptions[param.key] = convertValue(param.value, param.asString);
-        }
+    previousIdentityRef.current = identityKey;
+    let cancelled = false;
+    loadSessionParameterState({ conversationId, providerName, modelId })
+      .then(({ patch: stored, model }) => {
+        if (cancelled || generation !== loadGeneration.current) return;
+        const { advancedOptions, ...managed } = stored;
+        const rows = rowsFromAdvancedOptions(advancedOptions);
+        patchRef.current = managed;
+        setPatchState(managed);
+        customParametersRef.current = rows;
+        setCustomParameters(rows);
+        setModelParamsState(model);
+        setLoadedIdentity(identityKey);
+      })
+      .catch((error) => {
+        console.error('加载参数失败:', error);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, conversationId, providerName, modelId, identityKey]);
 
-      const sessionParams = {
-        ...params,
-        stopSequences,
-        advancedOptions: customOptions,
-      };
-
-      // 保存会话参数到存储
-      await ModelParametersService.setSessionParameters(
-        conversationId,
-        sessionParams,
-      );
-
-      // 通知父组件参数变更
-      onParametersChange(sessionParams);
-    } catch (error) {
-      console.error('应用会话参数失败:', error);
-    }
+  // The whole conversation back to inheritance: the stored record is removed, not
+  // overwritten with a copy of the model or system defaults. The load generation is
+  // bumped too, so a pending load cannot resurrect what the reset just cleared.
+  const handleResetToInheritance = () => {
+    if (!ready) return;
+    const generation = ++commitGeneration.current;
+    ++loadGeneration.current;
+    const empty: ModelParameterPatch = {};
+    patchRef.current = empty;
+    setPatchState(empty);
+    customParametersRef.current = [];
+    setCustomParameters([]);
+    clearEditorDraft();
+    void ModelParametersService.removeSessionParameters(conversationId)
+      .then(() => {
+        if (generation === commitGeneration.current) onParametersChange(empty);
+      })
+      .catch((error) => {
+        console.error('清除会话参数失败:', error);
+      });
   };
 
-  // 辅助函数：更新参数并即时应用
-  const updateParameter = (key: string, value: any) => {
-    const newParams = { ...parameters, [key]: value };
-    setParameters(newParams);
-    handleApplyImmediate(newParams);
+  const commitCustomParameters = (rows: CustomParameter[]) => {
+    customParametersRef.current = rows;
+    setCustomParameters(rows);
+    handleApplyImmediate(patchRef.current);
   };
 
-  const flagFor = (key: keyof ModelParameters) => MODEL_FLAG_BY_VALUE[key];
-
-  /**
-   * A slider or number field is a value the user chose: turning the value must also turn
-   * the switch explicit, otherwise a session value equal to the default would be read as
-   * "no opinion" and dropped while the control looks on.
-   */
-  const applyNumber = (
-    key: keyof ModelParameters,
-    raw: string,
-    integer = false,
-  ) => {
-    const value = integer ? parseInt(raw, 10) || 0 : parseFloat(raw) || 0;
-    const flag = flagFor(key);
-    const next = Object.assign({}, parameters, { [key]: value });
-    if (flag) Object.assign(next, { [flag]: true });
-    setParameters(next);
-    handleApplyImmediate(next);
-  };
-
-  const handleResetToModelDefault = async () => {
-    try {
-      const modelParams = await ModelParametersService.getModelParameters(
-        providerName,
-        modelId,
-      );
-      if (modelParams) {
-        setParameters(modelParams);
-        setStopSequences(modelParams.stopSequences || []);
-        setParameterSource('model');
-      } else {
-        setParameters(DEFAULT_MODEL_PARAMETERS);
-        setStopSequences([]);
-        setParameterSource('default');
-      }
-    } catch (error) {
-      console.error('重置到模型默认参数失败:', error);
-      setParameters(DEFAULT_MODEL_PARAMETERS);
-      setStopSequences([]);
-      setParameterSource('default');
-    }
-  };
-
-  const handleResetToSystemDefault = () => {
-    setParameters(DEFAULT_MODEL_PARAMETERS);
-    setStopSequences([]);
-    setParameterSource('default');
-  };
-
-  const _handleClearSessionParameters = async () => {
-    try {
-      // 清除会话参数
-      await ModelParametersService.removeSessionParameters(conversationId);
-
-      // 清理为“完全不下发”的视觉状态：关闭所有开关，值显示为系统默认，仅作参考
-      setParameters({
-        ...DEFAULT_MODEL_PARAMETERS,
-        enableTemperature: false,
-        enableMaxTokens: false,
-        enableTopP: false,
-        enableFrequencyPenalty: false,
-        enablePresencePenalty: false,
-        enableStopSequences: false,
-      } as any);
-      setStopSequences([]);
-      setParameterSource('default');
-    } catch (error) {
-      console.error('清除会话参数失败:', error);
-      setParameters(DEFAULT_MODEL_PARAMETERS);
-      setStopSequences([]);
-      setParameterSource('default');
-    }
-  };
-
-  // 自定义参数处理
   const addCustomParameter = () => {
-    setCustomParameters((prev) => [
-      ...prev,
+    commitCustomParameters([
+      ...customParametersRef.current,
       { key: '', value: '', asString: false },
     ]);
-  };
-
-  // 将“继承自模型”的某项添加为会话覆盖
-  const adoptInheritedParameter = (p: CustomParameter) => {
-    setCustomParameters((prev) => {
-      if (prev.some((x) => x.key === p.key)) return prev;
-      return [...prev, { ...p }];
-    });
-    // 添加后从“继承提示”中移除该项
-    setModelInheritedParameters((prev) => prev.filter((x) => x.key !== p.key));
-  };
-
-  const removeCustomParameter = (index: number) => {
-    setCustomParameters((prev) => prev.filter((_, i) => i !== index));
   };
 
   const updateCustomParameter = (
@@ -732,40 +538,594 @@ export function SessionParametersDialog({
     field: keyof CustomParameter,
     value: string | boolean,
   ) => {
-    setCustomParameters((prev) =>
-      prev.map((param, i) =>
-        i === index ? { ...param, [field]: value } : param,
+    commitCustomParameters(
+      customParametersRef.current.map((param, i) => {
+        if (i !== index) return param;
+        const next: CustomParameter = { ...param, [field]: value };
+        // A text or type edit replaces the stored value: from here the row stores
+        // what its text converts to, never the value it was loaded with.
+        if (field === 'value' || field === 'asString') delete next.raw;
+        return next;
+      }),
+    );
+  };
+
+  const removeCustomParameter = (index: number) => {
+    commitCustomParameters(
+      customParametersRef.current.filter((_, i) => i !== index),
+    );
+  };
+
+  // Adopt a model custom option as this conversation's own override.
+  const adoptInheritedParameter = (p: CustomParameter) => {
+    if (customParametersRef.current.some((x) => x.key === p.key)) return;
+    commitCustomParameters([...customParametersRef.current, { ...p }]);
+  };
+
+  // Model custom options the conversation has not adopted. The thinking carrier is
+  // the model's declaration, not a session override (#128): adopting it would store
+  // something the send path strips anyway.
+  const modelInheritedParameters = useMemo<CustomParameter[]>(() => {
+    const modelAdvanced = modelParamsState?.advancedOptions;
+    if (!modelAdvanced || typeof modelAdvanced !== 'object') return [];
+    const sessionKeys = new Set(
+      customParameters.filter((p) => p.key).map((p) => p.key),
+    );
+    const inherited: CustomParameter[] = [];
+    for (const [key, value] of Object.entries(modelAdvanced)) {
+      if (key === 'thinkingCarrier') continue;
+      if (sessionKeys.has(key)) continue;
+      // Adopting a model option carries the model's value verbatim until it is
+      // edited, so an opaque value is not stringified on the way in.
+      inherited.push({
+        key,
+        value: displayTextForStoredValue(value),
+        asString: typeof value === 'string',
+        raw: value,
+      });
+    }
+    return inherited;
+  }, [modelParamsState, customParameters]);
+
+  // The preview is derived, never stored: it is always the merge of the current model
+  // baseline and the current sparse patch, converged by the same output budget the send
+  // path applies, so it cannot go stale against a write and shows the limit that would
+  // actually go out.
+  const previewJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildSessionPreviewOptions(modelParamsState, patch, customParameters),
+        null,
+        2,
+      ),
+    [modelParamsState, patch, customParameters],
+  );
+
+  const managedRow = (valueKey: string) => {
+    const row = findModelParameterRow(valueKey);
+    if (!row) throw new Error(`Unknown managed parameter: ${valueKey}`);
+    return row;
+  };
+
+  const displayedPatch = useMemo(
+    () => patchForStorage(patch, customParameters),
+    [patch, customParameters],
+  );
+  const fieldView = (valueKey: string): SessionFieldView =>
+    sessionFieldView(modelParamsState, displayedPatch, managedRow(valueKey));
+
+  // The choice select: following, choosing or refusing. Choosing "custom" pins the
+  // value currently on screen - the conversation's own latest edit when it committed
+  // one while the panel was open, not the model's inherited value - so the
+  // conversation keeps what it was showing.
+  const handleFieldChoice = (
+    valueKey: string,
+    choice: SessionFieldChoice,
+    customValue?: unknown,
+  ) => {
+    const row = managedRow(valueKey);
+    clearEditorDraft();
+    const nextValue =
+      choice === 'custom'
+        ? pickCustomChoiceValue(
+            row,
+            modelParamsState,
+            patchForStorage(patchRef.current, customParametersRef.current),
+            customValue,
+          )
+        : undefined;
+    handleApplyImmediate(
+      withSessionFieldChoice(patchRef.current, row, choice, nextValue),
+    );
+  };
+
+  // A value edit is always an explicit opinion: it pins the field as this
+  // conversation's own, replacing whatever it followed or refused before.
+  const handleFieldValue = (valueKey: string, value: unknown) => {
+    handleApplyImmediate(
+      withSessionFieldChoice(
+        patchRef.current,
+        managedRow(valueKey),
+        'custom',
+        value,
       ),
     );
   };
 
-  const getParameterSourceText = () => {
-    switch (parameterSource) {
-      case 'session':
-        return t('settings.sessionParameters.source.session');
-      case 'model':
-        return t('settings.sessionParameters.source.model');
-      case 'default':
-        return t('settings.sessionParameters.source.default');
-    }
+  const choiceSelect = (
+    label: string,
+    value: SessionFieldChoice,
+    onChoice: (choice: SessionFieldChoice) => void,
+  ) => (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChoice(e.target.value as SessionFieldChoice)}
+      className="h-7 w-28 shrink-0 rounded-md border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+    >
+      <option value="inherit">
+        {t('settings.sessionParameters.choiceFollow')}
+      </option>
+      <option value="custom">
+        {t('settings.sessionParameters.choiceCustom')}
+      </option>
+      <option value="suppress">
+        {t('settings.sessionParameters.choiceDoNotSend')}
+      </option>
+    </select>
+  );
+
+  const sourceTag = (view: SessionFieldView) => {
+    if (view.source === 'none') return null;
+    const key: TranslationKey =
+      view.source === 'session'
+        ? 'settings.sessionParameters.source.session'
+        : view.source === 'model'
+          ? 'settings.sessionParameters.source.model'
+          : 'settings.sessionParameters.source.default';
+    return (
+      <span className="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap">
+        {t(key)}
+      </span>
+    );
   };
 
-  const getParameterSourceColor = () => {
-    switch (parameterSource) {
-      case 'session':
-        return 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-300';
-      case 'model':
-        return 'bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-300';
-      case 'default':
-        return 'bg-slate-50 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
-    }
+  const fieldLabel = (label: string, help: string, refused: boolean) => (
+    <div className="flex items-center gap-1.5 w-28 shrink-0">
+      <Label
+        className={cn(
+          'text-xs',
+          refused ? 'text-slate-400' : 'text-slate-600 dark:text-slate-300',
+        )}
+      >
+        {label}
+      </Label>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="text-[11px]">{help}</p>
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+
+  const numberEditor = (
+    valueKey: string,
+    view: SessionFieldView,
+    limits: NumberFieldLimits,
+    integer: boolean,
+  ) => {
+    const row = managedRow(valueKey);
+    const refused = view.source === 'none';
+    const shown =
+      editorDraft && editorDraft.valueKey === valueKey
+        ? editorDraft.value
+        : String(view.value ?? row.defaultValue ?? 0);
+    const shownNumber = Number(shown) || 0;
+    // The commit reads the ref, not the state: two ending gestures in one tick
+    // (pointer up then blur) commit the draft once, and a draft retired by a choice
+    // change cannot be resurrected by a late blur.
+    const commitDraft = () => {
+      const draft = editorDraftRef.current;
+      if (!draft || draft.valueKey !== valueKey) return;
+      editorDraftRef.current = null;
+      setEditorDraft(null);
+      const parsed = integer
+        ? parseInt(draft.value, 10)
+        : parseFloat(draft.value);
+      if (!Number.isFinite(parsed)) return;
+      handleFieldValue(valueKey, integer ? Math.round(parsed) : parsed);
+    };
+    return (
+      <>
+        <input
+          type="range"
+          className={cn(
+            'flex-1 appearance-none h-1 rounded-full cursor-pointer',
+            'focus:outline-none',
+            '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
+            '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
+            '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300',
+            '[&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:transition-all',
+            'disabled:[&::-webkit-slider-thumb]:bg-slate-200 disabled:[&::-webkit-slider-thumb]:border-slate-300',
+          )}
+          min={limits.min}
+          max={limits.max}
+          step={limits.step}
+          value={shownNumber}
+          disabled={refused}
+          onChange={(e) => updateEditorDraft(valueKey, e.target.value)}
+          onPointerUp={commitDraft}
+          onKeyUp={commitDraft}
+          onBlur={commitDraft}
+          style={{
+            background: refused
+              ? '#e2e8f0'
+              : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(shownNumber, limits.min, limits.max)}%, #e2e8f0 ${calcPercent(shownNumber, limits.min, limits.max)}%, #e2e8f0 100%)`,
+          }}
+        />
+        <Input
+          type="number"
+          className="w-20 h-7 text-xs"
+          min={limits.inputMin}
+          max={limits.inputMax}
+          step={limits.step}
+          value={shown}
+          disabled={refused}
+          onChange={(e) => updateEditorDraft(valueKey, e.target.value)}
+          onBlur={commitDraft}
+        />
+      </>
+    );
   };
 
-  // 旧的参数滑条已不再使用
+  const managedNumberField = (
+    valueKey: string,
+    label: string,
+    help: string,
+    limits: NumberFieldLimits,
+    integer = false,
+    automaticLabel?: string,
+  ) => {
+    const view = fieldView(valueKey);
+    return (
+      <div className="flex items-center gap-2 py-1">
+        {choiceSelect(label, view.choice, (choice) =>
+          handleFieldChoice(valueKey, choice),
+        )}
+        {fieldLabel(label, help, view.source === 'none')}
+        {numberEditor(valueKey, view, limits, integer)}
+        {automaticLabel && view.choice === 'inherit' && view.sendsNothing && (
+          <span className="text-[10px] text-slate-400 whitespace-nowrap">
+            {automaticLabel}
+          </span>
+        )}
+        {sourceTag(view)}
+      </div>
+    );
+  };
+
+  const streamingField = () => {
+    const view = fieldView('streaming');
+    const refused = view.source === 'none';
+    // A refusal sends nothing, so it is never "On": the disabled toggle says so.
+    const streamingOn = view.source !== 'none' && view.value !== false;
+    return (
+      <div className="flex items-center gap-2 py-1">
+        {choiceSelect(
+          t('settings.sessionParameters.streamingLabel'),
+          view.choice,
+          (choice) => handleFieldChoice('streaming', choice),
+        )}
+        {fieldLabel(
+          t('settings.sessionParameters.streamingLabel'),
+          t('settings.sessionParameters.streamingHelp'),
+          refused,
+        )}
+        <div className="flex-1" />
+        <button
+          type="button"
+          onClick={() => handleFieldValue('streaming', !streamingOn)}
+          disabled={refused}
+          className={cn(
+            'px-2.5 py-1 text-[11px] rounded-md transition-colors',
+            streamingOn
+              ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
+              : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+            refused && 'opacity-50 cursor-not-allowed',
+          )}
+        >
+          {refused
+            ? t('settings.sessionParameters.choiceDoNotSend')
+            : streamingOn
+              ? t('settings.sessionParameters.streamingOn')
+              : t('settings.sessionParameters.streamingOff')}
+        </button>
+        {sourceTag(view)}
+      </div>
+    );
+  };
+
+  const thinkingField = () => (
+    <div className="flex items-center gap-2 py-1">
+      <div className="flex items-center gap-1.5 w-28 shrink-0">
+        <Label className="text-xs text-slate-600 dark:text-slate-300">
+          {t('modelParams.thinkingLevel')}
+        </Label>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
+          </TooltipTrigger>
+          <TooltipContent>
+            <p className="text-[11px]">{t('modelParams.thinkingLevel.help')}</p>
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      <div className="flex-1 flex flex-wrap items-center justify-end gap-2">
+        {thinkingTiers.length === 0 && (
+          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+            {t('modelParams.thinkingLevel.unverified')}
+          </span>
+        )}
+        <select
+          aria-label={t('modelParams.thinkingLevel')}
+          className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          value={thinkingChoice}
+          onChange={(e) => {
+            const next = withSessionThinkingChoice(
+              patchRef.current,
+              e.target.value as SessionThinkingChoice,
+            );
+            handleApplyImmediate(next);
+          }}
+        >
+          <option value="inherit">
+            {t('modelParams.thinkingLevel.inherit')}
+          </option>
+          <option value="suppress">
+            {t('modelParams.thinkingLevel.suppress')}
+          </option>
+          {thinkingOptions.map((level) => (
+            <option key={level} value={level}>
+              {levelLabel(level)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+
+  const stopSequencesField = () => {
+    const view = fieldView('stopSequences');
+    const refused = view.source === 'none';
+    const stops = Array.isArray(view.value) ? (view.value as string[]) : [];
+    const addStopSequence = () => {
+      const stop = newStopSequence.trim();
+      if (!stop) return;
+      setNewStopSequence('');
+      handleFieldValue('stopSequences', [...stops, stop]);
+    };
+    return (
+      <div className="flex items-start gap-2 py-1">
+        {choiceSelect('Stop sequences', view.choice, (choice) =>
+          handleFieldChoice('stopSequences', choice),
+        )}
+        <div className="flex items-center gap-1.5 w-28 shrink-0 pt-1">
+          <Label
+            className={cn(
+              'text-xs',
+              refused ? 'text-slate-400' : 'text-slate-600 dark:text-slate-300',
+            )}
+          >
+            Stop sequences
+          </Label>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
+            </TooltipTrigger>
+            <TooltipContent>
+              <p className="text-[11px]">
+                {t('modelParams.stopSequencesHelp')}
+              </p>
+            </TooltipContent>
+          </Tooltip>
+        </div>
+        <div className="flex-1 min-w-0 max-md:basis-full space-y-1">
+          <div className="flex items-center gap-1.5">
+            <Input
+              value={newStopSequence}
+              onChange={(e) => setNewStopSequence(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addStopSequence();
+                }
+              }}
+              placeholder={t('modelParams.stopSequencePlaceholder')}
+              className="flex-1 h-7 min-w-0 text-xs"
+              disabled={refused}
+            />
+            <button
+              type="button"
+              onClick={addStopSequence}
+              disabled={refused || !newStopSequence.trim()}
+              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-40 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {stops.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {stops.map((sequence, index) => (
+                <span
+                  key={`${sequence}-${index}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100/80 text-slate-600 dark:bg-white/10 dark:text-slate-300"
+                >
+                  <span className="text-[11px]">{sequence}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleFieldValue(
+                        'stopSequences',
+                        stops.filter((_, i) => i !== index),
+                      )
+                    }
+                    className="ml-0.5 text-slate-400 hover:text-rose-500 transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        {sourceTag(view)}
+      </div>
+    );
+  };
+
+  const formatField = () => {
+    const view = fieldView('format');
+    return (
+      <div className="flex items-center gap-2 py-1">
+        {choiceSelect(
+          t('settings.sessionParameters.formatLabel'),
+          view.choice,
+          (choice) => handleFieldChoice('format', choice, 'json'),
+        )}
+        {fieldLabel(
+          t('settings.sessionParameters.formatLabel'),
+          t('settings.sessionParameters.formatHelp'),
+          view.source === 'none',
+        )}
+        <div className="flex-1" />
+        {view.choice === 'custom' && (
+          <span className="text-[11px] text-slate-500">
+            {String(view.value)}
+          </span>
+        )}
+        {sourceTag(view)}
+      </div>
+    );
+  };
+
+  const customParametersSection = () => (
+    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/60 space-y-2">
+      <div className="flex items-center justify-between">
+        <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+          {t('settings.sessionParameters.customParametersLabel')}
+        </Label>
+        <button
+          type="button"
+          onClick={addCustomParameter}
+          className="flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+        >
+          <Plus className="w-3 h-3" />
+          {t('settings.sessionParameters.addParameter')}
+        </button>
+      </div>
+
+      {customParameters.map((param, index) => (
+        <div
+          key={index}
+          className="flex flex-wrap items-center gap-2 p-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-md"
+        >
+          <Input
+            placeholder={t(
+              'settings.sessionParameters.parameterNamePlaceholder',
+            )}
+            value={param.key}
+            onChange={(e) =>
+              updateCustomParameter(index, 'key', e.target.value)
+            }
+            className="w-28 h-6 text-xs border-slate-200/60 dark:border-slate-700/40 rounded-md"
+          />
+          <Input
+            placeholder={t(
+              'settings.sessionParameters.parameterValuePlaceholder',
+            )}
+            value={param.value}
+            onChange={(e) =>
+              updateCustomParameter(index, 'value', e.target.value)
+            }
+            className="flex-1 h-6 text-xs border-slate-200/60 dark:border-slate-700/40 rounded-md"
+          />
+          <div className="flex items-center gap-1.5">
+            <Checkbox
+              checked={param.asString}
+              onCheckedChange={(checked) =>
+                updateCustomParameter(index, 'asString', Boolean(checked))
+              }
+              className="h-3 w-3"
+            />
+            <span className="text-[10px] text-slate-400 whitespace-nowrap">
+              {t('settings.sessionParameters.asString')}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => removeCustomParameter(index)}
+            className="p-1 text-slate-400 hover:text-red-500 transition-colors"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      ))}
+
+      {modelInheritedParameters.length > 0 && (
+        <div className="mt-2">
+          <span className="text-[10px] text-slate-400">
+            {t('settings.sessionParameters.inheritedFromModel')}
+          </span>
+          <div className="mt-1 space-y-1">
+            {modelInheritedParameters.map((p) => (
+              <div
+                key={p.key}
+                className="flex items-center justify-between text-[11px] px-2 py-1.5 bg-slate-50/50 dark:bg-slate-800/20 rounded-md"
+              >
+                <div className="truncate">
+                  <span className="font-medium text-slate-600 dark:text-slate-300 mr-1.5">
+                    {p.key}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {p.value}
+                  </span>
+                </div>
+                <button
+                  onClick={() => adoptInheritedParameter(p)}
+                  className="text-[10px] text-blue-500 hover:text-blue-600"
+                >
+                  {t('settings.sessionParameters.override')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const previewSection = () => (
+    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/60 space-y-1.5">
+      <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+        {t('settings.sessionParameters.previewLabel')}
+      </Label>
+      <div className="p-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-md">
+        <pre className="text-[10px] text-slate-600 dark:text-slate-400 whitespace-pre-wrap overflow-auto max-h-32 font-mono">
+          {previewJson}
+        </pre>
+      </div>
+      <p className="text-[10px] text-slate-400">
+        {t('settings.sessionParameters.previewHelp')}
+      </p>
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl w-[85vw] p-0 overflow-hidden bg-white dark:bg-slate-900 border-0 shadow-xl">
+      <DialogContent className="grid-cols-1 max-w-4xl w-[96vw] sm:w-[85vw] p-0 overflow-hidden bg-white dark:bg-slate-900 border-0 shadow-xl">
         {/* Header - 紧凑精致 */}
         <DialogHeader className="px-5 py-3 border-b border-slate-100 dark:border-slate-800/60">
           <div className="flex items-center gap-3">
@@ -779,14 +1139,6 @@ export function SessionParametersDialog({
                 </DialogTitle>
                 <span className="text-xs text-blue-600 dark:text-blue-400 font-medium">
                   {modelLabel || modelId}
-                </span>
-                <span
-                  className={cn(
-                    'text-[10px] px-1.5 py-0.5 rounded-md',
-                    getParameterSourceColor(),
-                  )}
-                >
-                  {getParameterSourceText()}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
@@ -1004,904 +1356,78 @@ export function SessionParametersDialog({
             </div>
           </TabsContent>
 
-          {/* 参数页：精致设计 */}
+          {/* Parameters tab: the lead fields first, the rest behind a disclosure */}
           <TabsContent value="params" className="mt-0">
             <TooltipProvider>
-              <div className="px-5 py-3 space-y-2 h-[60vh] overflow-y-auto">
-                {/* Temperature */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enableTemperature !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter('enableTemperature', Boolean(checked))
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enableTemperature === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      Temperature
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.temperatureHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <input
-                    type="range"
-                    className={cn(
-                      'flex-1 appearance-none h-1 rounded-full cursor-pointer',
-                      'focus:outline-none',
-                      '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
-                      '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                      '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300',
-                      '[&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:transition-all',
-                      'disabled:[&::-webkit-slider-thumb]:bg-slate-200 disabled:[&::-webkit-slider-thumb]:border-slate-300',
-                    )}
-                    min={MODEL_PARAMETER_LIMITS.temperature.min}
-                    max={MODEL_PARAMETER_LIMITS.temperature.max}
-                    step={MODEL_PARAMETER_LIMITS.temperature.step}
-                    value={parameters.temperature || 0}
-                    onChange={(e) => {
-                      const newParams = {
-                        ...parameters,
-                        temperature: parseFloat(e.target.value),
-                      };
-                      setParameters(newParams);
-                    }}
-                    onMouseUp={(e) =>
-                      applyNumber('temperature', e.currentTarget.value)
-                    }
-                    style={{
-                      background:
-                        parameters.enableTemperature === false
-                          ? '#e2e8f0'
-                          : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(parameters.temperature || 0, MODEL_PARAMETER_LIMITS.temperature.min, MODEL_PARAMETER_LIMITS.temperature.max)}%, #e2e8f0 ${calcPercent(parameters.temperature || 0, MODEL_PARAMETER_LIMITS.temperature.min, MODEL_PARAMETER_LIMITS.temperature.max)}%, #e2e8f0 100%)`,
-                    }}
-                    disabled={parameters.enableTemperature === false}
-                  />
-
-                  <Input
-                    type="number"
-                    className="w-16 h-6 text-xs text-center border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                    min={MODEL_PARAMETER_LIMITS.temperature.inputMin}
-                    max={MODEL_PARAMETER_LIMITS.temperature.inputMax}
-                    step={MODEL_PARAMETER_LIMITS.temperature.step}
-                    value={parameters.temperature || 0}
-                    onChange={(e) => {
-                      const newParams = {
-                        ...parameters,
-                        temperature: parseFloat(e.target.value) || 0,
-                      };
-                      setParameters(newParams);
-                    }}
-                    onBlur={(e) => applyNumber('temperature', e.target.value)}
-                    disabled={parameters.enableTemperature === false}
-                  />
-                </div>
-
-                {/* Max Tokens */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enableMaxTokens !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter('enableMaxTokens', Boolean(checked))
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enableMaxTokens === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      Max Tokens
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.maxTokensHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <input
-                    type="range"
-                    className={cn(
-                      'flex-1 appearance-none h-1 rounded-full cursor-pointer focus:outline-none',
-                      '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
-                      '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                      '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300 [&::-webkit-slider-thumb]:shadow-sm',
-                    )}
-                    min={MODEL_PARAMETER_LIMITS.maxTokens.min}
-                    max={MODEL_PARAMETER_LIMITS.maxTokens.max}
-                    step={MODEL_PARAMETER_LIMITS.maxTokens.step}
-                    value={parameters.maxTokens || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        maxTokens: parseFloat(e.target.value),
-                      }))
-                    }
-                    onMouseUp={(e) =>
-                      applyNumber('maxTokens', e.currentTarget.value, true)
-                    }
-                    style={{
-                      background:
-                        parameters.enableMaxTokens === false
-                          ? '#e2e8f0'
-                          : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(parameters.maxTokens || 0, MODEL_PARAMETER_LIMITS.maxTokens.min, MODEL_PARAMETER_LIMITS.maxTokens.max)}%, #e2e8f0 ${calcPercent(parameters.maxTokens || 0, MODEL_PARAMETER_LIMITS.maxTokens.min, MODEL_PARAMETER_LIMITS.maxTokens.max)}%, #e2e8f0 100%)`,
-                    }}
-                    disabled={parameters.enableMaxTokens === false}
-                  />
-
-                  <Input
-                    type="number"
-                    className="w-16 h-6 text-xs text-center border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                    min={MODEL_PARAMETER_LIMITS.maxTokens.inputMin}
-                    max={MODEL_PARAMETER_LIMITS.maxTokens.inputMax}
-                    step={MODEL_PARAMETER_LIMITS.maxTokens.step}
-                    value={parameters.maxTokens || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        maxTokens: parseInt(e.target.value) || 0,
-                      }))
-                    }
-                    onBlur={(e) =>
-                      applyNumber('maxTokens', e.target.value, true)
-                    }
-                    disabled={parameters.enableMaxTokens === false}
-                  />
-                </div>
-
-                {/* Top P */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enableTopP !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter('enableTopP', Boolean(checked))
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enableTopP === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      Top P
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.topPHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <input
-                    type="range"
-                    className={cn(
-                      'flex-1 appearance-none h-1 rounded-full cursor-pointer focus:outline-none',
-                      '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
-                      '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                      '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300 [&::-webkit-slider-thumb]:shadow-sm',
-                    )}
-                    min={MODEL_PARAMETER_LIMITS.topP.min}
-                    max={MODEL_PARAMETER_LIMITS.topP.max}
-                    step={MODEL_PARAMETER_LIMITS.topP.step}
-                    value={parameters.topP || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        topP: parseFloat(e.target.value),
-                      }))
-                    }
-                    onMouseUp={(e) =>
-                      applyNumber('topP', e.currentTarget.value)
-                    }
-                    style={{
-                      background:
-                        parameters.enableTopP === false
-                          ? '#e2e8f0'
-                          : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(parameters.topP || 0, MODEL_PARAMETER_LIMITS.topP.min, MODEL_PARAMETER_LIMITS.topP.max)}%, #e2e8f0 ${calcPercent(parameters.topP || 0, MODEL_PARAMETER_LIMITS.topP.min, MODEL_PARAMETER_LIMITS.topP.max)}%, #e2e8f0 100%)`,
-                    }}
-                    disabled={parameters.enableTopP === false}
-                  />
-
-                  <Input
-                    type="number"
-                    className="w-16 h-6 text-xs text-center border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                    min={MODEL_PARAMETER_LIMITS.topP.inputMin}
-                    max={MODEL_PARAMETER_LIMITS.topP.inputMax}
-                    step={MODEL_PARAMETER_LIMITS.topP.step}
-                    value={parameters.topP || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        topP: parseFloat(e.target.value) || 0,
-                      }))
-                    }
-                    onBlur={(e) => applyNumber('topP', e.target.value)}
-                    disabled={parameters.enableTopP === false}
-                  />
-                </div>
-
-                {/* Frequency Penalty */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enableFrequencyPenalty !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter(
-                        'enableFrequencyPenalty',
-                        Boolean(checked),
-                      )
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enableFrequencyPenalty === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      Frequency Penalty
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.frequencyPenaltyHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <input
-                    type="range"
-                    className={cn(
-                      'flex-1 appearance-none h-1 rounded-full cursor-pointer focus:outline-none',
-                      '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
-                      '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                      '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300 [&::-webkit-slider-thumb]:shadow-sm',
-                    )}
-                    min={MODEL_PARAMETER_LIMITS.frequencyPenalty.min}
-                    max={MODEL_PARAMETER_LIMITS.frequencyPenalty.max}
-                    step={MODEL_PARAMETER_LIMITS.frequencyPenalty.step}
-                    value={parameters.frequencyPenalty || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        frequencyPenalty: parseFloat(e.target.value),
-                      }))
-                    }
-                    onMouseUp={(e) =>
-                      applyNumber('frequencyPenalty', e.currentTarget.value)
-                    }
-                    style={{
-                      background:
-                        parameters.enableFrequencyPenalty === false
-                          ? '#e2e8f0'
-                          : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(parameters.frequencyPenalty || 0, MODEL_PARAMETER_LIMITS.frequencyPenalty.min, MODEL_PARAMETER_LIMITS.frequencyPenalty.max)}%, #e2e8f0 ${calcPercent(parameters.frequencyPenalty || 0, MODEL_PARAMETER_LIMITS.frequencyPenalty.min, MODEL_PARAMETER_LIMITS.frequencyPenalty.max)}%, #e2e8f0 100%)`,
-                    }}
-                    disabled={parameters.enableFrequencyPenalty === false}
-                  />
-
-                  <Input
-                    type="number"
-                    className="w-16 h-6 text-xs text-center border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                    min={MODEL_PARAMETER_LIMITS.frequencyPenalty.inputMin}
-                    max={MODEL_PARAMETER_LIMITS.frequencyPenalty.inputMax}
-                    step={MODEL_PARAMETER_LIMITS.frequencyPenalty.step}
-                    value={parameters.frequencyPenalty || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        frequencyPenalty: parseFloat(e.target.value) || 0,
-                      }))
-                    }
-                    onBlur={(e) =>
-                      applyNumber('frequencyPenalty', e.target.value)
-                    }
-                    disabled={parameters.enableFrequencyPenalty === false}
-                  />
-                </div>
-
-                {/* Presence Penalty */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enablePresencePenalty !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter('enablePresencePenalty', Boolean(checked))
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enablePresencePenalty === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      Presence Penalty
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.presencePenaltyHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <input
-                    type="range"
-                    className={cn(
-                      'flex-1 appearance-none h-1 rounded-full cursor-pointer focus:outline-none',
-                      '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3',
-                      '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                      '[&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-slate-300 [&::-webkit-slider-thumb]:shadow-sm',
-                    )}
-                    min={MODEL_PARAMETER_LIMITS.presencePenalty.min}
-                    max={MODEL_PARAMETER_LIMITS.presencePenalty.max}
-                    step={MODEL_PARAMETER_LIMITS.presencePenalty.step}
-                    value={parameters.presencePenalty || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        presencePenalty: parseFloat(e.target.value),
-                      }))
-                    }
-                    onMouseUp={(e) =>
-                      applyNumber('presencePenalty', e.currentTarget.value)
-                    }
-                    style={{
-                      background:
-                        parameters.enablePresencePenalty === false
-                          ? '#e2e8f0'
-                          : `linear-gradient(to right, #94a3b8 0%, #94a3b8 ${calcPercent(parameters.presencePenalty || 0, MODEL_PARAMETER_LIMITS.presencePenalty.min, MODEL_PARAMETER_LIMITS.presencePenalty.max)}%, #e2e8f0 ${calcPercent(parameters.presencePenalty || 0, MODEL_PARAMETER_LIMITS.presencePenalty.min, MODEL_PARAMETER_LIMITS.presencePenalty.max)}%, #e2e8f0 100%)`,
-                    }}
-                    disabled={parameters.enablePresencePenalty === false}
-                  />
-
-                  <Input
-                    type="number"
-                    className="w-16 h-6 text-xs text-center border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                    min={MODEL_PARAMETER_LIMITS.presencePenalty.inputMin}
-                    max={MODEL_PARAMETER_LIMITS.presencePenalty.inputMax}
-                    step={MODEL_PARAMETER_LIMITS.presencePenalty.step}
-                    value={parameters.presencePenalty || 0}
-                    onChange={(e) =>
-                      setParameters((prev) => ({
-                        ...prev,
-                        presencePenalty: parseFloat(e.target.value) || 0,
-                      }))
-                    }
-                    onBlur={(e) =>
-                      applyNumber('presencePenalty', e.target.value)
-                    }
-                    disabled={parameters.enablePresencePenalty === false}
-                  />
-                </div>
-
-                {/* Top K - 仅在Provider支持时显示 */}
-                {providerSupport.topK && (
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      checked={parameters.enableTopK !== false}
-                      onCheckedChange={(checked) =>
-                        updateParameter('enableTopK', Boolean(checked))
-                      }
-                    />
-
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <Label
-                        className={cn(
-                          'text-sm font-medium',
-                          parameters.enableTopK === false
-                            ? 'text-slate-400'
-                            : 'text-slate-700 dark:text-slate-300',
-                        )}
-                      >
-                        Top K
-                      </Label>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <HelpCircle className="w-4 h-4 text-slate-400 cursor-help" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="text-xs">
-                            {t('settings.sessionParameters.topKHelp')}
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-
-                    <input
-                      type="range"
-                      className={cn(
-                        'flex-1 max-w-48 appearance-none h-1.5 rounded-full cursor-pointer',
-                        'focus:outline-none focus:ring-0',
-                        '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4',
-                        '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                        '[&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-blue-500',
-                        '[&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:transition-all',
-                        'disabled:[&::-webkit-slider-thumb]:bg-slate-300 disabled:[&::-webkit-slider-thumb]:border-slate-400',
-                      )}
-                      min={MODEL_PARAMETER_LIMITS.topK.min}
-                      max={MODEL_PARAMETER_LIMITS.topK.max}
-                      step={MODEL_PARAMETER_LIMITS.topK.step}
-                      value={parameters.topK || 0}
-                      onChange={(e) =>
-                        setParameters((prev) => ({
-                          ...prev,
-                          topK: parseInt(e.target.value),
-                        }))
-                      }
-                      onMouseUp={(e) =>
-                        applyNumber('topK', e.currentTarget.value, true)
-                      }
-                      style={{
-                        background:
-                          parameters.enableTopK === false
-                            ? '#d1d5db'
-                            : `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${calcPercent(parameters.topK || 0, MODEL_PARAMETER_LIMITS.topK.min, MODEL_PARAMETER_LIMITS.topK.max)}%, #e5e7eb ${calcPercent(parameters.topK || 0, MODEL_PARAMETER_LIMITS.topK.min, MODEL_PARAMETER_LIMITS.topK.max)}%, #e5e7eb 100%)`,
-                      }}
-                      disabled={parameters.enableTopK === false}
-                    />
-
-                    <Input
-                      type="number"
-                      className="w-20 h-8 text-sm"
-                      min={MODEL_PARAMETER_LIMITS.topK.inputMin}
-                      max={MODEL_PARAMETER_LIMITS.topK.inputMax}
-                      step={MODEL_PARAMETER_LIMITS.topK.step}
-                      value={parameters.topK || 0}
-                      onChange={(e) =>
-                        setParameters((prev) => ({
-                          ...prev,
-                          topK: parseInt(e.target.value) || 0,
-                        }))
-                      }
-                      onBlur={(e) => applyNumber('topK', e.target.value, true)}
-                      disabled={parameters.enableTopK === false}
-                    />
-                  </div>
-                )}
-
-                {/* Min P - 仅在Provider支持时显示 */}
-                {providerSupport.minP && (
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      checked={parameters.enableMinP !== false}
-                      onCheckedChange={(checked) =>
-                        updateParameter('enableMinP', Boolean(checked))
-                      }
-                    />
-
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <Label
-                        className={cn(
-                          'text-sm font-medium',
-                          parameters.enableMinP === false
-                            ? 'text-slate-400'
-                            : 'text-slate-700 dark:text-slate-300',
-                        )}
-                      >
-                        Min P
-                      </Label>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <HelpCircle className="w-4 h-4 text-slate-400 cursor-help" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="text-xs">
-                            {t('settings.sessionParameters.minPHelp')}
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-
-                    <input
-                      type="range"
-                      className={cn(
-                        'flex-1 max-w-48 appearance-none h-1.5 rounded-full cursor-pointer',
-                        'focus:outline-none focus:ring-0',
-                        '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4',
-                        '[&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white',
-                        '[&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-blue-500',
-                        '[&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:transition-all',
-                        'disabled:[&::-webkit-slider-thumb]:bg-slate-300 disabled:[&::-webkit-slider-thumb]:border-slate-400',
-                      )}
-                      min={MODEL_PARAMETER_LIMITS.minP.min}
-                      max={MODEL_PARAMETER_LIMITS.minP.max}
-                      step={MODEL_PARAMETER_LIMITS.minP.step}
-                      value={parameters.minP || 0}
-                      onChange={(e) =>
-                        setParameters((prev) => ({
-                          ...prev,
-                          minP: parseFloat(e.target.value),
-                        }))
-                      }
-                      onMouseUp={(e) =>
-                        applyNumber('minP', e.currentTarget.value)
-                      }
-                      style={{
-                        background:
-                          parameters.enableMinP === false
-                            ? '#d1d5db'
-                            : `linear-gradient(to right, #3b82f6 0%, #3b82f6 ${calcPercent(parameters.minP || 0, MODEL_PARAMETER_LIMITS.minP.min, MODEL_PARAMETER_LIMITS.minP.max)}%, #e5e7eb ${calcPercent(parameters.minP || 0, MODEL_PARAMETER_LIMITS.minP.min, MODEL_PARAMETER_LIMITS.minP.max)}%, #e5e7eb 100%)`,
-                      }}
-                      disabled={parameters.enableMinP === false}
-                    />
-
-                    <Input
-                      type="number"
-                      className="w-20 h-8 text-sm"
-                      min={MODEL_PARAMETER_LIMITS.minP.inputMin}
-                      max={MODEL_PARAMETER_LIMITS.minP.inputMax}
-                      step={MODEL_PARAMETER_LIMITS.minP.step}
-                      value={parameters.minP || 0}
-                      onChange={(e) =>
-                        setParameters((prev) => ({
-                          ...prev,
-                          minP: parseFloat(e.target.value) || 0,
-                        }))
-                      }
-                      onBlur={(e) => applyNumber('minP', e.target.value)}
-                      disabled={parameters.enableMinP === false}
-                    />
-                  </div>
-                )}
-
-                {/* The old thinking boolean has no entry point here any more (#100): a
-                    stored value is still honoured when it means something this model can
-                    act on, and the level below is the only thing a user can now choose. */}
-
-                {/* Thinking level: inherit the model, send nothing, or choose it here */}
-                <div className="flex items-center gap-2 py-1">
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label className="text-xs text-slate-600 dark:text-slate-300">
-                      {t('modelParams.thinkingLevel')}
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('modelParams.thinkingLevel.help')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div className="flex-1 flex items-center justify-end gap-2">
-                    {thinkingTiers.length === 0 && (
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                        {t('modelParams.thinkingLevel.unverified')}
-                      </span>
-                    )}
-                    <select
-                      className="h-7 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      value={thinkingChoice}
-                      onChange={(e) => {
-                        const next = withSessionThinkingChoice(
-                          parameters,
-                          e.target.value as SessionThinkingChoice,
-                        );
-                        setParameters(next);
-                        handleApplyImmediate(next);
-                      }}
-                    >
-                      <option value="inherit">
-                        {t('modelParams.thinkingLevel.inherit')}
-                      </option>
-                      <option value="suppress">
-                        {t('modelParams.thinkingLevel.suppress')}
-                      </option>
-                      {thinkingOptions.map((level) => (
-                        <option key={level} value={level}>
-                          {levelLabel(level)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Streaming */}
-                <div className="flex items-center gap-2 py-1">
-                  <Checkbox
-                    checked={parameters.enableStreaming !== false}
-                    onCheckedChange={(checked) =>
-                      updateParameter('enableStreaming', Boolean(checked))
-                    }
-                    className="h-3.5 w-3.5"
-                  />
-
-                  <div className="flex items-center gap-1.5 w-36">
-                    <Label
-                      className={cn(
-                        'text-xs',
-                        parameters.enableStreaming === false
-                          ? 'text-slate-400'
-                          : 'text-slate-600 dark:text-slate-300',
-                      )}
-                    >
-                      {t('settings.sessionParameters.streamingLabel')}
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <HelpCircle className="w-3 h-3 text-slate-400 cursor-help" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p className="text-[11px]">
-                          {t('settings.sessionParameters.streamingHelp')}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div className="flex-1 flex items-center justify-end gap-2">
-                    <span
-                      className={cn(
-                        'text-[11px]',
-                        parameters.enableStreaming === false
-                          ? 'text-slate-400'
-                          : 'text-slate-500',
-                      )}
-                    >
-                      {parameters.streaming
-                        ? t('settings.sessionParameters.streamingEnabled')
-                        : t('settings.sessionParameters.streamingDisabled')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const newParams = {
-                          ...parameters,
-                          streaming: !parameters.streaming,
-                        };
-                        setParameters(newParams);
-                        handleApplyImmediate(newParams);
-                      }}
-                      disabled={parameters.enableStreaming === false}
-                      className={cn(
-                        'px-2.5 py-1 text-[11px] rounded-md transition-colors',
-                        parameters.streaming
-                          ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400'
-                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-                        parameters.enableStreaming === false &&
-                          'opacity-50 cursor-not-allowed',
-                      )}
-                    >
-                      {parameters.streaming
-                        ? t('settings.sessionParameters.streamingOn')
-                        : t('settings.sessionParameters.streamingOff')}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Format - 仅在Provider支持时显示 */}
-                {providerSupport.format && (
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      checked={parameters.enableFormat !== false}
-                      onCheckedChange={(checked) =>
-                        updateParameter('enableFormat', Boolean(checked))
-                      }
-                    />
-
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <Label
-                        className={cn(
-                          'text-sm font-medium',
-                          parameters.enableFormat === false
-                            ? 'text-slate-400'
-                            : 'text-slate-700 dark:text-slate-300',
-                        )}
-                      >
-                        {t('settings.sessionParameters.formatLabel')}
-                      </Label>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <HelpCircle className="w-4 h-4 text-slate-400 cursor-help" />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p className="text-xs">
-                            {t('settings.sessionParameters.formatHelp')}
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-
-                    <div className="flex-1 max-w-48 flex items-center gap-2">
-                      <select
-                        value={parameters.format || 'none'}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          const newParams = {
-                            ...parameters,
-                            format: value === 'none' ? undefined : value,
-                            enableFormat: value !== 'none',
-                          };
-                          setParameters(newParams);
-                          handleApplyImmediate(newParams);
-                        }}
-                        disabled={parameters.enableFormat === false}
-                        className={cn(
-                          'ml-auto px-3 py-1.5 text-sm border rounded-md w-full',
-                          parameters.enableFormat === false
-                            ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed dark:bg-slate-800 dark:border-slate-700'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600',
-                        )}
-                      >
-                        <option value="none">
-                          {t('settings.sessionParameters.formatAny')}
-                        </option>
-                        <option value="json">JSON</option>
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* 自定义参数 */}
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {t('settings.sessionParameters.customParametersLabel')}
-                    </Label>
-                    <button
-                      type="button"
-                      onClick={addCustomParameter}
-                      className="flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                    >
-                      <Plus className="w-3 h-3" />
-                      {t('settings.sessionParameters.addParameter')}
-                    </button>
-                  </div>
-
-                  {customParameters.map((param, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center gap-2 p-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-md"
-                    >
-                      <Input
-                        placeholder={t(
-                          'settings.sessionParameters.parameterNamePlaceholder',
-                        )}
-                        value={param.key}
-                        onChange={(e) =>
-                          updateCustomParameter(index, 'key', e.target.value)
-                        }
-                        className="w-28 h-6 text-xs border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                      />
-                      <Input
-                        placeholder={t(
-                          'settings.sessionParameters.parameterValuePlaceholder',
-                        )}
-                        value={param.value}
-                        onChange={(e) =>
-                          updateCustomParameter(index, 'value', e.target.value)
-                        }
-                        className="flex-1 h-6 text-xs border-slate-200/60 dark:border-slate-700/40 rounded-md"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <Checkbox
-                          checked={param.asString}
-                          onCheckedChange={(checked) =>
-                            updateCustomParameter(
-                              index,
-                              'asString',
-                              Boolean(checked),
-                            )
-                          }
-                          className="h-3 w-3"
-                        />
-                        <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                          {t('settings.sessionParameters.asString')}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeCustomParameter(index)}
-                        className="p-1 text-slate-400 hover:text-red-500 transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-
-                  {modelInheritedParameters.length > 0 && (
-                    <div className="mt-2">
-                      <span className="text-[10px] text-slate-400">
-                        {t('settings.sessionParameters.inheritedFromModel')}
-                      </span>
-                      <div className="mt-1 space-y-1">
-                        {modelInheritedParameters.map((p) => (
-                          <div
-                            key={p.key}
-                            className="flex items-center justify-between text-[11px] px-2 py-1.5 bg-slate-50/50 dark:bg-slate-800/20 rounded-md"
-                          >
-                            <div className="truncate">
-                              <span className="font-medium text-slate-600 dark:text-slate-300 mr-1.5">
-                                {p.key}
-                              </span>
-                              <span className="text-slate-500 dark:text-slate-400">
-                                {p.value}
-                              </span>
-                            </div>
-                            <button
-                              onClick={() => adoptInheritedParameter(p)}
-                              className="text-[10px] text-blue-500 hover:text-blue-600"
-                            >
-                              {t('settings.sessionParameters.override')}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+              {/* Until a load for the current identity answers, the whole parameter
+                  surface is inert: no edit and no reset can land against the previous
+                  identity's state. The prompt tab stays outside this gate. */}
+              <fieldset disabled={!ready} className="min-w-0 border-0 p-0 m-0">
+                <div className="px-3 sm:px-5 py-3 space-y-2 h-[min(60vh,calc(100dvh-13rem))] overflow-y-auto max-md:[&_div.py-1]:flex-wrap max-md:[&_input[type=range]]:min-w-[45%]">
+                  {thinkingField()}
+                  {managedNumberField(
+                    'temperature',
+                    'Temperature',
+                    t('settings.sessionParameters.temperatureHelp'),
+                    MODEL_PARAMETER_LIMITS.temperature,
                   )}
-                </div>
+                  {managedNumberField(
+                    'maxTokens',
+                    'Max Tokens',
+                    t('settings.sessionParameters.maxTokensHelp'),
+                    MODEL_PARAMETER_LIMITS.maxTokens,
+                    true,
+                    t('settings.sessionParameters.maxTokensAutomatic'),
+                  )}
+                  {streamingField()}
 
-                {/* 预览JSON */}
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/60 space-y-1.5">
-                  <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                    {t('settings.sessionParameters.previewLabel')}
-                  </Label>
-                  <div className="p-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-md">
-                    <pre className="text-[10px] text-slate-600 dark:text-slate-400 whitespace-pre-wrap overflow-auto max-h-32 font-mono">
-                      {previewJson}
-                    </pre>
-                  </div>
-                  <p className="text-[10px] text-slate-400">
-                    {t('settings.sessionParameters.previewHelp')}
-                  </p>
+                  <details className="group mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/60">
+                    <summary className="flex items-center gap-1.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden text-xs font-medium text-slate-600 dark:text-slate-300 py-1">
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 transition-transform group-open:rotate-180" />
+                      {t('settings.sessionParameters.advancedSection')}
+                    </summary>
+                    <div className="space-y-2 pt-2">
+                      {managedNumberField(
+                        'topP',
+                        'Top P',
+                        t('settings.sessionParameters.topPHelp'),
+                        MODEL_PARAMETER_LIMITS.topP,
+                      )}
+                      {providerSupport.topK &&
+                        managedNumberField(
+                          'topK',
+                          'Top K',
+                          t('settings.sessionParameters.topKHelp'),
+                          MODEL_PARAMETER_LIMITS.topK,
+                          true,
+                        )}
+                      {providerSupport.minP &&
+                        managedNumberField(
+                          'minP',
+                          'Min P',
+                          t('settings.sessionParameters.minPHelp'),
+                          MODEL_PARAMETER_LIMITS.minP,
+                        )}
+                      {managedNumberField(
+                        'frequencyPenalty',
+                        'Frequency Penalty',
+                        t('settings.sessionParameters.frequencyPenaltyHelp'),
+                        MODEL_PARAMETER_LIMITS.frequencyPenalty,
+                      )}
+                      {managedNumberField(
+                        'presencePenalty',
+                        'Presence Penalty',
+                        t('settings.sessionParameters.presencePenaltyHelp'),
+                        MODEL_PARAMETER_LIMITS.presencePenalty,
+                      )}
+                      {stopSequencesField()}
+                      {providerSupport.format && formatField()}
+                      {customParametersSection()}
+                      {previewSection()}
+                    </div>
+                  </details>
                 </div>
-              </div>
+              </fieldset>
             </TooltipProvider>
           </TabsContent>
         </Tabs>
@@ -1910,21 +1436,14 @@ export function SessionParametersDialog({
         <DialogFooter className="px-5 py-2 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/30 dark:bg-slate-800/10">
           <div className="flex items-center gap-1.5 w-full">
             {activeTab === 'params' ? (
-              <>
-                <button
-                  onClick={handleResetToModelDefault}
-                  className="flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  {t('settings.sessionParameters.resetToModelDefault')}
-                </button>
-                <button
-                  onClick={handleResetToSystemDefault}
-                  className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                >
-                  {t('settings.sessionParameters.resetToSystemDefault')}
-                </button>
-              </>
+              <button
+                onClick={handleResetToInheritance}
+                disabled={!ready}
+                className="flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+              >
+                <RotateCcw className="w-3 h-3" />
+                {t('settings.sessionParameters.resetToInheritance')}
+              </button>
             ) : (
               <>
                 <button

@@ -42,7 +42,7 @@ import { LocateFixed } from 'lucide-react';
 import { MessageNavigationMenu } from './MessageNavigationMenu';
 import { ThinkingLevelSwitch } from './ThinkingLevelSwitch';
 import type { Message } from '@/types/chat';
-import type { ModelParameters } from '@/types/model-params';
+import type { ModelParameterPatch } from '@/types/model-params';
 
 import { ConversationApprovalControl } from './ConversationApprovalControl';
 
@@ -66,8 +66,9 @@ interface ChatHeaderProps {
   hasSessionParameters?: boolean;
   onOpenSessionParameters?: () => void;
   /** 消息导航（长会话里跳转到指定消息）；为空时不显示入口 */
-  /** #100: the quick thinking switch lives beside the model selector. */
-  sessionParameters?: ModelParameters | null;
+  /** #100: the quick thinking switch lives beside the model selector. The session
+   * bag is sparse: a field the conversation has no opinion about is absent. */
+  sessionParameters?: ModelParameterPatch | null;
   onSessionParametersSaved?: () => void | Promise<void>;
   navigationMessages?: Message[];
   onNavigateToMessage?: (messageId: string) => void;

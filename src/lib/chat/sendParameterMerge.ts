@@ -64,7 +64,7 @@ export async function resolveConversationParameters(args: {
  * dialog's preview call this, so the preview cannot drift from what is sent.
  */
 export function mergeSessionParameterOptions(
-  model: ModelParameters,
+  model: ModelParameterPatch,
   session: ModelParameterPatch | null | undefined,
 ): Record<string, any> {
   return ModelParametersService.assembleChatOptions(model, session);
