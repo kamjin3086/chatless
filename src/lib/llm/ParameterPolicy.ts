@@ -5,6 +5,7 @@
  */
 
 import {
+  parseThinkingCarrier,
   readWireField,
   thinkingWireFor,
   withWireField,
@@ -72,10 +73,17 @@ const builtinRules: ParameterRule[] = [
       delete next.thinkingLevel;
       delete next.thinkingModelSuffixes;
       if (!level || level === 'auto' || !context) return next;
+      // #128: a declaration in the model's advanced options names the field an
+      // unverified endpoint reads. It is read here, once, and deliberately stays in the
+      // bag: the telemetry watcher names the carrier from it, and `wireOptions` strips
+      // it at the request boundary like every other app-only name - including on an
+      // auto send, where no wire field is written at all.
+      const declaration = parseThinkingCarrier(next.thinkingCarrier);
       const wire = thinkingWireFor(
         context.providerName,
         context.modelId,
         level,
+        declaration,
       );
       // Unverified model, or a level that model does not advertise: send nothing
       // rather than reinterpret the choice as a nearby tier.
@@ -87,7 +95,15 @@ const builtinRules: ParameterRule[] = [
       if (readWireField(next, wire.field) !== undefined && !wire.overrides) {
         return next;
       }
-      return withWireField(next, wire.field, wire.value);
+      const composed = withWireField(next, wire.field, wire.value);
+      // #128: this rule has just removed `thinkingLevel` from the bag, and the bag it
+      // returns is what the rest of the send path receives - including the telemetry
+      // watcher, which would otherwise read no level at all. A value that rode on a
+      // user declaration captures the chosen level here, once, under an app-only name
+      // the watcher reads and `wireOptions` strips. A table-verified or guessed value
+      // captures nothing: its provenance is the table, not the declaration.
+      if (wire.declared) composed.thinkingDeclaredLevel = level;
+      return composed;
     },
   },
   {

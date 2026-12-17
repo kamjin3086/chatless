@@ -47,6 +47,14 @@ const APP_ONLY_KEYS: ReadonlySet<string> = new Set([
   'contextWindowTokens',
   'thinkingModelSuffixes',
   'thinkingLevel',
+  // #128: the model's declaration of which thinking field its endpoint reads. It rides
+  // in the bag so the telemetry watcher can name the carrier, and stops here like every
+  // other app-only name.
+  'thinkingCarrier',
+  // #128: the level a valid declaration carried onto the wire, captured by the policy at
+  // composition because the policy has just removed `thinkingLevel` from the bag. The
+  // watcher reads it; like every other app-only name it never travels.
+  'thinkingDeclaredLevel',
   'streaming',
   // Parameter names this app invented; each provider maps them to its own field.
   'maxTokens',

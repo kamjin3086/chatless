@@ -39,6 +39,9 @@ export type ThinkingCarrier =
   | 'reasoning_effort'
   | 'thinking_level'
   | 'thinking_budget'
+  // Only ever a user declaration for an endpoint the table has never met (#128): no
+  // mapping row speaks it, because no row may claim a field nobody verified.
+  | 'enable_thinking'
   | 'ollama_think'
   | 'anthropic_effort'
   | 'anthropic_disable'
@@ -74,6 +77,9 @@ const CARRIER_FIELD: Record<ThinkingCarrier, string | null> = {
   // thinking *mode* is not an effort level: turning it off is `thinking.type`.
   anthropic_effort: 'output_config.effort',
   anthropic_disable: 'thinking.type',
+  // A declared boolean carrier is always the flat field the user named; the entry keeps
+  // the record total for carriers that may one day have a row of their own.
+  enable_thinking: 'enable_thinking',
 };
 
 /**
@@ -86,6 +92,84 @@ export function readWireField(source: unknown, field: string): unknown {
   return field
     .split('.')
     .reduce<any>((acc, key) => (acc == null ? undefined : acc[key]), source);
+}
+
+/**
+ * The three wire spellings a user may declare for an endpoint the table has never met
+ * (#128). The whitelist is the whole point: a declaration may only ever emit one of
+ * these keys, so a typo or a hand-edited bag cannot put an arbitrary field on the wire.
+ */
+export const THINKING_CARRIER_FIELDS = [
+  'enable_thinking',
+  'reasoning_effort',
+  'thinking_budget',
+] as const;
+
+export type ThinkingCarrierField = (typeof THINKING_CARRIER_FIELDS)[number];
+
+/**
+ * A model's statement about which field its endpoint reads, written in the model's
+ * advanced options next to the sibling-model-name template. `budgets` maps a level to
+ * the token count a `thinking_budget` carrier sends for it; only explicitly mapped
+ * levels are ever offered.
+ */
+export interface ThinkingCarrierDeclaration {
+  field: ThinkingCarrierField;
+  budgets?: Partial<Record<ThinkingLevel, number>>;
+}
+
+/**
+ * Validate a declaration read from untrusted storage. Anything that is not one of the
+ * three whitelisted fields is `null` - the caller then has no declaration, and the
+ * generic guess (if any) stands exactly as it did before. Budget entries are kept only
+ * when the value is a safe non-negative integer (zero included: it is Gemini's way of
+ * saying "do not think", and a declared budget of 0 means the same); a bad entry is
+ * dropped, never coerced, and a declaration whose budgets are all bad offers nothing.
+ * Two entries are invalid whatever their shape: the `auto` key (auto means send nothing
+ * and is never a budget level), and a non-zero budget for `off` - off on a budget
+ * carrier means zero thinking tokens, so a non-zero number there contradicts the level
+ * it is attached to and is dropped rather than sent or coerced to 0.
+ */
+export function parseThinkingCarrier(
+  raw: unknown,
+): ThinkingCarrierDeclaration | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const field = record.field;
+  if (
+    typeof field !== 'string' ||
+    !(THINKING_CARRIER_FIELDS as readonly string[]).includes(field)
+  ) {
+    return null;
+  }
+  const declaration: ThinkingCarrierDeclaration = {
+    field: field as ThinkingCarrierField,
+  };
+  if (
+    declaration.field === 'thinking_budget' &&
+    record.budgets &&
+    typeof record.budgets === 'object' &&
+    !Array.isArray(record.budgets)
+  ) {
+    const budgets: Partial<Record<ThinkingLevel, number>> = {};
+    for (const [key, value] of Object.entries(
+      record.budgets as Record<string, unknown>,
+    )) {
+      if (!(THINKING_LEVELS as readonly string[]).includes(key)) continue;
+      if (key === 'auto') continue;
+      if (
+        typeof value !== 'number' ||
+        !Number.isSafeInteger(value) ||
+        value < 0
+      ) {
+        continue;
+      }
+      if (key === 'off' && value !== 0) continue;
+      budgets[key as ThinkingLevel] = value;
+    }
+    if (Object.keys(budgets).length > 0) declaration.budgets = budgets;
+  }
+  return declaration;
 }
 
 export function withWireField<T extends Record<string, any>>(
@@ -370,6 +454,64 @@ const GENERIC_EFFORT: Partial<Record<ThinkingLevel, string>> = {
   high: 'high',
 };
 
+/**
+ * The tiers a declaration can express (#128), in table order. A boolean has two
+ * states, and the off and medium rungs are the two it stands in for; an effort
+ * carrier speaks exactly the generic rungs; a budget carrier offers only the levels
+ * it was given safe numbers for. `auto` is never offered: it means send nothing.
+ */
+export function declaredThinkingLevels(
+  declaration: ThinkingCarrierDeclaration,
+): ThinkingLevel[] {
+  switch (declaration.field) {
+    case 'enable_thinking':
+      return ['off', 'medium'];
+    case 'reasoning_effort':
+      return [...GENERIC_THINKING_LEVELS];
+    case 'thinking_budget': {
+      const budgets = declaration.budgets;
+      if (!budgets) return [];
+      return THINKING_LEVEL_ORDER.filter(
+        (level) => level !== 'auto' && budgets[level] !== undefined,
+      );
+    }
+  }
+}
+
+/**
+ * The wire form of a level under a declaration, or null when the declared carrier
+ * cannot express it - an unsupported level sends nothing and is never coerced to a
+ * nearby one. A declared field is always the flat name the user wrote: the
+ * declaration says which top-level field their endpoint reads, never a nested path.
+ *
+ * The provenance is the user's own: `verified` stays false because the endpoint never
+ * confirmed the field, and `declared` says where the claim came from instead.
+ */
+export function declaredThinkingWire(
+  declaration: ThinkingCarrierDeclaration,
+  level: ThinkingLevel,
+): ThinkingWire | null {
+  if (level === 'auto') return null;
+  let value: string | number | boolean | undefined;
+  if (declaration.field === 'enable_thinking') {
+    // The two states a boolean has, standing in for the off and medium rungs.
+    if (level === 'off') value = false;
+    else if (level === 'medium') value = true;
+  } else if (declaration.field === 'reasoning_effort') {
+    value = GENERIC_EFFORT[level];
+  } else {
+    value = declaration.budgets?.[level];
+  }
+  if (value === undefined) return null;
+  return {
+    carrier: declaration.field,
+    field: declaration.field,
+    value,
+    verified: false,
+    declared: true,
+  };
+}
+
 /** True when a row in the table speaks this provider/model pair, tiers included. */
 export function isVerifiedThinkingModel(
   providerName: string,
@@ -389,19 +531,37 @@ export function isThinkingDialectKnown(providerName: string): boolean {
   );
 }
 
-/** Levels worth offering in the UI. Never empty: an unknown model gets the generic tiers. */
+/** Only label controls with a declaration that can replace the generic fallback. */
+export function activeThinkingCarrier(
+  provider: string,
+  model: string,
+  raw: unknown,
+): ThinkingCarrierDeclaration | null {
+  if (
+    !raw ||
+    isThinkingDialectKnown(provider) ||
+    isVerifiedThinkingModel(provider, model)
+  )
+    return null;
+  return parseThinkingCarrier(raw);
+}
+
+/** Levels worth offering in the UI. */
 export function supportedThinkingLevels(
   providerName: string,
   modelId: string,
+  declaration?: ThinkingCarrierDeclaration | null,
 ): ThinkingLevel[] {
   const mappings = findThinkingMappings(providerName, modelId);
   if (mappings.length === 0) {
     // A service the table knows and declined for this model gets nothing: sending a guess
     // to a native API is worse than no tier. An endpoint the table has never met gets the
-    // generic field, because the alternative is a control the user cannot use at all.
-    return isThinkingDialectKnown(providerName)
-      ? []
-      : [...GENERIC_THINKING_LEVELS];
+    // generic field, because the alternative is a control the user cannot use at all -
+    // unless the user declared which field their endpoint reads (#128), which replaces
+    // the guess with the tiers that field can actually express.
+    if (isThinkingDialectKnown(providerName)) return [];
+    if (declaration) return declaredThinkingLevels(declaration);
+    return [...GENERIC_THINKING_LEVELS];
   }
   return THINKING_LEVEL_ORDER.filter(
     (level) =>
@@ -418,16 +578,28 @@ export interface ThinkingWire {
   overrides?: boolean;
   /** False when the field is a generic guess rather than a mapped endpoint behaviour. */
   verified?: boolean;
+  /**
+   * True when the field comes from a declaration the user wrote for this model (#128).
+   * A separate provenance from both the table and the guess: the user claims the
+   * endpoint reads this field; the endpoint has not confirmed it.
+   */
+  declared?: boolean;
 }
 
 /**
  * The provider-native form of a level, or null when it must not be sent: `auto`, an
  * unmapped provider/model pair, or a level that model does not advertise.
+ *
+ * `declaration` is consulted only where the generic guess would be: an endpoint the
+ * table has never met and is not a named dialect. A mapped row always wins, a known
+ * dialect the table declined stays declined, and a declaration that cannot express
+ * the level sends nothing rather than falling back to the guess (#128).
  */
 export function thinkingWireFor(
   providerName: string,
   modelId: string,
   level: ThinkingLevel,
+  declaration?: ThinkingCarrierDeclaration | null,
 ): ThinkingWire | null {
   if (level === 'auto') return null;
   for (const mapping of findThinkingMappings(providerName, modelId)) {
@@ -448,11 +620,13 @@ export function thinkingWireFor(
     };
   }
   // Nothing is known about this endpoint, but the user still chose a tier: send the
-  // generic field and say so on the wire.
+  // generic field and say so on the wire - unless the user declared which field their
+  // endpoint reads, which replaces the guess for every level, expressible or not.
   if (
     !isVerifiedThinkingModel(providerName, modelId) &&
     !isThinkingDialectKnown(providerName)
   ) {
+    if (declaration) return declaredThinkingWire(declaration, level);
     const effort = GENERIC_EFFORT[level];
     if (effort) {
       return {

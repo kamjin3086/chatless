@@ -14,8 +14,11 @@
  */
 import {
   THINKING_LEVEL_ORDER,
+  THINKING_LEVELS,
   type ThinkingCarrier,
   type ThinkingLevel,
+  declaredThinkingWire,
+  parseThinkingCarrier,
   thinkingWireFor,
 } from './thinkingLevels';
 
@@ -79,6 +82,12 @@ export interface ThinkingTurnRecord extends ThinkingUsage {
   /** False when nothing went on the wire: `auto`, unverified, or a level the model lacks. */
   sent: boolean;
   carrier: ThinkingCarrier | null;
+  /**
+   * Where the carrier claim came from, for a turn that sent: `declared` is a field the
+   * user wrote for this model (#128), `verified` a row of the mapping table, `guess`
+   * the generic fallback. Never endpoint-confirmed either way.
+   */
+  provenance?: 'declared' | 'verified' | 'guess';
   durationMs: number;
   /** Did the provider report any usage at all. Separate from a reported zero. */
   usageReported: boolean;
@@ -107,6 +116,7 @@ export function mergeThinkingTurn(
     level: !existing.sent && incoming.sent ? incoming.level : existing.level,
     sent: existing.sent || incoming.sent,
     carrier: existing.carrier ?? incoming.carrier,
+    provenance: existing.provenance ?? incoming.provenance,
     durationMs: existing.durationMs + incoming.durationMs,
     usageReported: existing.usageReported || incoming.usageReported,
     promptTokens: sum(existing.promptTokens, incoming.promptTokens),
@@ -121,6 +131,19 @@ export function buildThinkingTurn(args: {
   provider: string;
   model: string;
   level: ThinkingLevel | undefined;
+  /**
+   * The raw `thinkingCarrier` declaration from the options bag, if the model has one
+   * (#128). Parsed here so the record names the carrier the send actually used - the
+   * declared field for an endpoint the table has never met.
+   */
+  declaration?: unknown;
+  /**
+   * The level a valid declaration carried onto the wire, captured by the parameter
+   * policy at composition (#128). Composition removes `thinkingLevel` from the bag
+   * before this record is built, so on a composed send this - not `level` - is the
+   * level that went out, and its presence marks the declared provenance.
+   */
+  declaredLevel?: unknown;
   startedAt: number;
   endedAt: number;
   usage: unknown;
@@ -128,10 +151,26 @@ export function buildThinkingTurn(args: {
   messageId?: string;
 }): ThinkingTurnRecord {
   const level: ThinkingLevel = args.level ?? 'auto';
+  const declaration = parseThinkingCarrier(args.declaration);
   // The wire answer, not the stored wish: an unverified model or a tier it does not
   // advertise sends nothing, and telemetry that credited those turns with a level would
   // contradict the control on screen (#100).
-  const wire = thinkingWireFor(args.provider, args.model, level);
+  //
+  // A composed send arrives with `thinkingLevel` already removed by the policy, so the
+  // policy captured the declared level under an app-only name instead. When that
+  // capture is a real level and the declaration parses, it - not the stripped generic
+  // name - is the wire answer, and the record says so with `declared` provenance.
+  const captured =
+    typeof args.declaredLevel === 'string' &&
+    (THINKING_LEVELS as readonly string[]).includes(args.declaredLevel) &&
+    args.declaredLevel !== 'auto'
+      ? (args.declaredLevel as ThinkingLevel)
+      : undefined;
+  const declared = captured !== undefined && declaration ? captured : undefined;
+  const wire =
+    declared !== undefined && declaration
+      ? declaredThinkingWire(declaration, declared)
+      : thinkingWireFor(args.provider, args.model, level, declaration);
   const usage = parseThinkingUsage(args.usage);
   const usageReported =
     usage.promptTokens !== undefined ||
@@ -141,9 +180,18 @@ export function buildThinkingTurn(args: {
     at: args.endedAt,
     provider: args.provider,
     model: args.model,
-    level: wire ? level : 'auto',
+    level: wire ? (declared ?? level) : 'auto',
     sent: wire !== null,
     carrier: wire ? wire.carrier : null,
+    ...(wire
+      ? {
+          provenance: wire.declared
+            ? ('declared' as const)
+            : wire.verified
+              ? ('verified' as const)
+              : ('guess' as const),
+        }
+      : {}),
     durationMs: Math.max(0, args.endedAt - args.startedAt),
     usageReported,
     ...(usage.promptTokens !== undefined
@@ -167,6 +215,10 @@ export interface ThinkingRunContext {
   model: string;
   /** The level the run asked for; anything that is not a level means `auto`. */
   level: unknown;
+  /** The raw `thinkingCarrier` declaration from the options bag, if there is one (#128). */
+  declaration?: unknown;
+  /** The level a valid declaration carried onto the wire, captured at composition (#128). */
+  declaredLevel?: unknown;
   conversationId?: string;
   messageId?: string;
 }
@@ -204,6 +256,10 @@ export function createThinkingTurnWatcher(args: {
         model: c.model,
         level:
           typeof c.level === 'string' ? (c.level as ThinkingLevel) : undefined,
+        ...(c.declaration !== undefined ? { declaration: c.declaration } : {}),
+        ...(c.declaredLevel !== undefined
+          ? { declaredLevel: c.declaredLevel }
+          : {}),
         startedAt,
         endedAt: now(),
         usage,

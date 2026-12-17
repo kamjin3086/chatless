@@ -407,6 +407,13 @@ export class ModelParametersService {
     // App-side payloads (advancedOptions) are explicit user input and travel as written;
     // every named parameter below has to earn its way onto the wire.
     const opts: Record<string, any> = { ...(parameters.advancedOptions || {}) };
+    // #128: the carrier declaration names the field the model's endpoint reads, and it is
+    // a statement about the model made once in its advanced options. A session or message
+    // patch chooses levels, never the carrier, so a session-side copy is dropped here
+    // instead of winning the merge in mergeSessionParameterOptions.
+    if (scope === 'session') delete opts.thinkingCarrier;
+    // Only the policy may record the level it actually emitted.
+    delete opts.thinkingDeclaredLevel;
     const def = DEFAULT_MODEL_PARAMETERS;
 
     const shouldSet = (
