@@ -51,9 +51,6 @@ const ROUTES = [
   '/extensions',
   '/analytics',
   '/settings',
-  '/resources',
-  '/history',
-  '/skills',
 ];
 const TABS = [
   'General',
@@ -101,12 +98,15 @@ const evaluate = (session, script) =>
  * Visible copy of the page, without the update toast: that toast renders a
  * published release body, which is data rather than interface text.
  */
-const pageText = (session) =>
+const pageText = (session, omitKnowledgeData = false) =>
   evaluate(
     session,
     `
   const clone = document.body.cloneNode(true);
   clone.querySelectorAll('[data-sonner-toast], [data-sonner-toaster], .sonner-toaster').forEach((n) => n.remove());
+  // Only the knowledge panel marks stored card names/descriptions and recent
+  // names. The translated fallback for a missing description stays in scope.
+  if (${omitKnowledgeData}) clone.querySelectorAll('p[data-stored-field="name"], p[data-stored-field="description"]').forEach(n => n.remove());
   const holder = document.createElement('div');
   holder.style.cssText = 'position:fixed;left:-10000px';
   holder.appendChild(clone);
@@ -172,11 +172,56 @@ const documentLang = (session) =>
   evaluate(session, 'return document.documentElement.lang');
 
 async function navigate(session, route) {
-  await evaluate(
+  const clicked = await evaluate(
     session,
-    `document.querySelector('a[href="${route}"]')?.click(); return true;`,
+    `const link = document.querySelector('a[href="${route}"]');
+     if (!link) return false;
+     link.click(); return true;`,
   );
   await sleep(1600);
+  const path = await evaluate(session, 'return location.pathname');
+  if (!clicked || path.replace(/\/$/, '') !== route) {
+    throw new Error(`Expected ${route}, got ${path} (link found: ${clicked})`);
+  }
+}
+
+// Resources, skills and history live inside other pages. A link to a
+// retired route is not evidence that the corresponding tab was opened.
+async function inspectPanel(session, sweep, scope, selector, label, expected) {
+  const clicked = await evaluate(
+    session,
+    `
+    const button = Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
+      .find(el => el.offsetWidth > 0 && (el.title || el.innerText).trim() === ${JSON.stringify(label)});
+    if (!button) return false;
+    button.click(); return true;
+  `,
+  );
+  if (!clicked) throw new Error(`Missing control for ${scope}: ${label}`);
+  const deadline = Date.now() + 8000;
+  let text;
+  do {
+    await sleep(300);
+    text = await pageText(session, scope === 'knowledge bases');
+    if (scope === 'MCP servers') {
+      // The add button is icon-only; its accessible label is not in innerText.
+      text +=
+        '\n' +
+        (await evaluate(
+          session,
+          `return Array.from(document.querySelectorAll('button[aria-label]')).filter(el => el.offsetWidth > 0).map(el => el.getAttribute('aria-label')).join(' ')`,
+        ));
+    }
+    if (expected.every((label) => text.includes(label))) break;
+  } while (Date.now() < deadline);
+  const chinese = chineseIn(text);
+  const missing = expected.filter((label) => !text.includes(label));
+  sweep.push({ scope, chinese, missing });
+  check(
+    `${scope} renders in English`,
+    !missing.length && !chinese.length,
+    [...missing, ...chinese].slice(0, 6).join(' | '),
+  );
 }
 
 async function clickLabel(session, label) {
@@ -257,7 +302,10 @@ function storedFileNames() {
   const dataHome =
     process.env.CHATLESS_E2E_DATA_DIR || process.env.XDG_DATA_HOME;
   if (!dataHome) return [];
-  const file = path.join(dataHome, 'com.kamjin.chatless', 'unified-files.json');
+  const file = ['com.kamjin.chatless.e2e', 'com.kamjin.chatless']
+    .map((id) => path.join(dataHome, id, 'unified-files.json'))
+    .find((candidate) => fs.existsSync(candidate));
+  if (!file) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     const items = Array.isArray(parsed) ? parsed : Object.values(parsed).flat();
@@ -334,6 +382,38 @@ async function main() {
         ? interfaceCopy.slice(0, 6).join(' | ')
         : `${storedData.length} stored names`,
     );
+    const tabs = '.app-topbar nav button';
+    if (route === '/knowledge') {
+      await inspectPanel(
+        session,
+        sweep,
+        'knowledge bases',
+        tabs,
+        'Knowledge Bases',
+        ['My Knowledge Bases', 'Ask a Question'],
+      );
+    } else if (route === '/extensions') {
+      await inspectPanel(session, sweep, 'skills', tabs, 'Skills', ['Import']);
+      await inspectPanel(session, sweep, 'MCP servers', tabs, 'MCP Servers', [
+        'Add server',
+      ]);
+    } else if (route === '/analytics') {
+      const stats = ['Total conversations', 'Model usage', 'Popular tags'];
+      await inspectPanel(
+        session,
+        sweep,
+        'history statistics',
+        'button[title]',
+        'Show statistics',
+        stats,
+      );
+      await screenshot(session, 'history-stats-en');
+      await inspectPanel(session, sweep, 'analytics', tabs, 'Analytics', [
+        ...stats,
+        'Last 30 days',
+      ]);
+      await screenshot(session, 'analytics-en');
+    }
   }
 
   await navigate(session, '/settings');

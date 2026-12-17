@@ -6,6 +6,35 @@ import type { HistoryGroup } from '@/types/history';
 import HistoryList from '../HistoryList';
 import HistoryQuickFilter from '../HistoryQuickFilter';
 import HistoryToolbar from '../HistoryToolbar';
+import { historyService } from '@/lib/historyService';
+import { AnalyticsStatsCards } from '@/components/analytics/AnalyticsStatsCards';
+
+vi.mock('@/lib/database/services/DatabaseService', () => ({
+  DatabaseService: {
+    getInstance: () => ({
+      getConversationRepository: () => ({
+        getAllConversations: async () => [
+          { id: 'missing', createdAt: 1704456000000 },
+          {
+            id: 'literal',
+            createdAt: 1704456000000,
+            title: '未命名对话',
+            modelId: '未知模型',
+          },
+        ],
+        getConversationWithMessages: async (id: string) => ({
+          messages:
+            id === 'missing' ? [] : [{ role: 'user', content: '暂无内容' }],
+        }),
+        getStatistics: async () => ({
+          totalConversations: 2,
+          totalMessages: 1,
+          favoriteConversations: 0,
+        }),
+      }),
+    }),
+  },
+}));
 
 let locale: Locale;
 const historyState = {
@@ -27,6 +56,35 @@ vi.mock('@/store/historyStore', () => ({
   useHistoryStore: () => historyState,
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+it('translates only missing history values, even when switching without reloading', async () => {
+  const items = await historyService.getAllHistory();
+  const stats = await historyService.getHistoryStats();
+  expect(items).toHaveLength(2);
+  historyState.groupedHistory = [{ date: 'yesterday', displayName: '', items }];
+  locale = 'en';
+  const en = renderToStaticMarkup(createElement(HistoryList));
+  for (const label of [
+    'Untitled conversation',
+    'Unknown model',
+    'No content',
+    '未命名对话',
+    '未知模型',
+    '暂无内容',
+  ]) {
+    expect(en).toContain(`>${label}<`);
+  }
+  const cards = renderToStaticMarkup(
+    createElement(AnalyticsStatsCards, { stats }),
+  );
+  expect(cards).toContain('>Unknown model<');
+  expect(cards).toContain('>未知模型<');
+  locale = 'zh';
+  const zh = renderToStaticMarkup(createElement(HistoryList));
+  expect(zh.match(/>未命名对话</g)).toHaveLength(2);
+  expect(zh.match(/>暂无内容</g)).toHaveLength(2);
+  expect(zh.match(/>未知模型</g)).toHaveLength(2);
+});
 
 beforeAll(() => vi.stubGlobal('React', React));
 afterAll(() => vi.unstubAllGlobals());

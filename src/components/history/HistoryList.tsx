@@ -273,7 +273,7 @@ export default function HistoryList() {
           <AlertDialogHeader className="pr-8">
             <AlertDialogTitle>{t('conversation.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t('conversation.deleteDescription').replace('{title}', () => itemToDelete?.title ?? '')}
+              {t('conversation.deleteDescription').replace('{title}', () => itemToDelete?.title || t('history.untitled'))}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

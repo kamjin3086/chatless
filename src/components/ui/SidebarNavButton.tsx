@@ -3,6 +3,7 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import type { LucideIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useTranslation } from '@/i18n/useTranslation';
 
 interface SidebarNavButtonProps {
   href: string;
@@ -16,6 +17,7 @@ interface SidebarNavButtonProps {
  * 统一的侧边栏导航按钮。封装了激活态、hover 动效及 Tooltip。
  */
 export function SidebarNavButton({ href, label, icon: Icon, dev }: SidebarNavButtonProps) {
+  const t = useTranslation();
   const pathname = usePathname();
   const isActive = pathname === href || pathname.startsWith(href + '/');
 
@@ -46,7 +48,7 @@ export function SidebarNavButton({ href, label, icon: Icon, dev }: SidebarNavBut
           className="glass-float-tip glass-nav-tooltip px-2 py-1 text-xs rounded-md"
         >
           {label}
-          {dev && <span className="ml-1 text-slate-300">(开发)</span>}
+          {dev && <span className="ml-1 text-slate-300">{t('nav.devBadge')}</span>}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

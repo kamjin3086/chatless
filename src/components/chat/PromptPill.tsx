@@ -6,8 +6,10 @@ import { useChatStore } from '@/store/chatStore';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { renderPromptContent } from '@/lib/prompt/render';
+import { useTranslation } from '@/i18n/useTranslation';
 
 export function PromptPill() {
+  const t = useTranslation();
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const conversations = useChatStore((s) => s.conversations);
   const updateConversation = useChatStore((s) => s.updateConversation);
@@ -37,7 +39,7 @@ export function PromptPill() {
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="h-7 rounded-full text-xs px-2.5">
-          {`提示词：${prompt.name}`}
+          {t('prompts.appliedPillLabel').replace('{0}', () => prompt.name)}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80 max-w-[28rem]">
@@ -47,7 +49,7 @@ export function PromptPill() {
           </div>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={clear}>移除当前提示词</DropdownMenuItem>
+        <DropdownMenuItem onSelect={clear}>{t('prompts.removeAppliedPrompt')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

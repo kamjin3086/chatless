@@ -111,7 +111,7 @@ export function RecentUsedList({
                   {item.customIcon || getIcon(item.iconType)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] text-slate-600 dark:text-slate-300">{item.name}</p>
+                  <p data-stored-field="name" translate="no" className="truncate text-[11px] text-slate-600 dark:text-slate-300">{item.name}</p>
                   {hover && (item.subtitle || item.time) && (
                     <p className="truncate text-[10px] text-slate-400">
                       {item.subtitle}{item.subtitle && item.time ? ' · ' : ''}{item.time}

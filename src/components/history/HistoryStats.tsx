@@ -3,11 +3,13 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useHistoryStore } from '@/store/historyStore';
+import { useTranslation } from '@/i18n/useTranslation';
 import { useEffect } from 'react';
 import { MessageSquare, Star, Bot, TrendingUp, Calendar } from 'lucide-react';
 
 export default function HistoryStats() {
   const { stats, showStats, loadStats } = useHistoryStore();
+  const t = useTranslation();
 
   useEffect(() => {
     console.log('[HistoryStats] showStats:', showStats, 'stats:', stats);
@@ -30,7 +32,7 @@ export default function HistoryStats() {
     return (
       <div className="p-4 border-b border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-900/60">
         <div className="flex items-center justify-center">
-          <div className="text-sm text-slate-600">正在加载统计信息...</div>
+          <div className="text-sm text-slate-600">{t('analytics.loadingStats')}</div>
         </div>
       </div>
     );
@@ -46,19 +48,24 @@ export default function HistoryStats() {
     .sort(([, a], [, b]) => b - a)
     .slice(0, 8);
 
+  const favoriteShare =
+    stats.totalConversations > 0
+      ? Math.round((stats.favoriteCount / stats.totalConversations) * 100)
+      : 0;
+
   return (
     <div className="p-4 border-b border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-900/60">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         {/* 总对话数 */}
         <Card className="glass-panel bg-white/60 dark:bg-slate-900/40 backdrop-blur-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">总对话数</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">{t('analytics.totalConversations')}</CardTitle>
             <MessageSquare className="h-4 w-4 text-slate-500" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{stats.totalConversations}</div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              共 {stats.totalMessages} 条消息
+              {t('analytics.totalMessages').replace('{0}', () => String(stats.totalMessages))}
             </p>
           </CardContent>
         </Card>
@@ -66,13 +73,13 @@ export default function HistoryStats() {
         {/* 收藏数 */}
         <Card className="glass-panel bg-white/60 dark:bg-slate-900/40 backdrop-blur-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">收藏对话</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">{t('analytics.favoriteConversations')}</CardTitle>
             <Star className="h-4 w-4 text-yellow-600" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-slate-900 dark:text-slate-100">{stats.favoriteCount}</div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              占比 {stats.totalConversations > 0 ? Math.round((stats.favoriteCount / stats.totalConversations) * 100) : 0}%
+              {t('analytics.favoriteShare').replace('{0}', () => String(favoriteShare))}
             </p>
           </CardContent>
         </Card>
@@ -80,7 +87,7 @@ export default function HistoryStats() {
         {/* 平均消息数 */}
         <Card className="glass-panel bg-white/60 dark:bg-slate-900/40 backdrop-blur-sm">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">平均消息数</CardTitle>
+            <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300">{t('analytics.averageMessages')}</CardTitle>
             <TrendingUp className="h-4 w-4 text-green-600" />
           </CardHeader>
           <CardContent>
@@ -88,7 +95,7 @@ export default function HistoryStats() {
               {stats.totalConversations > 0 ? Math.round(stats.totalMessages / stats.totalConversations) : 0}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              每个对话平均
+              {t('analytics.averagePerConversation')}
             </p>
           </CardContent>
         </Card>
@@ -100,7 +107,7 @@ export default function HistoryStats() {
           <CardHeader>
             <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2">
               <Bot className="h-4 w-4" />
-              模型使用统计
+              {t('analytics.modelUsage')}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -110,7 +117,7 @@ export default function HistoryStats() {
                   <div key={model} className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Badge variant="outline" className="text-xs border-slate-300 dark:border-slate-600/60 text-slate-700 dark:text-slate-200">
-                        {model}
+                        {model || t('history.unknownModel')}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-2">
@@ -128,7 +135,7 @@ export default function HistoryStats() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-500">暂无数据</p>
+              <p className="text-sm text-slate-500">{t('analytics.noData')}</p>
             )}
           </CardContent>
         </Card>
@@ -138,7 +145,7 @@ export default function HistoryStats() {
           <CardHeader>
             <CardTitle className="text-sm font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2">
               <Calendar className="h-4 w-4" />
-              热门标签
+              {t('analytics.popularTags')}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -158,7 +165,7 @@ export default function HistoryStats() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-500">暂无标签数据</p>
+              <p className="text-sm text-slate-500">{t('analytics.noTagData')}</p>
             )}
           </CardContent>
         </Card>

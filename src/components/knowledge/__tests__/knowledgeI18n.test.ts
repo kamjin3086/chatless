@@ -5,6 +5,7 @@ import type { Locale } from '@/i18n/types';
 import type { KnowledgeBase } from '@/lib/knowledgeService';
 import { KnowledgeFilterBar } from '../KnowledgeFilterBar';
 import { KnowledgeTabs } from '../KnowledgeTabs';
+import { KnowledgeBaseCard } from '../KnowledgeBaseCard';
 import { KnowledgeBaseItem } from '../KnowledgeBaseItem';
 import { RAGQueryInterface } from '../RAGQueryInterface';
 
@@ -52,6 +53,26 @@ vi.mock('@/lib/knowledgeService', () => ({
 }));
 
 beforeAll(() => vi.stubGlobal('React', React));
+
+it('marks only stored knowledge fields, never the translated fallback', () => {
+  settings.locale = 'en';
+  const card = (description: string) =>
+    renderToStaticMarkup(
+      createElement(KnowledgeBaseCard, {
+        kb: {
+          id: 'kb-1',
+          name: '资料',
+          description,
+          updatedAt: Date.now(),
+        } as unknown as KnowledgeBase,
+      }),
+    );
+  expect(card('内容')).toMatch(/data-stored-field="description"[^>]*>内容</);
+  const missing = card('');
+  expect(missing).toMatch(/data-stored-field="name"[^>]*>资料</);
+  expect(missing).not.toContain('data-stored-field="description"');
+  expect(missing).toContain('>No description<');
+});
 afterAll(() => vi.unstubAllGlobals());
 afterEach(() => {
   settings.locale = 'zh';
