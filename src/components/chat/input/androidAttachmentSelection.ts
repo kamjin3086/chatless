@@ -217,6 +217,11 @@ export function useAndroidAttachmentSelections(
           next.status !== 'cancelled'
         )
           setDirectory(directoryState(next));
+        // Focus can return before the picker resolves, while refreshDirectory is blocked.
+        if (action === 'pick' && next.status === 'ready') {
+          const folders = await listAndroidAuthorizedRoots();
+          if (request === directoryRevision.current) setRoots(folders);
+        }
       } catch {
         if (request === directoryRevision.current)
           setDirectory((previous) => ({

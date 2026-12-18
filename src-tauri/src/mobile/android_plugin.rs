@@ -32,6 +32,26 @@ impl ConversationRequest {
   }
 }
 
+/// Root mutations return a status only, unlike a successful directory selection
+/// which must also identify the folder. The JS callers expect a void command.
+#[derive(serde::Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub(crate) enum RootUpdate {
+  Ready,
+  Revoked,
+  Unavailable,
+}
+
+impl RootUpdate {
+  pub(crate) fn into_result(self) -> Result<(), String> {
+    match self {
+      Self::Ready => Ok(()),
+      Self::Revoked => Err("Folder access was revoked".into()),
+      Self::Unavailable => Err("Could not update folder access".into()),
+    }
+  }
+}
+
 /// Registers the Kotlin `class_name` plugin and keeps its handle as managed state.
 #[cfg(target_os = "android")]
 pub(crate) fn init<T: Send + Sync + 'static>(
@@ -84,6 +104,19 @@ mod tests {
       serde_json::to_value(request).unwrap(),
       serde_json::json!({ "conversationId": "a".repeat(128) })
     );
+  }
+
+  #[test]
+  fn root_updates_need_no_folder_and_only_ready_succeeds() {
+    let update = |status| {
+      serde_json::from_value::<RootUpdate>(serde_json::json!({ "status": status }))
+        .unwrap()
+        .into_result()
+    };
+    assert!(update("ready").is_ok());
+    assert!(update("revoked").is_err());
+    assert!(update("unavailable").is_err());
+    assert!(serde_json::from_str::<RootUpdate>("{}").is_err());
   }
 
   #[test]
