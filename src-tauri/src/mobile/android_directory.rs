@@ -1,4 +1,4 @@
-use crate::android_plugin::{self, ConversationRequest};
+use crate::android_plugin::{self, ConversationRequest, RootUpdate};
 use serde::{Deserialize, Serialize};
 use tauri::{
   plugin::{PluginHandle, TauriPlugin},
@@ -296,8 +296,8 @@ pub(super) async fn set_android_directory_root(
   directory: State<'_, AndroidDirectory>,
   uri: String,
   agent_enabled: bool,
-) -> Result<DirectoryReceipt, String> {
-  android_plugin::call(
+) -> Result<(), String> {
+  android_plugin::call::<RootUpdate>(
     &directory.0,
     "android_directory",
     "setRootAgent",
@@ -306,21 +306,23 @@ pub(super) async fn set_android_directory_root(
       agent_enabled,
     },
   )
-  .await
+  .await?
+  .into_result()
 }
 
 #[tauri::command]
 pub(super) async fn revoke_android_directory_root(
   directory: State<'_, AndroidDirectory>,
   uri: String,
-) -> Result<DirectoryReceipt, String> {
-  android_plugin::call(
+) -> Result<(), String> {
+  android_plugin::call::<RootUpdate>(
     &directory.0,
     "android_directory",
     "revokeRoot",
     UriRequest { uri: &uri },
   )
-  .await
+  .await?
+  .into_result()
 }
 
 #[tauri::command]

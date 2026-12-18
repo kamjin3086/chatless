@@ -169,24 +169,26 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
     @Command
     fun revokeRoot(invoke: Invoke) {
         executor.execute {
-            val uri = Uri.parse(invoke.getArgs().getString("uri") ?: "")
-            synchronized(selections) {
-                try {
-                    resolver.releasePersistableUriPermission(uri, READ)
-                } catch (_: SecurityException) {
-                    // Already gone; the point of the call is the state afterwards.
+            val reply = try {
+                val uri = Uri.parse(invoke.getArgs().getString("uri") ?: "")
+                val revoked = synchronized(selections) {
+                    if (!releasePersisted(uri)) return@synchronized false
+                    val agentCleared = agent.edit().remove(uri.toString()).commit()
+                    val kept = JSONArray()
+                    retained().filter { it != uri.toString() }.forEach { kept.put(it) }
+                    val edit = selections.edit().putString(RETAINED, kept.toString())
+                    selections.all.forEach { (key, value) ->
+                        if (value is String && decode(value)?.uri == uri) edit.remove(key)
+                    }
+                    edit.commit() && agentCleared
                 }
-                agent.edit().remove(uri.toString()).commit()
-                val kept = JSONArray()
-                retained().filter { it != uri.toString() }.forEach { kept.put(it) }
-                val edit = selections.edit().putString(RETAINED, kept.toString())
-                selections.all.forEach { (key, value) ->
-                    if (value is String && decode(value)?.uri == uri) edit.remove(key)
-                }
-                if (selections.getString(LAST, null)?.let(::decode)?.uri == uri) edit.remove(LAST)
-                edit.commit()
+                // A folder the system still holds a grant for is not revoked: report that
+                // instead of a success the next force-stop would disprove.
+                status(if (revoked) "ready" else "unavailable")
+            } catch (_: Exception) {
+                status("unavailable")
             }
-            invoke.resolve(status("ready"))
+            invoke.resolve(reply)
         }
     }
 
@@ -794,11 +796,23 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
         // Android persists grants for the whole app, not an individual conversation.
         if (selections.all.values.any { it is String && decode(it)?.uri == uri }) return
         if (selections.getString(LAST, null)?.let(::decode)?.uri == uri) return
-        try {
-            resolver.releasePersistableUriPermission(uri, READ)
-        } catch (_: SecurityException) {
-            // The provider or OS has already revoked it.
+        releasePersisted(uri)
+    }
+
+    /** Release only this tree's persisted flags. A missing grant is already revoked. */
+    private fun releasePersisted(uri: Uri): Boolean {
+        val held = resolver.persistedUriPermissions.map {
+            PersistedGrantRelease.Held(it.uri.toString(), it.isReadPermission, it.isWritePermission)
         }
+        val mode = PersistedGrantRelease.modeFor(held, uri.toString(), READ, WRITE)
+        if (mode != null) {
+            try {
+                resolver.releasePersistableUriPermission(uri, mode)
+            } catch (_: SecurityException) {
+                // The provider or OS has already revoked it; the check below decides.
+            }
+        }
+        return !resolver.persistedUriPermissions.any { it.uri == uri }
     }
 
     private fun openRoot(selection: Selection): DirectoryRow? =
