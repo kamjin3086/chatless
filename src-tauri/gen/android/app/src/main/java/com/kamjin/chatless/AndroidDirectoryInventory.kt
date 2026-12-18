@@ -136,6 +136,7 @@ class AndroidDirectoryInventory(
     private val selectionNonce: String,
     private val maxEntries: Int = 200,
     private val maxDepth: Int = 12,
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private data class Branch(
         val id: String,
@@ -190,7 +191,7 @@ class AndroidDirectoryInventory(
         budgetMs: Long,
         collectEntries: Boolean,
     ): ScanOutcome {
-        val started = SystemClock.elapsedRealtime()
+        val started = nowMs()
         val rootItem = item(root)
         val pending = ArrayDeque<Branch>()
         pending.add(Branch(root.documentId, rootItem, rootItem.handle, "", 0))
@@ -211,7 +212,7 @@ class AndroidDirectoryInventory(
             var pageFull = false
             val complete = readChildren(branch.id) { row ->
                 when {
-                    SystemClock.elapsedRealtime() - started > budgetMs -> {
+                    nowMs() - started > budgetMs -> {
                         stopped = "time_limit"
                         false
                     }
@@ -227,7 +228,7 @@ class AndroidDirectoryInventory(
                             omissions.add(DirectoryOmission("duplicate_or_cycle", branch.item.handle, item(row)))
                         } else {
                             val made = entry(branch, row)
-                            totals.elapsedMs = SystemClock.elapsedRealtime() - started
+                            totals.elapsedMs = nowMs() - started
                             record(made, row, filters, groupBy, limit, offset, collectEntries, entries, groups, totals, largest, newest, oldest)
                             if (row.directory) {
                                 val depth = branch.depth + 1
@@ -250,7 +251,7 @@ class AndroidDirectoryInventory(
             }
         }
         totals.stopped = stopped
-        totals.elapsedMs = SystemClock.elapsedRealtime() - started
+        totals.elapsedMs = nowMs() - started
         val ordered = groups.values.sortedWith(compareByDescending<DirectoryGroup> { it.count }.thenByDescending { it.bytes })
         return ScanOutcome(rootItem, entries, ordered, omissions, totals, largest, newest, oldest)
     }

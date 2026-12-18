@@ -1023,9 +1023,20 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
         val bytes = content.toByteArray()
         val wrote = try {
             when {
-                mode == "append" && located != null -> appendTo(uri, bytes)
-                located != null -> resolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
-                    ?: throw IllegalStateException("no stream")
+                mode == "append" && located != null -> DocumentWrite.append(
+                    openAppending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        { resolver.openOutputStream(uri, "wa") }
+                    } else {
+                        null
+                    },
+                    openExisting = { resolver.openInputStream(uri) },
+                    openRewriting = { resolver.openOutputStream(uri, "w") },
+                    bytes = bytes,
+                )
+                located != null -> DocumentWrite.overwrite(
+                    openOutput = { resolver.openOutputStream(uri, it) },
+                    bytes = bytes,
+                )
                 else -> resolver.openOutputStream(uri)?.use { it.write(bytes) }
                     ?: throw IllegalStateException("no stream")
             }
@@ -1040,24 +1051,6 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
             put("mode", mode)
             put("created", located == null)
         }
-    }
-
-    /** Appending is a provider favour, not a guarantee: rewriting with the extra text gives the
-     * same result the user asked for. */
-    private fun appendTo(uri: Uri, bytes: ByteArray) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                resolver.openOutputStream(uri, "wa")?.use { it.write(bytes) }
-                return
-            } catch (_: Exception) {
-                // fall through to read-and-rewrite
-            }
-        }
-        val existing = resolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-        resolver.openOutputStream(uri, "w")?.use {
-            it.write(existing)
-            it.write(bytes)
-        } ?: throw IllegalStateException("no stream")
     }
 
     /**

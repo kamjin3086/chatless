@@ -13,22 +13,22 @@ class AndroidDirectoryInventoryTest {
     @Test fun inventoriesOnlyDescendantsAndReportsUnreadableBranchesAndRows() {
         val accessed = mutableListOf<String>()
         val children = mapOf(root.documentId to listOf(nested, locked, null), nested.documentId to listOf(file, root))
-        val inventory = AndroidDirectoryInventory("grant-one").scan(root) { id, accept ->
+        val inventory = AndroidDirectoryInventory("grant-one", nowMs = { 0L }).scan(root, readChildren = { id, accept ->
             accessed.add(id)
             children[id]?.all(accept) ?: false
-        }
+        })
         assertEquals(listOf(root.documentId, nested.documentId, locked.documentId), accessed)
         assertFalse(outside.documentId in accessed)
         assertEquals(listOf("Nested", "Locked", "notes.txt"), inventory.entries.map { it.item.name })
         assertEquals(inventory.folder.handle, inventory.entries.first().parentHandle)
         assertEquals(inventory.entries.first().item.handle, inventory.entries.last().parentHandle)
         assertEquals(listOf("unreadable", "duplicate_or_cycle", "unreadable"), inventory.omissions.map { it.reason })
-        assertEquals("Locked", inventory.omissions.last().item?.name)
+        assertEquals(inventory.entries[1].item.handle, inventory.omissions.last().parentHandle)
         assertFalse(inventory.toString().contains("provider:"))
     }
 
     @Test fun handlesAreStableWithinASelectionAndUnrelatedAfterReselect() {
-        fun scan(selection: String) = AndroidDirectoryInventory(selection).scan(root) { _, accept -> accept(file) }
+        fun scan(selection: String) = AndroidDirectoryInventory(selection, nowMs = { 0L }).scan(root, readChildren = { _, accept -> accept(file) })
         assertEquals(scan("grant-one"), scan("grant-one"))
         assertNotEquals(scan("grant-one").folder.handle, scan("grant-two").folder.handle)
         assertNotEquals(scan("grant-one").entries.single().item.handle, scan("grant-two").entries.single().item.handle)
@@ -36,20 +36,21 @@ class AndroidDirectoryInventoryTest {
 
     @Test fun boundsProviderRowsAndDepthAndReportsLimits() {
         var delivered = 0
-        val bounded = AndroidDirectoryInventory("grant", maxEntries = 2).scan(root) { _, accept ->
+        val bounded = AndroidDirectoryInventory("grant", maxEntries = 2, nowMs = { 0L }).scan(root, readChildren = { _, accept ->
             (1..500).all { n ->
                 delivered += 1
                 accept(file.copy(documentId = "$n"))
             }
-        }
-        assertEquals(3, delivered)
+        })
+        assertEquals(2, delivered)
         assertEquals(2, bounded.entries.size)
-        assertEquals("entry_limit", bounded.omissions.single().reason)
+        assertEquals("limit", bounded.totals.stopped)
+        assertEquals(2, bounded.totals.scanned)
 
-        val shallow = AndroidDirectoryInventory("grant", maxDepth = 1).scan(root) { id, accept ->
+        val shallow = AndroidDirectoryInventory("grant", maxDepth = 1, nowMs = { 0L }).scan(root, readChildren = { id, accept ->
             assertEquals(root.documentId, id)
             accept(nested)
-        }
+        })
         assertEquals("depth_limit", shallow.omissions.single().reason)
         assertEquals("Nested", shallow.omissions.single().item?.name)
     }
