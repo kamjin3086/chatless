@@ -91,4 +91,87 @@ describe('ToolCallCard localization', () => {
       render({ status: 'error', errorMessage: '工具返回：用户拒绝' }),
     ).toContain('工具返回：用户拒绝');
   });
+
+  // The app writes these two denial strings itself when the user rejects a call
+  // (ToolExecutionPipeline serverGate / filesystem gate). The card localizes the
+  // display only; the stored message and the model-facing payload never change.
+  it('localizes the app-generated tool-call denial without touching the stored text', () => {
+    const denial = '用户拒绝授权此工具调用';
+    locale = 'zh';
+    expect(render({ status: 'error', errorMessage: denial })).toContain(
+      '>用户拒绝授权此工具调用</div>',
+    );
+    locale = 'en';
+    const en = render({ status: 'error', errorMessage: denial });
+    expect(en).toContain('User denied authorization for this tool call');
+    expect(en).not.toContain(denial);
+  });
+
+  it('localizes the filesystem denial and keeps the operation and path verbatim', () => {
+    const fsDenial =
+      '用户拒绝授权此文件系统操作（read）：/资料/报告 草稿\nv2.md';
+    locale = 'zh';
+    expect(
+      render({ server: 'filesystem', status: 'error', errorMessage: fsDenial }),
+    ).toContain(fsDenial);
+    locale = 'en';
+    const en = render({
+      server: 'filesystem',
+      status: 'error',
+      errorMessage: fsDenial,
+    });
+    expect(en).toContain(
+      'User denied authorization for this filesystem operation (read): /资料/报告 草稿\nv2.md',
+    );
+    expect(en).not.toContain('用户拒绝授权此文件系统操作');
+  });
+
+  it('leaves raw diagnostics that merely contain the denial wording untranslated', () => {
+    locale = 'en';
+    // Similar substring, extra text: not the exact app-generated string.
+    expect(
+      render({
+        status: 'error',
+        errorMessage: '工具返回：用户拒绝授权此工具调用',
+      }),
+    ).toContain('工具返回：用户拒绝授权此工具调用');
+    expect(
+      render({
+        status: 'error',
+        errorMessage: '用户拒绝授权此工具调用（重试）',
+      }),
+    ).toContain('用户拒绝授权此工具调用（重试）');
+    // Filesystem denial on a non-filesystem server stays raw.
+    expect(
+      render({
+        server: 'shell_executor',
+        status: 'error',
+        errorMessage: '用户拒绝授权此文件系统操作（read）：/x',
+      }),
+    ).toContain('用户拒绝授权此文件系统操作（read）：/x');
+    // An operation outside read/write/create/delete stays raw.
+    expect(
+      render({
+        server: 'fs',
+        status: 'error',
+        errorMessage: '用户拒绝授权此文件系统操作（exec）：/x',
+      }),
+    ).toContain('用户拒绝授权此文件系统操作（exec）：/x');
+  });
+
+  it("keeps $& and $' in the denial path as literal text", () => {
+    const fsDenial = `用户拒绝授权此文件系统操作（write）：/tmp/$&$'x.md`;
+    locale = 'zh';
+    expect(
+      render({ server: 'filesystem', status: 'error', errorMessage: fsDenial }),
+    ).toContain(`/tmp/$&amp;$&#x27;x.md`);
+    locale = 'en';
+    const en = render({
+      server: 'fs',
+      status: 'error',
+      errorMessage: fsDenial,
+    });
+    expect(en).toContain('/tmp/$&amp;$&#x27;x.md');
+    expect(en).not.toContain('{path}');
+  });
 });
