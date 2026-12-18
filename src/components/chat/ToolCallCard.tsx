@@ -4,6 +4,7 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import { Check, X, Globe, Loader2, ChevronRight } from 'lucide-react';
 import { WEB_SEARCH_SERVER_NAME } from '@/lib/mcp/nativeTools/webSearch';
+import { isFilesystemServer } from '@/lib/mcp/toolNaming';
 import { useAuthorizationStore } from '@/store/authorizationStore';
 import { useConversationAccessStore } from '@/store/conversationAccessStore';
 import { useChatStore } from '@/store/chatStore';
@@ -25,6 +26,36 @@ const STATUS_LABELS: Record<ToolCallStatus, TranslationKey> = {
 
 // Keep the stored rejection unchanged; only the card's display is localized.
 const USER_REJECTED_MESSAGE = '用户拒绝';
+
+// The app writes these two denial strings itself when the user rejects a call
+// (ToolExecutionPipeline serverGate and filesystem gate). They are matched exactly,
+// so a raw diagnostic that merely contains the wording stays untouched; only the
+// card's display is localized, never the stored message or the model-facing payload.
+const DENIED_TOOL_CALL_MESSAGE = '用户拒绝授权此工具调用';
+const DENIED_FS_OPERATION_PREFIX = '用户拒绝授权此文件系统操作（';
+const DENIED_FS_OPERATION_SEPARATOR = '）：';
+const DENIED_FS_OPERATIONS = new Set(['read', 'write', 'create', 'delete']);
+
+/**
+ * Recognizes the exact filesystem denial the app writes when the user rejects an
+ * fs approval: `用户拒绝授权此文件系统操作（<op>）：<path>`. Only the real filesystem
+ * server, one of the four approval operations and a nonempty path count; anything
+ * else is left as raw diagnostic text.
+ */
+function parseDeniedFilesystemOperation(
+  message: string,
+  server: string,
+): { op: string; path: string } | null {
+  if (!isFilesystemServer(server)) return null;
+  if (!message.startsWith(DENIED_FS_OPERATION_PREFIX)) return null;
+  const rest = message.slice(DENIED_FS_OPERATION_PREFIX.length);
+  const separatorIndex = rest.indexOf(DENIED_FS_OPERATION_SEPARATOR);
+  if (separatorIndex < 0) return null;
+  const op = rest.slice(0, separatorIndex);
+  const path = rest.slice(separatorIndex + DENIED_FS_OPERATION_SEPARATOR.length);
+  if (!DENIED_FS_OPERATIONS.has(op) || path === '') return null;
+  return { op, path };
+}
 
 interface ToolCallCardProps {
   server: string;
@@ -173,7 +204,18 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
   // 是否有详情可展开
   const hasDetails = (args && Object.keys(args).length > 0) || resultPreview || errorMessage;
   const resultUnknown = String(errorMessage || '').includes('EXECUTION_UNKNOWN');
-  const displayedError = errorMessage === USER_REJECTED_MESSAGE ? t('toolCall.userRejected') : errorMessage;
+  const displayedError = React.useMemo(() => {
+    if (errorMessage === USER_REJECTED_MESSAGE) return t('toolCall.userRejected');
+    if (errorMessage === DENIED_TOOL_CALL_MESSAGE) return t('toolCall.userDeniedToolCall');
+    const deniedFs = errorMessage ? parseDeniedFilesystemOperation(errorMessage, server) : null;
+    if (deniedFs) {
+      // Function replacements keep $&, $' and newlines in the path literal.
+      return t('toolCall.userDeniedFilesystemOperation')
+        .replace('{op}', () => deniedFs.op)
+        .replace('{path}', () => deniedFs.path);
+    }
+    return errorMessage;
+  }, [errorMessage, server, t]);
 
   return (
     <div className="text-xs">
