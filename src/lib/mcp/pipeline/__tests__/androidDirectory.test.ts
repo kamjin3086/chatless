@@ -360,14 +360,18 @@ describe('Android directory tool scope', () => {
       columns: ['path', 'size', 'date'],
       stopped: '',
     });
-    expect(
-      await run({ tool: 'export', args: { title: '文件清单' } }),
-    ).toMatchObject({
+    const result = await run({ tool: 'export', args: { title: '文件清单' } });
+    expect(result).not.toHaveProperty('uri');
+    expect(JSON.stringify(result)).not.toContain('content://');
+    expect(result).toMatchObject({
       ok: true,
       written: true,
       file: '文件清单-20261124-1310.md',
       count: 5000,
+      bytes: 2_100_000_000,
       format: 'md',
+      columns: ['path', 'size', 'date'],
+      hint: expect.stringContaining('文件清单-20261124-1310.md'),
     });
     expect(mocks.invoke).toHaveBeenCalledWith(
       'export_android_directory',

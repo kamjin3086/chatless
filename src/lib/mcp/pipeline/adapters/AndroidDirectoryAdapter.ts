@@ -876,7 +876,6 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       ok: true,
       written: true,
       file: receipt.name,
-      uri: receipt.uri,
       count: receipt.count,
       bytes: receipt.bytes,
       format: receipt.format,
