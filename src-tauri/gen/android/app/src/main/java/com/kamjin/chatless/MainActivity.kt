@@ -91,11 +91,16 @@ class MainActivity : TauriActivity() {
                 ) { handled ->
                     dispatching = false
                     if (handled != "true" && !isFinishing && !isDestroyed) {
-                        isEnabled = false
-                        try {
-                            onBackPressedDispatcher.onBackPressed()
-                        } finally {
-                            isEnabled = true
+                        // At the task root the default Back handling finishes the activity while the
+                        // process lives on, and relaunching it re-runs mobile init (logger already
+                        // set -> panic). Park the task instead and leave it to the system.
+                        if (!isTaskRoot || !moveTaskToBack(false)) {
+                            isEnabled = false
+                            try {
+                                onBackPressedDispatcher.onBackPressed()
+                            } finally {
+                                isEnabled = true
+                            }
                         }
                     }
                 }
