@@ -54,6 +54,7 @@ interface ChatHeaderProps {
   onTitleChange: (newTitle: string) => void;
   onDelete: () => void;
   allMetadata: ProviderMetadata[];
+  catalogMetadata: ProviderMetadata[];
   currentModelId: string | null;
   currentProviderName?: string;
   onModelChange: (newModelId: string) => void;
@@ -82,6 +83,7 @@ export function ChatHeader({
   onTitleChange,
   onDelete,
   allMetadata,
+  catalogMetadata,
   currentModelId,
   currentProviderName,
   onModelChange: handleModelChange,
@@ -251,6 +253,7 @@ export function ChatHeader({
           {!hideModelSelector && (
             <ModelSelector
               allMetadata={allMetadata}
+              catalogMetadata={catalogMetadata}
               currentModelId={currentModelId}
               currentProviderName={currentProviderName}
               onModelChange={handleModelChange}

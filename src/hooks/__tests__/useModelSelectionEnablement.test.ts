@@ -230,3 +230,65 @@ it('leaves no model selected when every provider has nothing enabled', async () 
 
   expect((await flush()).selectedModelId).toBeNull();
 });
+
+/**
+ * #214: `catalogMetadata` keeps every visible row and its flag for the count
+ * lines and the panel; `allMetadata` stays narrowed to the rows the user left
+ * on. A provider whose models are all off must not read as one with no models.
+ */
+it('keeps the canonical catalog whole beside the pickable chooser list', async () => {
+  const fetched = Array.from({ length: 30 }, (_, index) =>
+    disabled(`fetched-${index}`),
+  );
+  harness.metaList = [
+    { name: 'LM Studio', requiresApiKey: false, models: fetched },
+    {
+      name: 'Mixed',
+      requiresApiKey: false,
+      models: [disabled('off'), enabled('on')],
+    },
+    {
+      name: 'Hidden',
+      requiresApiKey: false,
+      isVisible: false,
+      models: [enabled('hidden-model')],
+    },
+  ];
+  const { flush } = setup();
+  const result = await flush();
+
+  // The chooser list keeps its rule: only rows the user left on.
+  expect(
+    result.allMetadata.map((provider) => ({
+      name: provider.name,
+      models: provider.models.map((model) => model.name),
+    })),
+  ).toEqual([
+    { name: 'LM Studio', models: [] },
+    { name: 'Mixed', models: ['on'] },
+  ]);
+
+  // The catalog keeps everything the endpoint is known for, flags included,
+  // and the same visibility lens as the chooser list.
+  expect(
+    result.catalogMetadata.map((provider) => ({
+      name: provider.name,
+      models: provider.models.map((model) => ({
+        name: model.name,
+        enabled: model.enabled,
+      })),
+    })),
+  ).toEqual([
+    {
+      name: 'LM Studio',
+      models: fetched.map((model) => ({ name: model.name, enabled: false })),
+    },
+    {
+      name: 'Mixed',
+      models: [
+        { name: 'off', enabled: false },
+        { name: 'on', enabled: true },
+      ],
+    },
+  ]);
+});
