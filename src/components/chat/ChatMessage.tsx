@@ -476,23 +476,30 @@ function ChatMessageComponent({
   );
 }
 
-export const ChatMessage = React.memo(
-  ChatMessageComponent,
-  (prev: ChatMessageProps, next: ChatMessageProps) => {
-    // 仅在关键属性变化时才重渲染
-    return (
-      prev.id === next.id &&
-      prev.role === next.role &&
-      prev.status === next.status &&
-      prev.content === next.content &&
-      prev.model === next.model &&
-      prev.timestamp === next.timestamp &&
-      prev.thinking_duration === next.thinking_duration &&
-      prev.thinking_start_time === next.thinking_start_time &&
-      (prev.images?.length || 0) === (next.images?.length || 0) &&
-      // 结构化段的引用地址不变时视作不变（上层保证不可变更新）
-      prev.segments === next.segments &&
-      prev.viewModel === next.viewModel
-    );
-  }
-);
+/**
+ * #214: versionControls participates in the comparison. The switcher shows current/total;
+ * if the comparator ignores them, a group whose version count changes (a retry appending a
+ * version) with everything else equal skips the re-render and keeps a stale "n/m".
+ * Callback identity is not compared: they are new closures on every render.
+ */
+export function chatMessagePropsEqual(prev: ChatMessageProps, next: ChatMessageProps): boolean {
+  // 仅在关键属性变化时才重渲染
+  return (
+    prev.id === next.id &&
+    prev.role === next.role &&
+    prev.status === next.status &&
+    prev.content === next.content &&
+    prev.model === next.model &&
+    prev.timestamp === next.timestamp &&
+    prev.thinking_duration === next.thinking_duration &&
+    prev.thinking_start_time === next.thinking_start_time &&
+    (prev.images?.length || 0) === (next.images?.length || 0) &&
+    prev.versionControls?.current === next.versionControls?.current &&
+    prev.versionControls?.total === next.versionControls?.total &&
+    // 结构化段的引用地址不变时视作不变（上层保证不可变更新）
+    prev.segments === next.segments &&
+    prev.viewModel === next.viewModel
+  );
+}
+
+export const ChatMessage = React.memo(ChatMessageComponent, chatMessagePropsEqual);
