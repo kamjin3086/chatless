@@ -3,6 +3,10 @@ import { Virtuoso } from 'react-virtuoso';
 import { ChatMessage } from './ChatMessage';
 import { ContextCompactionNotice } from './ContextCompactionNotice';
 import { VersionedAssistantGroup } from './VersionedAssistantGroup';
+import {
+  recordVersionPick,
+  type VersionPickState,
+} from '@/lib/chat/versionSelection';
 import { Message } from '@/types/chat';
 import FoldingLoader from '@/components/ui/FoldingLoader';
 
@@ -37,7 +41,7 @@ interface ChatMessageListProps {
 }
 
 export function ChatMessageList({
-  chatId: _chatId,
+  chatId,
   messages,
   isLoading,
   onEditMessage,
@@ -97,6 +101,19 @@ export function ChatMessageList({
     return items;
   }, [messages]);
 
+  // #214: sparse manual version picks, scoped to the chat they were made in. This list is
+  // not keyed by chatId, so a chat switch drops the previous chat's picks here: the
+  // render-phase reset makes React re-render before committing, so no frame can show a
+  // foreign pick, and no effect sweeps the message list while it streams.
+  const activeChatId = chatId ?? '';
+  const [pickState, setPickState] = React.useState<VersionPickState>({
+    chatId: activeChatId,
+    picks: {},
+  });
+  if (pickState.chatId !== activeChatId) {
+    setPickState({ chatId: activeChatId, picks: {} });
+  }
+
   if (messages.length === 0 && !isLoading) return null;
 
   return (
@@ -133,6 +150,19 @@ export function ChatMessageList({
                   onEditMessage={onEditMessage}
                   onRetryMessage={onRetryMessage}
                   onSaveThinkingDuration={onSaveThinkingDuration}
+                  chatId={activeChatId}
+                  versionPick={pickState.picks[groupId]}
+                  onSelectVersion={(messageId) =>
+                    setPickState((prev) =>
+                      recordVersionPick(
+                        prev,
+                        activeChatId,
+                        groupId,
+                        item.versions![item.versions!.length - 1].id,
+                        messageId,
+                      ),
+                    )
+                  }
                 />
               </div>
             );
