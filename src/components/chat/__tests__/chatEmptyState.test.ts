@@ -40,6 +40,7 @@ function render(
       setupState,
       modelPicker: {
         allMetadata,
+        catalogMetadata: allMetadata,
         currentModelId: null,
         onModelChange: vi.fn(),
       },

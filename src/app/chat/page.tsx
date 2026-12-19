@@ -71,6 +71,7 @@ export default function ChatPage() {
   const {
     llmInitialized,
     allMetadata,
+    catalogMetadata,
     selectedModelId,
     currentProviderName,
     handleModelChange,
@@ -358,6 +359,7 @@ export default function ChatPage() {
     return (
       <EmptyChatView
         allMetadata={allMetadata}
+        catalogMetadata={catalogMetadata}
         selectedModelId={selectedModelId}
         onModelChange={handleModelChange}
         isLoading={isLoading}
@@ -390,6 +392,7 @@ export default function ChatPage() {
         onTitleChange={handleTitleChange}
         onDelete={handleDeleteConversation}
         allMetadata={allMetadata}
+        catalogMetadata={catalogMetadata}
         currentModelId={selectedModelId}
         currentProviderName={currentProviderName}
         onModelChange={handleModelChange}
@@ -488,6 +491,7 @@ export default function ChatPage() {
                   onStarter={(text) => setStarterSeed({ text, at: Date.now() })}
                   modelPicker={{
                     allMetadata,
+                    catalogMetadata,
                     currentModelId: selectedModelId,
                     currentProviderName,
                     onModelChange: handleModelChange,

@@ -12,6 +12,7 @@ import { resolveChatSetupState } from '@/lib/chat/resolveChatSetupState';
 
 interface EmptyChatViewProps {
   allMetadata: ProviderMetadata[];
+  catalogMetadata: ProviderMetadata[];
   selectedModelId: string | null;
   onModelChange: (modelId: string) => void;
   isLoading: boolean;
@@ -30,6 +31,7 @@ interface EmptyChatViewProps {
 
 export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
   allMetadata,
+  catalogMetadata,
   selectedModelId,
   onModelChange,
   isLoading,
@@ -53,6 +55,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
       <ChatHeader
         title="Chatless"
         allMetadata={allMetadata}
+        catalogMetadata={catalogMetadata}
         currentModelId={selectedModelId}
         onModelChange={onModelChange}
         isModelSelectorDisabled={isLoading || !llmInitialized}
@@ -68,7 +71,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
       <main className={starter.column}>
         <div className={cn('mx-auto w-full', starter.block)}>
           <ChatEmptyState setupState={setupState} modelPicker={{
-            allMetadata, currentModelId: selectedModelId, onModelChange, disabled: isLoading,
+            allMetadata, catalogMetadata, currentModelId: selectedModelId, onModelChange, disabled: isLoading,
             loading: modelsLoading,
           }} />
           <div hidden={!canSend}>

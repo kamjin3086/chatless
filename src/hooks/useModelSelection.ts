@@ -33,16 +33,23 @@ export const useModelSelection = () => {
 
   // 统一来源：使用 providerMetaStore，并在读取时过滤不可见项，保证与设置页一致
   const allMetadataRaw = useProviderMetaStore((s)=>s.list as unknown as ProviderMetadata[]);
+  // Two projections of the same visible providers (#214): the catalog keeps
+  // every model row and its effective flag - what the enablement panel and the
+  // count lines read - and the chooser list narrows it to the rows the user
+  // left on. Counting or paneling from the narrowed list would read a provider
+  // with nothing enabled as one with no models at all.
+  const catalogMetadata = useMemo(
+    () => (allMetadataRaw || []).filter((p: any) => p?.isVisible !== false),
+    [allMetadataRaw]
+  );
   // A model the user turned off must stop being selectable here, not in the view: the
   // list below also feeds `isModelValid`, the initial-model ladder, `handleModelChange`
   // and the composer's model-label lookup, so filtering at the source is what keeps
   // those from disagreeing about a disabled model. The rule itself lives in
   // `modelPickerVisibility`, which the chooser reads with the same words.
   const allMetadata = useMemo(
-    () => (allMetadataRaw || [])
-      .filter((p: any) => p?.isVisible !== false)
-      .map((p) => ({ ...p, models: selectPickableModels(p.models) })),
-    [allMetadataRaw]
+    () => catalogMetadata.map((p) => ({ ...p, models: selectPickableModels(p.models) })),
+    [catalogMetadata]
   );
 
   // 确保 ProviderStore 已初始化（解决聊天界面首次不显示模型的问题）
@@ -328,6 +335,7 @@ export const useModelSelection = () => {
   return {
     llmInitialized,
     allMetadata,
+    catalogMetadata,
     selectedModelId,
     currentProviderName,
     handleModelChange,

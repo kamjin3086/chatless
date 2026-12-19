@@ -31,6 +31,11 @@ import { useAndroidChatNavigation } from './androidChatNavigation';
 interface ModelSelectorProps {
   currentModelId: string | null;
   allMetadata: ProviderMetadata[];
+  /**
+   * The full catalog rows the count lines and the panel read (#214);
+   * `allMetadata` is the pickable subset the dropdown offers.
+   */
+  catalogMetadata: ProviderMetadata[];
   onModelChange: (newModelId: string) => void;
   disabled?: boolean;
   currentProviderName?: string;
@@ -46,6 +51,7 @@ interface ModelSelectorProps {
 export function ModelSelector({ 
   currentModelId, 
   allMetadata,
+  catalogMetadata,
   onModelChange, 
   disabled = false,
   currentProviderName,
@@ -187,6 +193,14 @@ export function ModelSelector({
     return selectSelectableProviders(sortedMetadata);
   }, [sortedMetadata]);
 
+  // The panel and the count lines read the catalog's full rows, matched onto
+  // the providers the chooser offers and kept in the order it offers them
+  // (#214) - the user's order and the picker's eligibility included.
+  const enablementProviders = useMemo(() => {
+    const byName = new Map(catalogMetadata.map((provider) => [provider.name, provider]));
+    return visibleProviders.map((provider) => byName.get(provider.name) ?? provider);
+  }, [visibleProviders, catalogMetadata]);
+
   const filteredModels = useMemo(() => {
     // Only the models the user left enabled are on offer. A provider that is left
     // with none is still listed: `ModelList` renders its group as the row that says
@@ -208,21 +222,22 @@ export function ModelSelector({
   }, [visibleProviders, searchQuery, android]);
 
   /**
-   * The count line each provider group shows: what is on out of what the provider
-   * is known for. Counted over the full list rather than the enabled subset the
-   * dropdown offers, and over the same rows the enablement panel is fed, so the
-   * two counts are one number read two ways.
+   * The count line each provider group shows: what is on out of what the
+   * provider is known for, counted over the whole catalog. "On" is the
+   * picker's own rule (`isModelPickable`), so the line agrees with the rows
+   * the dropdown offers; the panel counts `enabled === true` and differs only
+   * for rows no flag was ever resolved for.
    */
   const enablementCounts = useMemo(() => {
     const counts: ModelEnablementCounts = {};
-    for (const provider of visibleProviders) {
+    for (const provider of enablementProviders) {
       counts[provider.name] = {
         enabled: selectPickableModels(provider.models).length,
         total: provider.models.length,
       };
     }
     return counts;
-  }, [visibleProviders]);
+  }, [enablementProviders]);
 
   const recentModelDetails = useMemo(() => {
     const result: { provider: ProviderMetadata, model: ModelMetadata }[] = [];
@@ -370,7 +385,7 @@ export function ModelSelector({
       onOpenChange={(open) => {
         if (!open) setChooserView(CHOOSER_CLOSED);
       }}
-      providers={visibleProviders}
+      providers={enablementProviders}
       providerName={
         chooserView.kind === 'panel' ? chooserView.providerName : null
       }

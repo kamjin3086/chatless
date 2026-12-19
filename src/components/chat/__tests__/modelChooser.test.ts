@@ -14,6 +14,7 @@ import {
 } from 'vitest';
 import type { Locale } from '@/i18n/types';
 import type { ProviderMetadata } from '@/lib/metadata/types';
+import { selectPickableModels } from '@/lib/provider/modelPickerVisibility';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
 import type { ModelEnablementCounts } from '@/components/modelEnablementCounts';
@@ -97,11 +98,14 @@ function renderSelector(
   allMetadata: ProviderMetadata[] = [],
   currentModelId: string | null = null,
   loading = false,
+  /** The canonical catalog (#214); the fixtures here hand it the full rows. */
+  catalogMetadata: ProviderMetadata[] = allMetadata,
 ) {
   return renderToStaticMarkup(
     createElement(ModelSelector, {
       currentModelId,
       allMetadata,
+      catalogMetadata,
       onModelChange: vi.fn(),
       loading,
     }),
@@ -538,5 +542,140 @@ describe('chat model chooser locale', () => {
     expect(mocks.toast.success).toHaveBeenCalledWith(
       'Model-$&-V1 set as the default model',
     );
+  });
+});
+
+/**
+ * #214: a fresh endpoint's models all arrive unticked. The count lines and the
+ * panel read the hook's catalog projection; reading the pickable subset the
+ * dropdown offers instead would make "nothing enabled yet" look like "no models
+ * at all".
+ */
+describe('the enablement catalog the management surface reads (#214)', () => {
+  /** A fresh endpoint: fetched, and not one of them ticked. */
+  const fresh: ProviderMetadata = {
+    ...provider,
+    name: 'LM-Studio',
+    models: Array.from({ length: 30 }, (_, index) => ({
+      name: `fetched-${index}`,
+      aliases: [],
+      enabled: false,
+    })),
+  };
+  const mixedCatalog: ProviderMetadata = {
+    ...provider,
+    name: 'Mixed',
+    models: [
+      { name: 'model-a', aliases: [], enabled: true },
+      { name: 'model-b', aliases: [], enabled: true },
+      { name: 'model-c', aliases: [], enabled: false },
+    ],
+  };
+
+  /** The two projections the hook builds from one catalog. */
+  function hookProjections(catalog: ProviderMetadata[]) {
+    return {
+      allMetadata: catalog.map((group) => ({
+        ...group,
+        models: selectPickableModels(group.models),
+      })),
+      catalogMetadata: catalog.map((group) => ({ ...group })),
+    };
+  }
+
+  function renderPair(catalog: ProviderMetadata[]) {
+    const { allMetadata, catalogMetadata } = hookProjections(catalog);
+    renderSelector(allMetadata, null, false, catalogMetadata);
+    const content = vi.mocked(ModelSelectContent).mock.lastCall?.[0];
+    const dialog = vi.mocked(ModelEnablementDialog).mock.lastCall?.[0];
+    if (!content || !dialog)
+      throw new Error('the chooser did not render its dropdown and panel');
+    return { content, dialog };
+  }
+
+  it('counts and panels a provider with nothing enabled over its whole catalog', () => {
+    const { content, dialog } = renderPair([fresh]);
+
+    // The count row the group shows reads the catalog: 0 of 30, not 0 of 0.
+    expect(content.enablementCounts?.['LM-Studio']).toEqual({
+      enabled: 0,
+      total: 30,
+    });
+    // The choices stay pickable-only: the provider is still offered, and
+    // nothing inside it is selectable.
+    expect(content.filteredModels.map((group) => group.name)).toEqual([
+      'LM-Studio',
+    ]);
+    expect(content.filteredModels[0]?.models).toEqual([]);
+    // The panel lists every fetched row with its effective flag.
+    expect(dialog.providers.map((entry) => entry.name)).toEqual(['LM-Studio']);
+    expect(dialog.providers[0]?.models).toHaveLength(30);
+    expect(
+      dialog.providers[0]?.models.every((entry) => entry.enabled === false),
+    ).toBe(true);
+
+    // The row the user reads says so, in the chooser's own language.
+    const markup = renderModelList(
+      content.filteredModels,
+      content.enablementCounts,
+    );
+    expect(markup).toContain('已启用 0 / 共 30');
+  });
+
+  it('keeps a mixed provider honest in both directions', () => {
+    const { content, dialog } = renderPair([mixedCatalog]);
+
+    expect(content.enablementCounts?.['Mixed']).toEqual({
+      enabled: 2,
+      total: 3,
+    });
+    expect(
+      content.filteredModels[0]?.models.map((entry) => entry.name),
+    ).toEqual(['model-a', 'model-b']);
+    expect(dialog.providers[0]?.models.map((entry) => entry.name)).toEqual([
+      'model-a',
+      'model-b',
+      'model-c',
+    ]);
+
+    const markup = renderModelList(
+      content.filteredModels,
+      content.enablementCounts,
+    );
+    expect(markup).toContain('已启用 2 / 共 3');
+    expect(markup).toContain('data-model-value="Mixed::model-a"');
+    expect(markup).not.toContain('data-model-value="Mixed::model-c"');
+  });
+
+  /**
+   * The panel's tabs follow the order the chooser offers - the order the user's
+   * own provider ordering lands them in - while the rows come from the catalog,
+   * matched by name.
+   */
+  it('orders the panel tabs the way the chooser offers them', () => {
+    const first: ProviderMetadata = {
+      ...provider,
+      name: 'First',
+      models: [{ name: 'a', aliases: [], enabled: true }],
+    };
+    const second: ProviderMetadata = {
+      ...provider,
+      name: 'Second',
+      models: [{ name: 'b', aliases: [], enabled: false }],
+    };
+    // The chooser offers First first; the catalog holds the same rows in its
+    // own order.
+    renderSelector([first, second], null, false, [second, first]);
+    const dialog = vi.mocked(ModelEnablementDialog).mock.lastCall?.[0];
+    if (!dialog) throw new Error('the chooser did not render the panel');
+    expect(dialog.providers.map((entry) => entry.name)).toEqual([
+      'First',
+      'Second',
+    ]);
+    expect(
+      dialog.providers
+        .find((entry) => entry.name === 'Second')
+        ?.models.map((entry) => entry.name),
+    ).toEqual(['b']);
   });
 });

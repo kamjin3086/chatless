@@ -187,13 +187,15 @@ describe('the phone chooser search', () => {
 
 describe('the phone chooser hands the panel to the full-screen surface', () => {
   function renderAndroidSelector(loading = false) {
+    const allMetadata = [
+      { ...offProvider, name: 'On', models: [onModel, { ...offModel }] },
+      offProvider,
+    ];
     return renderToStaticMarkup(
       createElement(ModelSelector, {
         currentModelId: null,
-        allMetadata: [
-          { ...offProvider, name: 'On', models: [onModel, { ...offModel }] },
-          offProvider,
-        ],
+        allMetadata,
+        catalogMetadata: allMetadata,
         onModelChange: vi.fn(),
         loading,
       }),
