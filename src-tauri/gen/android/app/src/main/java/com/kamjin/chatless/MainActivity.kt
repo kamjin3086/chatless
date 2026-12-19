@@ -11,10 +11,20 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.roundToInt
 
 class MainActivity : TauriActivity() {
+    // The WebView Wry created. WryActivity keeps its own reference privately, so
+    // retain it here to reach the settings when the font scale changes at runtime.
+    private var tauriWebView: WebView? = null
+
+    // Font scale last seen, seeded from onCreate so only a real runtime change
+    // re-zooms the page; the initial load already renders at the system scale.
+    private var lastFontScale = 1f
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastFontScale = resources.configuration.fontScale
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val content = findViewById<View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
@@ -52,9 +62,18 @@ class MainActivity : TauriActivity() {
         super.onConfigurationChanged(newConfig)
         applySystemBarAppearance()
         ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
+        // The WebView does not re-zoom when the system font scale changes, so a
+        // real scale change has to re-apply the zoom in place; every other
+        // configuration change must leave textZoom alone.
+        val scale = newConfig.fontScale
+        if (scale != lastFontScale) {
+            lastFontScale = scale
+            tauriWebView?.settings?.textZoom = (scale * 100).roundToInt()
+        }
     }
 
     override fun onWebViewCreate(webView: WebView) {
+        tauriWebView = webView
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var dispatching = false
 
