@@ -57,8 +57,11 @@ function AndroidStarters({ onStarter }: { onStarter?: (text: string) => void }) 
   // flex area above the composer, and `justify-center` would spill it onto the header and
   // the attachment row. Auto margins centre the content while there is room and collapse to
   // zero when there is not, so a too-tall greeting scrolls with both ends reachable.
+  // `[contain:size]` keeps the panel's intrinsic height out of the anchored block's sizing
+  // (#215): the block grows to cover the composer, and this panel scrolls inside its own
+  // box instead of stretching the block.
   return (
-    <div className="flex min-h-[9rem] flex-1 flex-col overflow-y-auto px-6 pb-1">
+    <div className="flex min-h-[9rem] flex-1 flex-col overflow-y-auto [contain:size] px-6 pb-1">
       <div className="my-auto flex flex-col items-center gap-6 text-center">
         <div className="space-y-1.5">
           <h2 className="text-[1.375rem] font-semibold leading-snug tracking-tight text-foreground">
