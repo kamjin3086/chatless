@@ -1,6 +1,7 @@
 import { appDataDir, join } from '@tauri-apps/api/path';
 import { mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { DatabaseService } from '@/lib/database/services/DatabaseService';
+import { drainPendingToolResultCleanup } from '@/lib/mcp/toolResultCleanup';
 import { generateId } from '@/lib/utils/id';
 import { sha256Hex } from '@/lib/utils/sha256';
 
@@ -41,6 +42,39 @@ export function buildResultPreview(serialized: string): string {
   return `${head}\n[…已省略 ${omitted} 字符，完整内容见附件…]\n${tail}`;
 }
 
+/**
+ * Mirrors `is_safe_path_segment` in `src-tauri/src/tool_result_cleanup.rs`
+ * so a malformed id cannot steer the write outside the `tool-results` root
+ * and the native cleanup would reject the same id.
+ */
+function isSafeSegment(value: string): boolean {
+  return value.length > 0 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+/**
+ * Re-queues a conversation whose tool-result write failed after the
+ * conversation was deleted (or retired from the queue by a drain): the
+ * failed write may have left an orphan file behind. One atomic statement:
+ * the NOT EXISTS guard on conversations keeps a live conversation out of
+ * the queue, and INSERT OR IGNORE absorbs a concurrent drain or a second
+ * late writer. Every error is swallowed: the caller's original failure is
+ * what must propagate.
+ */
+async function reenqueueOrphanCleanup(conversationId: string): Promise<void> {
+  try {
+    const db = DatabaseService.getInstance().getDbManager();
+    await db.execute(
+      `INSERT OR IGNORE INTO pending_tool_result_cleanup (conversation_id)
+       SELECT ? WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ?)`,
+      [conversationId, conversationId],
+    );
+    await drainPendingToolResultCleanup().catch(() => undefined);
+  } catch {
+    // The queue table or database may be unavailable (pre-migration); the
+    // original write error still propagates to the caller.
+  }
+}
+
 export async function externalizeLargeToolResult(params: {
   conversationId: string; runId: string; callId: string; output: unknown;
 }): Promise<unknown> {
@@ -48,16 +82,26 @@ export async function externalizeLargeToolResult(params: {
   if (!serialized || serialized.length <= INLINE_LIMIT || typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
     return params.output;
   }
+  if (!isSafeSegment(params.conversationId) || !isSafeSegment(params.runId)) {
+    throw new Error('unsafe tool-result path rejected');
+  }
   const id = `result_${generateId()}`;
   const directory = await join(await appDataDir(), 'tool-results', params.conversationId, params.runId);
-  await mkdir(directory, { recursive: true });
-  const filePath = await join(directory, `${id}.txt`);
-  await writeTextFile(filePath, serialized);
-  const db = DatabaseService.getInstance().getDbManager();
-  await db.execute(`INSERT INTO tool_result_attachments
+  try {
+    await mkdir(directory, { recursive: true });
+    const filePath = await join(directory, `${id}.txt`);
+    await writeTextFile(filePath, serialized);
+    const db = DatabaseService.getInstance().getDbManager();
+    await db.execute(`INSERT INTO tool_result_attachments
     (id, conversation_id, run_id, call_id, file_path, byte_size, content_hash, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id, params.conversationId, params.runId, params.callId,
     filePath, new TextEncoder().encode(serialized).length, await sha256Hex(serialized), Date.now()]);
+  } catch (error) {
+    // A failed write can leave an orphan file behind a conversation that is
+    // already gone; re-queue it so the next drain removes the residue.
+    await reenqueueOrphanCleanup(params.conversationId);
+    throw error;
+  }
   return { ok: true, truncated: true, attachmentId: id, totalChars: serialized.length,
     preview: buildResultPreview(serialized), message: 'The full tool result was saved. Use tool_result__read for more of it.' };
 }

@@ -54,7 +54,11 @@ export function PrivacySettings() {
     try {
       const dbService = DatabaseService.getInstance();
       await dbService.initialize();
-      await dbService.clearAllConversations();
+      // Go through the store's unified clear: cancel all running work first,
+      // then clear the conversation-scoped memory remnants after the delete
+      // commits; on failure it throws and the toast below reports it.
+      const { useChatStore } = await import('@/store/chatStore');
+      await useChatStore.getState().clearAllConversations();
       toast.success(t("settings.privacy.chatsCleared"));
     } catch (e: any) {
       toast.error(

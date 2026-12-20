@@ -92,6 +92,9 @@ pub mod sse;
 #[path = "lib/agent_runtime.rs"]
 pub mod agent_runtime;
 
+#[path = "tool_result_cleanup.rs"]
+pub mod tool_result_cleanup;
+
 #[cfg(test)]
 #[path = "lib/retrieval_bench.rs"]
 mod retrieval_bench;
@@ -381,6 +384,8 @@ pub fn run() {
       agent_runtime::claim_semantic_model,
       agent_runtime::dense_search_document_chunks,
       agent_runtime::cancel_dense_search,
+      // —— Tool result file cleanup (confined, queue-driven) ——
+      tool_result_cleanup::drain_tool_result_cleanup,
       // —— HTTP Client Commands ——
       http_client::get_http_client_info,
       http_client::test_http_client,

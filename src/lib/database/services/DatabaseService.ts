@@ -10,6 +10,7 @@ import type { Conversation, Message } from '@/types/chat';
 import type { KnowledgeBase, DocKnowledgeMapping } from '../repositories/KnowledgeBaseRepository';
 import { getDefaultDatabaseConfig } from '../../config/database';
 import { startupMonitor } from '@/lib/utils/startupPerformanceMonitor';
+import { drainQueuedToolResultCleanupBestEffort } from '@/lib/mcp/toolResultCleanup';
 import type { Document } from '../repositories/DocumentRepository';
 
 /**
@@ -104,6 +105,15 @@ export class DatabaseService {
       if (!this.conversationRepo || !this.messageRepo) {
         throw new Error('Repository实例创建失败');
       }
+
+      // The startup migrations are committed and the service is ready:
+      // schedule the durable tool-result cleanup drain without waiting for
+      // it, so queued filesystem work cannot delay initialization. The drain
+      // must never re-enter initialize() - it would await this initializer's
+      // own promise.
+      drainQueuedToolResultCleanupBestEffort().catch(() => {
+        // Best-effort by contract; initialization must not depend on it.
+      });
 
       console.log('✅ [DatabaseService] 数据库服务初始化成功');
     } catch (error) {
