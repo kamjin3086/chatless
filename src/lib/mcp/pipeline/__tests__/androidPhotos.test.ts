@@ -237,6 +237,54 @@ describe('Android photo organization tool scope', () => {
     expect(serialized).not.toContain(original.contentDigest);
   });
 
+  it('carries the numeric-name limitation through the tool result without leaking digests', async () => {
+    mocks.invoke.mockImplementation(async (command, args) => {
+      if (command === 'android_photo_batch_selection') {
+        return args?.conversationId === selectedChat
+          ? { status: 'ready', count: 2 }
+          : { status: 'none' };
+      }
+      if (command === 'inventory_android_photo_batch') {
+        return args?.conversationId === selectedChat
+          ? {
+              status: 'ready',
+              count: 2,
+              items: [
+                {
+                  handle: 'opaque-alias',
+                  name: '1000000039.jpg',
+                  mimeType: 'image/jpeg',
+                  sizeBytes: 47_973,
+                  contentDigest: 'bytes-of-alias',
+                },
+                {
+                  handle: 'opaque-camera',
+                  name: 'IMG_4022.jpg',
+                  mimeType: 'image/jpeg',
+                  sizeBytes: 62_520,
+                  contentDigest: 'bytes-of-4022',
+                },
+              ],
+              omissions: [],
+            }
+          : { status: 'none' };
+      }
+      throw new Error(`Unexpected native command: ${command}`);
+    });
+    const result = (await run()) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      ok: true,
+      count: 2,
+      screenshotNameLimitation: expect.stringContaining(
+        '1 of the reported photos has a numeric-only file name',
+      ),
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('contentDigest');
+    expect(serialized).not.toContain('bytes-of-alias');
+    expect(serialized).not.toMatch(/content:\/\//);
+  });
+
   it.each([
     { path: '/sdcard/DCIM/Camera' },
     { uri: 'content://media/external/images/1' },
