@@ -3,6 +3,7 @@ import { Virtuoso } from 'react-virtuoso';
 import { ChatMessage } from './ChatMessage';
 import { ContextCompactionNotice } from './ContextCompactionNotice';
 import { VersionedAssistantGroup } from './VersionedAssistantGroup';
+import { useStableRetryDispatch } from './useStableRetryDispatch';
 import {
   recordVersionPick,
   type VersionPickState,
@@ -114,6 +115,10 @@ export function ChatMessageList({
     setPickState({ chatId: activeChatId, picks: {} });
   }
 
+  // #214: route retry through a stable dispatcher so a memoized message
+  // retained across selection hydration reaches the latest committed handler.
+  const dispatchRetry = useStableRetryDispatch(onRetryMessage);
+
   if (messages.length === 0 && !isLoading) return null;
 
   return (
@@ -148,7 +153,7 @@ export function ChatMessageList({
                 <VersionedAssistantGroup
                   versions={item.versions}
                   onEditMessage={onEditMessage}
-                  onRetryMessage={onRetryMessage}
+                  onRetryMessage={onRetryMessage ? dispatchRetry : undefined}
                   onSaveThinkingDuration={onSaveThinkingDuration}
                   chatId={activeChatId}
                   versionPick={pickState.picks[groupId]}
@@ -205,7 +210,7 @@ export function ChatMessageList({
                 segments={message.segments}
                 onEdit={() => onEditMessage(message.id, message.content)}
                 onCopy={(content) => navigator.clipboard.writeText(content)}
-                onRetry={message.role === 'assistant' && onRetryMessage ? () => onRetryMessage(message.id) : undefined}
+                onRetry={message.role === 'assistant' && onRetryMessage ? () => dispatchRetry(message.id) : undefined}
               />
             </div>
           );

@@ -31,6 +31,16 @@ it('treats identical versioned props as equal, ignoring callback identity', () =
   expect(chatMessagePropsEqual(prev, next)).toBe(true);
 });
 
+// #214: the fix for a retry closure retained across selection hydration is a stable
+// dispatcher (useStableRetryDispatch), not closure comparison here: comparing inline
+// callbacks would churn every message on every parent render (per-token rerenders
+// while streaming). This pins that the comparator keeps ignoring callback identity.
+it('ignores a replaced retry callback so streaming does not churn messages', () => {
+  const prev = base({ onRetry: () => {} });
+  const next = base({ onRetry: () => {} });
+  expect(chatMessagePropsEqual(prev, next)).toBe(true);
+});
+
 it('re-renders when the group grows and the switcher count changes', () => {
   const prev = base({ versionControls: controls(1, 2) });
   const next = base({ versionControls: controls(1, 3) });
