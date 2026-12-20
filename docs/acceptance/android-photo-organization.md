@@ -18,8 +18,13 @@ fallback opened, and the fixtures used. Fake-native tests do not cover the picke
    opaque handles only — no content URI, no Android path, no photo data — and the proposal must say
    that nothing was moved, renamed or deleted. Compare the device gallery before and after.
 3. Check the honest edges: a resized copy next to its original is not identical and must not be
-   grouped as a duplicate; a screenshot with a localized file name should still be recognised; a
-   photo too large to compare must be reported as “duplicate check skipped”, not guessed; selecting
+   grouped as a duplicate; a screenshot with a localized file name must still be recognised when
+   the picker keeps that original name - include at least one fixture with an actual localized
+   screenshot name, such as a German Bildschirmfoto capture; when the picker instead hands out a
+   numeric-only name, such as 1000000039.jpg, that name may be a picker alias rather than the
+   original name, and the result must report that numeric-only names may be picker aliases and
+   that their screenshot status is unknown, instead of guessing either way; a photo too large to
+   compare must be reported as “duplicate check skipped”, not guessed; selecting
    more than 20 photos must be impossible or truncated with the limit stated. Unreadable photos must
    appear as omissions, never as a complete grouping.
 4. Open chat B. It must not see A's batch, its count, or the photo tool. Attempt to use an absolute
@@ -46,7 +51,9 @@ fallback opened, and the fixtures used. Fake-native tests do not cover the picke
 - Content is read once, at selection time, only for the chosen URIs, bounded by the same 32 MiB
   source ceiling as the single-photo import. A SHA-256 digest of those bytes is the only duplicate
   signal and stays inside the app; the model receives names, sizes, group membership and omissions.
-  Screenshot grouping is a file-name signal only and is reported as such.
+  Screenshot grouping is a file-name signal only and is reported as such. A numeric-only file name
+  may be a picker alias rather than the original name; for those items the result reports that
+  limitation and claims nothing about their screenshot status.
 - The selection lives in app memory under the conversation id, with opaque task-scoped handles and
   no retained URI or persisted grant; force-stop ends it. The tool exposes no mutating operation,
   and no photo is uploaded by selection, preview or grouping.

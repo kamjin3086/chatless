@@ -84,6 +84,7 @@ describe('Android photo batch grouping', () => {
       'design',
       'holiday',
     ]);
+    expect(grouping).not.toHaveProperty('screenshotNameLimitation');
   });
 
   it('reports each photo’s size alongside its name, and never its digest', () => {
@@ -123,6 +124,85 @@ describe('Android photo batch grouping', () => {
       { reason: 'unreadable' },
       { reason: 'duplicate_check_skipped', name: 'IMG_5000.jpg' },
     ]);
+  });
+
+  it('keeps recognising localized screenshot names and flags numeric-only names as possible picker aliases', () => {
+    const grouping = groupAndroidPhotoBatch(
+      batch([
+        photo('german', 'Bildschirmfoto_2024-06-01_120000.jpg'),
+        photo('alias', '1000000039.jpg'),
+        photo('camera', 'IMG_20260101_120000.jpg'),
+      ]),
+    );
+    expect(
+      grouping.groups.map(({ signal, items }) => ({
+        signal,
+        handles: items.map((item) => item.handle),
+      })),
+    ).toEqual([{ signal: 'screenshot', handles: ['german'] }]);
+    expect(grouping.ungrouped.map((item) => item.handle)).toEqual([
+      'alias',
+      'camera',
+    ]);
+    expect(grouping.screenshotNameLimitation).toBe(
+      '1 of the reported photos has a numeric-only file name. The Android photo picker may replace file names with numeric aliases, so the screenshot status of those names is unknown.',
+    );
+  });
+
+  it('still groups byte-identical numeric-named photos and counts them in the limitation', () => {
+    const grouping = groupAndroidPhotoBatch(
+      batch([
+        photo('alias-a', '1000000041.jpg', 'same-bytes'),
+        photo('alias-b', '1000000042.jpg', 'same-bytes'),
+        photo('camera', 'IMG_4022.jpg', 'different-bytes'),
+      ]),
+    );
+    expect(grouping.groups[0]).toMatchObject({
+      signal: 'duplicate',
+      items: [
+        { handle: 'alias-a', name: '1000000041.jpg' },
+        { handle: 'alias-b', name: '1000000042.jpg' },
+      ],
+    });
+    expect(grouping.screenshotNameLimitation).toContain(
+      '2 of the reported photos have a numeric-only file name',
+    );
+  });
+
+  it('stays silent about the limitation when no reported name is numeric-only', () => {
+    const grouping = groupAndroidPhotoBatch(
+      batch([
+        photo('camera', 'IMG_20260101_120000.jpg'),
+        photo('screenshot', 'Screenshot_20260101-120000.png'),
+        photo('doc', 'report.pdf'),
+      ]),
+    );
+    expect(grouping).not.toHaveProperty('screenshotNameLimitation');
+  });
+
+  it('counts only reported items, never numeric names truncated by the batch limit', () => {
+    const ordinary = Array.from({ length: ANDROID_PHOTO_BATCH_LIMIT }, (_, i) =>
+      photo(`photo-${i}`, `IMG_${i}.jpg`),
+    );
+    const beyond = [
+      photo('alias-1', '1000000039.jpg'),
+      photo('alias-2', '1000000040.jpg'),
+    ];
+    const truncated = groupAndroidPhotoBatch(batch([...ordinary, ...beyond]));
+    expect(truncated.omissions).toEqual([{ reason: 'item_limit' }]);
+    expect(truncated).not.toHaveProperty('screenshotNameLimitation');
+
+    const aliasFirst = groupAndroidPhotoBatch(
+      batch([
+        photo('alias-0', '1000000039.jpg'),
+        ...ordinary.slice(0, ANDROID_PHOTO_BATCH_LIMIT - 1),
+        ...beyond,
+      ]),
+    );
+    expect(aliasFirst.omissions).toEqual([{ reason: 'item_limit' }]);
+    expect(aliasFirst.screenshotNameLimitation).toContain(
+      '1 of the reported photos has a numeric-only file name',
+    );
   });
 
   it('bounds the reported batch and says it truncated a larger selection', () => {

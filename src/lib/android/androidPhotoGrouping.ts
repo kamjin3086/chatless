@@ -11,6 +11,11 @@ export const ANDROID_PHOTO_BATCH_LIMIT = 20;
 const SCREENSHOT_NAME =
   /(?:^|[^a-z])(?:screenshot|screen[ _-]?shot|screen[ _-]?capture)|截屏|截图|截圖|スクリーンショット|스크린샷|bildschirmfoto/i;
 
+// The Android photo picker may hand out numeric-only aliases instead of the
+// original file names, so a numeric stem carries no screenshot signal either
+// way; it is reported as a limitation rather than guessed.
+const NUMERIC_ONLY_FILE_NAME = /^\d+(?:\.[A-Za-z0-9]+)?$/;
+
 export type AndroidPhotoSignal = 'duplicate' | 'screenshot';
 
 /**
@@ -35,12 +40,19 @@ export type AndroidPhotoGrouping = {
   groups: AndroidPhotoSignalGroup[];
   ungrouped: AndroidPhotoGroupItem[];
   omissions: AndroidPhotoBatchOmission[];
+  /** Set only when a reported photo has a numeric-only file name; absent otherwise. */
+  screenshotNameLimitation?: string;
 };
 
 type ReadyBatch = Extract<AndroidPhotoBatchInventory, { status: 'ready' }>;
 
 function groupItem(item: ReadyBatch['items'][number]): AndroidPhotoGroupItem {
   return { handle: item.handle, name: item.name, sizeBytes: item.sizeBytes };
+}
+
+function numericNameLimitation(count: number): string {
+  const verb = count === 1 ? 'has' : 'have';
+  return `${count} of the reported photos ${verb} a numeric-only file name. The Android photo picker may replace file names with numeric aliases, so the screenshot status of those names is unknown.`;
 }
 
 /**
@@ -91,6 +103,9 @@ export function groupAndroidPhotoBatch(
   const groupedHandles = new Set(
     groups.flatMap((group) => group.items.map((item) => item.handle)),
   );
+  const numericOnlyNames = items.filter((item) =>
+    NUMERIC_ONLY_FILE_NAME.test(item.name),
+  ).length;
   return {
     count: batch.count,
     groups,
@@ -98,5 +113,8 @@ export function groupAndroidPhotoBatch(
       .filter((item) => !groupedHandles.has(item.handle))
       .map(groupItem),
     omissions,
+    ...(numericOnlyNames > 0
+      ? { screenshotNameLimitation: numericNameLimitation(numericOnlyNames) }
+      : {}),
   };
 }
