@@ -67,6 +67,38 @@ interface AuthorizationState {
 
   // 按 messageId 批量拒绝（用于 stop/取消链路）
   rejectAuthorizationsByMessageId: (messageId: string) => void;
+
+  // Reject a conversation's pending approvals (conversation-delete route).
+  rejectAuthorizationsByConversationId: (conversationId: string) => void;
+
+  // Reject every pending approval (clear-all route).
+  rejectAllAuthorizations: () => void;
+}
+
+/**
+ * Reject a batch of pending approvals, then remove them in one pass.
+ * Callbacks run before removal so a re-entrant decision cannot iterate a
+ * half-mutated map; a throwing callback must not strand the rest.
+ */
+function rejectAndRemove(
+  toReject: PendingAuthorization[],
+  set: (
+    updater: (state: AuthorizationState) => Partial<AuthorizationState>,
+  ) => void,
+): void {
+  if (toReject.length === 0) return;
+  for (const auth of toReject) {
+    try {
+      auth.onReject();
+    } catch {
+      // ignore
+    }
+  }
+  set((state) => {
+    const newMap = new Map(state.pendingAuthorizations);
+    for (const auth of toReject) newMap.delete(auth.id);
+    return { pendingAuthorizations: newMap };
+  });
 }
 
 export const useAuthorizationStore = create<AuthorizationState>((set, get) => ({
@@ -123,21 +155,22 @@ export const useAuthorizationStore = create<AuthorizationState>((set, get) => ({
     for (const auth of get().pendingAuthorizations.values()) {
       if (auth?.messageId === mids) toReject.push(auth);
     }
-    if (toReject.length === 0) return;
+    rejectAndRemove(toReject, set);
+  },
 
-    // 先回调，再一次性清理，避免回调中再次读写造成迭代问题
-    for (const auth of toReject) {
-      try {
-        auth.onReject();
-      } catch {
-        // ignore
-      }
+  rejectAuthorizationsByConversationId: (conversationId) => {
+    const cid = String(conversationId || '').trim();
+    if (!cid) return;
+
+    const toReject: PendingAuthorization[] = [];
+    for (const auth of get().pendingAuthorizations.values()) {
+      if (auth?.conversationId === cid) toReject.push(auth);
     }
-    set((state) => {
-      const newMap = new Map(state.pendingAuthorizations);
-      for (const auth of toReject) newMap.delete(auth.id);
-      return { pendingAuthorizations: newMap };
-    });
+    rejectAndRemove(toReject, set);
+  },
+
+  rejectAllAuthorizations: () => {
+    rejectAndRemove([...get().pendingAuthorizations.values()], set);
   },
 }));
 

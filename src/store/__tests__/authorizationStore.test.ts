@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthorizationStore } from '../authorizationStore';
 
-const pending = (onApprove: (decision?: string) => void, onReject: () => void) => ({
+const pending = (
+  onApprove: (decision?: string) => void,
+  onReject: () => void,
+  overrides: { id?: string; messageId?: string; conversationId?: string } = {},
+) => ({
   id: 'run:card',
   messageId: 'run',
   server: 'filesystem',
@@ -9,6 +13,7 @@ const pending = (onApprove: (decision?: string) => void, onReject: () => void) =
   createdAt: Date.now(),
   onApprove,
   onReject,
+  ...overrides,
 });
 
 describe('authorization store decisions', () => {
@@ -37,5 +42,55 @@ describe('authorization store decisions', () => {
 
   it('reports a stale approval instead of silently approving', () => {
     expect(useAuthorizationStore.getState().approveAuthorization('missing', 'always')).toBe(false);
+  });
+});
+
+describe('authorization store conversation-scoped rejection', () => {
+  beforeEach(() => {
+    useAuthorizationStore.setState({ pendingAuthorizations: new Map() });
+  });
+
+  it('rejects only the approvals of the named conversation', () => {
+    const rejectedA = vi.fn();
+    const rejectedB = vi.fn();
+    useAuthorizationStore.getState().addPendingAuthorization(
+      pending(vi.fn(), rejectedA, { id: 'a:card', messageId: 'run-a', conversationId: 'conv-a' }) as never,
+    );
+    useAuthorizationStore.getState().addPendingAuthorization(
+      pending(vi.fn(), rejectedB, { id: 'b:card', messageId: 'run-b', conversationId: 'conv-b' }) as never,
+    );
+
+    useAuthorizationStore.getState().rejectAuthorizationsByConversationId('conv-a');
+
+    expect(rejectedA).toHaveBeenCalledTimes(1);
+    expect(rejectedB).not.toHaveBeenCalled();
+    expect(useAuthorizationStore.getState().hasPendingAuthorization('a:card')).toBe(false);
+    expect(useAuthorizationStore.getState().hasPendingAuthorization('b:card')).toBe(true);
+  });
+
+  it('rejects every pending approval for the clear-all route', () => {
+    const rejectedA = vi.fn();
+    const rejectedB = vi.fn();
+    useAuthorizationStore.getState().addPendingAuthorization(
+      pending(vi.fn(), rejectedA, { id: 'a:card', messageId: 'run-a', conversationId: 'conv-a' }) as never,
+    );
+    useAuthorizationStore.getState().addPendingAuthorization(
+      pending(vi.fn(), rejectedB, { id: 'b:card', messageId: 'run-b' }) as never,
+    );
+
+    useAuthorizationStore.getState().rejectAllAuthorizations();
+
+    expect(rejectedA).toHaveBeenCalledTimes(1);
+    expect(rejectedB).toHaveBeenCalledTimes(1);
+    expect(useAuthorizationStore.getState().pendingAuthorizations.size).toBe(0);
+  });
+
+  it('survives a rejecting callback without leaving the approval registered', () => {
+    useAuthorizationStore.getState().addPendingAuthorization(
+      pending(vi.fn(), () => { throw new Error('callback blew up'); }, { id: 'a:card', conversationId: 'conv-a' }) as never,
+    );
+
+    expect(() => useAuthorizationStore.getState().rejectAuthorizationsByConversationId('conv-a')).not.toThrow();
+    expect(useAuthorizationStore.getState().hasPendingAuthorization('a:card')).toBe(false);
   });
 });

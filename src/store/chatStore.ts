@@ -576,21 +576,14 @@ export const useChatStore = create<ChatState & ChatActions>()(
 
         let addedToState = false;
         set((state) => {
-          let conversation = state.conversations.find((c: Conversation) => c.id === conversation_id);
-          if (!conversation) {
-            console.log(`[DEBUG] 未找到会话 ${conversation_id}，自动创建基本会话结构`);
-            conversation = {
-              id: conversation_id,
-              title: NEW_CONVERSATION_TITLE,
-              created_at: now,
-              updated_at: now,
-              messages: [],
-              model_id: 'default',
-              is_favorite: false,
-            };
-            state.conversations.unshift(conversation);
-          }
-          
+          const conversation = state.conversations.find(
+            (c: Conversation) => c.id === conversation_id,
+          );
+          // A message for a conversation no longer in memory (deleted
+          // mid-send) must not recreate the conversation shell: late writes
+          // are dropped, the same contract as insertMessageAfter.
+          if (!conversation) return;
+
           if (!conversation.messages) {
             conversation.messages = [];
           }
@@ -606,7 +599,9 @@ export const useChatStore = create<ChatState & ChatActions>()(
         });
 
         if (!addedToState) {
-          console.error("[DEBUG] 严重错误: 消息未添加到状态，这不应该发生");
+          console.warn(
+            `[chatStore] addMessage dropped: conversation ${conversation_id} is not in memory (deleted?)`,
+          );
           return null;
         }
 
@@ -796,6 +791,10 @@ export const useChatStore = create<ChatState & ChatActions>()(
       setInputDraft: (conversationId, value) => {
         if (!conversationId) return;
         set(state => {
+          // A late draft write (stream-error or send-failure restore) can
+          // arrive after the conversation was deleted; it must not resurrect
+          // a draft for a conversation no longer in memory.
+          if (!state.conversations.some((c: Conversation) => c.id === conversationId)) return;
           if (!state.inputDrafts) state.inputDrafts = {};
           state.inputDrafts[conversationId] = value;
         });
@@ -1276,8 +1275,13 @@ export const useChatStore = create<ChatState & ChatActions>()(
         if (!id) return;
         const now = Date.now();
         set((state) => {
+          // A run-end callback can arrive after the conversation was deleted:
+          // when the conversation is gone from the list, the run state is not
+          // written, so a late callback cannot resurrect a deleted remnant.
+          const cid = conversationId ? String(conversationId) : undefined;
+          if (cid && !state.conversations.some((c: Conversation) => c.id === cid)) return;
           const next = { ...(state.agentRuns || {}) };
-          next[id] = { running: !!running, updatedAt: now, conversationId: conversationId ? String(conversationId) : undefined };
+          next[id] = { running: !!running, updatedAt: now, conversationId: cid };
           state.agentRuns = next;
         });
       },
@@ -1292,27 +1296,14 @@ export const useChatStore = create<ChatState & ChatActions>()(
       },
 
       deleteConversation: async (id) => {
+        const { cancelConversationWork, clearConversationInMemoryState } = await import('@/lib/chat/conversationTeardown');
+        // Stop the work this conversation started before deleting its rows:
+        // late stream callbacks cannot write back into a deleted conversation.
+        await cancelConversationWork([id]);
         await getDatabaseService().getConversationRepository().delete(id);
-        set((state) => {
-          state.conversations = state.conversations.filter((c: Conversation) => c.id !== id);
-          if (state.currentConversationId === id) {
-            state.currentConversationId = state.conversations.length > 0 ? state.conversations[0].id : null;
-          }
-          delete state.lastUsedModelPerChat[id];
-        });
-
-        // 会话级的挂载与 @WorkDir 缓存随会话一起消失。用户的文件保持原样：
-        // 清理产物是设置里的一次显式操作，不是"删会话"的副作用。
-        try {
-          const { useConversationAttachmentStore } = await import('@/store/conversationAttachmentStore');
-          const attachments = useConversationAttachmentStore.getState();
-          attachments.clearMountedDir(id);
-          attachments.archiveConversation(id, false);
-          attachments.clearWorkingDir(id);
-          attachments.clearWorkspaceError(id);
-        } catch {
-          // 清理缓存失败不影响删除本身
-        }
+        // Only after the delete commits, clear the conversation-scoped memory
+        // remnants (drafts, run state, mount caches, session parameters).
+        await clearConversationInMemoryState([id]);
 
         // Deleting the open conversation selects another one directly, so resolve
         // its @WorkDir the same way a manual switch would.
@@ -1326,53 +1317,16 @@ export const useChatStore = create<ChatState & ChatActions>()(
             );
           }
         }
-
-        try {
-          // 清理会话参数
-          try {
-            const { ModelParametersService } = await import('@/lib/model-parameters');
-            await ModelParametersService.removeSessionParameters(id);
-            console.log(`[DELETE-CONVERSATION] 成功清理会话参数: ${id}`);
-          } catch (error) {
-            console.warn(`[DELETE-CONVERSATION] 清理会话参数失败: ${id}`, error);
-          }
-          
-          console.log(`[DELETE-CONVERSATION] 成功删除对话: ${id}`);
-        } catch (error) {
-          console.error(`❌ [STORE] Failed to delete conversation ${id}:`, error);
-        }
       },
 
       clearAllConversations: async () => {
-        set({ 
-          conversations: [], 
-          currentConversationId: null, 
-          lastUsedModelPerChat: {} 
-        });
-
-        try {
-          const dbService = getDatabaseService();
-          const conversationRepo = dbService.getConversationRepository();
-
-          await conversationRepo.clearAllConversations();
-          
-          // 清理所有会话参数
-          try {
-            const { ModelParametersService } = await import('@/lib/model-parameters');
-            const sessionKeys = await ModelParametersService.getAllSessionParameterKeys();
-            for (const key of sessionKeys) {
-              const conversationId = key.replace('session_', '').replace('_params', '');
-              await ModelParametersService.removeSessionParameters(conversationId);
-            }
-            console.log("[CLEAR-ALL] 所有会话参数已清理");
-          } catch (error) {
-            console.warn("[CLEAR-ALL] 清理会话参数失败:", error);
-          }
-          
-          console.log("[CLEAR-ALL] 所有对话和消息已清除");
-        } catch (error) {
-          console.error("❌ [STORE] Failed to clear all conversations:", error);
-        }
+        const { cancelConversationWork, clearConversationInMemoryState } = await import('@/lib/chat/conversationTeardown');
+        // Stop every conversation's work before clearing; when the delete
+        // fails, memory stays as-is and the caller reports the error.
+        await cancelConversationWork(null);
+        const dbService = getDatabaseService();
+        await dbService.getConversationRepository().clearAllConversations();
+        await clearConversationInMemoryState(null);
       },
 
       setLastUsedModelForChat: (chatId, modelIdentifier) => {

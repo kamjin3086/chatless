@@ -125,6 +125,37 @@ export class AgentLoopRunner {
     void AgentRunEventStore.setRunStatus(id, 'cancelled').catch(() => {});
   }
 
+  /**
+   * Cancel every running task of one conversation (conversation delete and
+   * clear routes).
+   *
+   * Only the activeLoops entries of that conversation are hit; runs of other
+   * conversations are unaffected. Each hit run goes through exactly the same
+   * cancel() as the Stop button: coordinator mark, pending-approval reject,
+   * stream abort and owned shells stop together. Returns the cancelled
+   * assistantMessageIds.
+   */
+  static cancelForConversation(conversationId: string): string[] {
+    const cid = String(conversationId || '').trim();
+    if (!cid) return [];
+    const ids = [...activeLoops.entries()]
+      .filter(([, run]) => run.conversationId === cid)
+      .map(([assistantMessageId]) => assistantMessageId);
+    for (const assistantMessageId of ids) {
+      AgentLoopRunner.cancel({ assistantMessageId });
+    }
+    return ids;
+  }
+
+  /** Cancel every running task ("clear all conversations" route). Returns the cancelled assistantMessageIds. */
+  static cancelAll(): string[] {
+    const ids = [...activeLoops.keys()];
+    for (const assistantMessageId of ids) {
+      AgentLoopRunner.cancel({ assistantMessageId });
+    }
+    return ids;
+  }
+
   static async run(params: AgentLoopRunParams): Promise<void> {
     const assistantMessageId = String(params.assistantMessageId || '').trim();
     const conversationId = String(params.conversationId || '').trim();

@@ -1,6 +1,6 @@
 //! Experimental mobile composition root. Desktop process, workspace and embedding
 //! commands are deliberately not registered until their mobile boundaries exist.
-use crate::{agent_runtime, http_client, http_request, mcp, sse};
+use crate::{agent_runtime, http_client, http_request, mcp, sse, tool_result_cleanup};
 
 #[cfg(target_os = "android")]
 mod android_countdown;
@@ -92,6 +92,7 @@ pub fn run() {
       agent_runtime::agent_save_checkpoint,
       agent_runtime::agent_request_approval,
       agent_runtime::agent_decide_approval,
+      tool_result_cleanup::drain_tool_result_cleanup,
       mcp::commands::mcp_connect,
       mcp::commands::mcp_disconnect,
       mcp::commands::mcp_list_tools,

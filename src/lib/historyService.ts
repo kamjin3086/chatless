@@ -279,21 +279,21 @@ export class HistoryService {
    */
   async deleteConversation(conversationId: string): Promise<boolean> {
     try {
-      // Anything the conversation started (a dev server, a watcher) must not
-      // outlive it, or the port stays occupied and the process is unreachable.
-      try {
-        const { getProcessSandbox } = await import('@/lib/skills/sandbox');
-        await getProcessSandbox().stopConversationProcesses(conversationId);
-      } catch (error) {
-        console.warn('[historyService] 停止会话后台进程失败:', error);
-      }
+      // What a conversation started (runs, approvals, background processes)
+      // must not outlive it: stop it all before the delete commits, and clear
+      // the conversation-scoped memory remnants after the commit succeeds.
+      // Same contract as the chatStore delete route (conversationTeardown).
+      const { cancelConversationWork, clearConversationInMemoryState } = await import('@/lib/chat/conversationTeardown');
+      await cancelConversationWork([conversationId]);
 
       const dbService = this.getDatabaseService();
       const conversationRepo = dbService.getConversationRepository();
 
       // 使用Repository的删除方法，它会自动处理相关消息的删除
       await conversationRepo.delete(conversationId);
-      
+
+      await clearConversationInMemoryState([conversationId]);
+
       return true;
     } catch (error) {
       console.error('删除对话失败:', error);
@@ -340,15 +340,23 @@ export class HistoryService {
    */
   async batchDeleteConversations(conversationIds: string[]): Promise<boolean> {
     try {
+      const { cancelConversationWork, clearConversationInMemoryState } = await import('@/lib/chat/conversationTeardown');
+      await cancelConversationWork(conversationIds);
+
       const dbService = this.getDatabaseService();
       const conversationRepo = dbService.getConversationRepository();
 
-      // 使用Promise.all并行删除，每个删除操作都会自动处理相关消息
-      await Promise.all(
+      // Each delete stands or falls on its own: only the conversations that
+      // actually deleted get cleaned; the failed ones stay as they are.
+      const results = await Promise.allSettled(
         conversationIds.map(id => conversationRepo.delete(id))
       );
+      const deletedIds = conversationIds.filter((_, index) => results[index].status === 'fulfilled');
+      if (deletedIds.length > 0) {
+        await clearConversationInMemoryState(deletedIds);
+      }
 
-      return true;
+      return results.every((result) => result.status === 'fulfilled');
     } catch (error) {
       console.error('批量删除对话失败:', error);
       return false;
