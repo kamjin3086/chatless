@@ -85,6 +85,22 @@ describe("the phone's opening screen", () => {
     expect(html).not.toContain('justify-center');
   });
 
+  /**
+   * Regression for #215: the anchored block on Android keeps its default min-height:auto
+   * so it grows to cover its children. The starters panel must not feed its intrinsic
+   * height into that growth - size containment keeps the panel's box out of the block's
+   * intrinsic sizing while the panel still scrolls a too-tall greeting inside (#315).
+   */
+  it('keeps the starters panel from growing the anchored block', () => {
+    androidNav.current = { openModelSettings: () => {} };
+    authorized.current = false;
+    const html = render();
+    expect(html).toContain('[contain:size]');
+    // The scroll region and its floor survive: containment sizes the box, not the content.
+    expect(html).toContain('overflow-y-auto');
+    expect(html).toContain('min-h-[9rem]');
+  });
+
   it('names every starter in both languages', () => {
     for (const key of [
       'chatStarter.mobileHint',
