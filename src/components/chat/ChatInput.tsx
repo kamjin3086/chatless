@@ -23,9 +23,11 @@ import { AndroidDocumentAttachmentStatus, useAndroidDocumentAttachment } from '.
 import { useAndroidChatNavigation } from './androidChatNavigation';
 import { AndroidPhotoPreview } from './input/AndroidPhotoPreview';
 import { useAndroidPhotoDraft } from './input/useAndroidPhotoDraft';
+import { useConversationDraft } from './useConversationDraft';
+import { useStreamStartDraftClear } from './useStreamStartDraftClear';
 import { AndroidAttachmentChips } from './input/AndroidAttachmentChips';
 import { useAndroidAttachmentSelections } from './input/androidAttachmentSelection';
-import { type AndroidPhotoSendCallbacks, type AndroidPhotoSendOptions, shouldClearPhotoDraft } from '@/lib/android/androidPhotoSend';
+import { type AndroidPhotoSendCallbacks, type AndroidPhotoSendOptions } from '@/lib/android/androidPhotoSend';
 import type { AndroidPhotoDraftHandoff } from '@/lib/android/androidPhotoDraftHandoff';
 import { findComposerQuery, insertComposerTrigger, replaceComposerQuery, type ComposerTrigger } from './input/composerTriggers';
 import { useConversationAttachmentStore } from '@/store/conversationAttachmentStore';
@@ -153,7 +155,6 @@ export function ChatInput({
 }: ChatInputProps) {
   const android = Boolean(useAndroidChatNavigation());
   const androidDocument = useAndroidDocumentAttachment(android ? conversationId : undefined);
-  const [inputValue, setInputValue] = useState("");
   const [composerSelection, setComposerSelection] = useState<{ text: string; caret: number } | null>(null);
   // 直接应用提示词，无需弹窗
   const inlineVarsRef = useRef<Record<string,string>>({});
@@ -242,8 +243,12 @@ export function ChatInput({
   const MIN_INPUT_HEIGHT = 66;
   // The composer's own undo list; see ./composerHistory for why native undo is not enough.
   const historyRef = useRef(composerHistory(""));
-  const historyScopeRef = useRef<string | null>(conversationId ?? null);
-  const historyScope = conversationId ?? null;
+  const historyScopeRef = useRef<string | null>(currentConvId ?? null);
+  // The undo history is scoped to the conversation actually on screen, not
+  // just the route prop: with only the prop, a conversation reached through
+  // the store's current id would never reset the history, and undo could
+  // carry one conversation's text into another (#214).
+  const historyScope = currentConvId ?? null;
   const [maxInputHeight, setMaxInputHeight] = useState<number>(() =>
     composerMaxHeight(window.innerHeight),
   );
@@ -273,7 +278,6 @@ export function ChatInput({
     }
   };
 
-  // === 会话内草稿：仅在切换会话/失焦/卸载时提交，避免输入过程中重渲染导致光标跳动 ===
   // 统一的“agent 是否仍在运行”信号：不要只依赖父组件 isLoading（它只覆盖 LLM stream 阶段）
   const storeAgentRunning = useChatStore((s: any) => {
     const cid = conversationId || s.currentConversationId;
@@ -286,30 +290,15 @@ export function ChatInput({
   });
   const effectiveLoading = isLoading || storeAgentRunning;
   const clearInputDraft = useChatStore((s)=>s.clearInputDraft);
-  const setInputDraft = useChatStore((s)=>s.setInputDraft);
-  const prevConvRef = useRef<string | null>(null);
+  // Per-conversation draft isolation (#214): the store is the single source
+  // of truth for the box text, read during render, so a switch shows the
+  // destination's own draft (or blank) on the first render. See
+  // useConversationDraft.
+  const { text: inputValue, setText: setInputValue } = useConversationDraft(currentConvId);
 
-  // 切换会话时：提交上一个会话草稿，并加载新会话草稿到本地状态（不强制移动光标）
+  // The mention/composer panel tracks a selection inside the current text; a
+  // conversation switch loads different text, so the selection resets with it.
   useEffect(() => {
-    const prev = prevConvRef.current;
-    if (prev && prev !== currentConvId) {
-      try { setInputDraft(prev, inputValue); } catch {}
-    }
-    if (currentConvId) {
-      const drafts = useChatStore.getState().inputDrafts || {};
-      const stored = drafts[currentConvId];
-      if (typeof stored === 'string') {
-        setInputValue(stored);
-      } else {
-        // 特殊优化：切到“新建且空白的会话”时，沿用上一个会话的输入内容
-        const conv = (useChatStore.getState().conversations || []).find(c => c.id === currentConvId);
-        const hasAnyMessage = !!(conv && Array.isArray(conv.messages) && conv.messages.length > 0);
-        if (!hasAnyMessage) setInputValue(inputValue); else setInputValue('');
-      }
-    } else {
-      setInputValue('');
-    }
-    prevConvRef.current = currentConvId || null;
     setComposerSelection(null);
   }, [currentConvId]);
 
@@ -317,7 +306,7 @@ export function ChatInput({
     setInputValue('');
     historyRef.current = composerHistory('');
     clearInputDraft(id);
-  }, [clearInputDraft]);
+  }, [clearInputDraft, setInputValue]);
   const androidPhoto = useAndroidPhotoDraft(
     currentConvId, inputValue, android ? providerName : undefined, modelId,
     android ? androidPhotoHandoff : undefined, setInputValue, clearAndroidPhotoText,
@@ -327,30 +316,20 @@ export function ChatInput({
     androidPhoto.snapshot && (!androidPhoto.recipient || effectiveLoading || photoConflictsWithDraft),
   );
 
-  // 组件卸载时：提交当前草稿
-  useEffect(() => {
-    return () => {
-      const conv = prevConvRef.current;
-      if (conv) {
-        try { setInputDraft(conv, inputValue); } catch {}
-      }
-    };
-  }, [inputValue, setInputDraft]);
-
   // 在“真正开始流”时再清空输入框，避免瞬间清空带来的不佳体验
   const streamStartCounter = useChatStore((s)=> s.streamStartCounter || 0);
   const lastStreamConvId = useChatStore((s)=> s.lastStreamConvId);
-  const ignoredPhotoStreamStart = useRef<number | null>(null);
-  useEffect(()=>{
-    if (android) {
-      if (ignoredPhotoStreamStart.current === streamStartCounter) return;
-      if (!shouldClearPhotoDraft(androidPhoto.snapshot)) {
-        ignoredPhotoStreamStart.current = streamStartCounter;
-        return;
-      }
-    }
-    const convId = conversationId || useChatStore.getState().currentConversationId;
-    if (lastStreamConvId && convId && lastStreamConvId === convId) {
+  useStreamStartDraftClear({
+    streamStartCounter,
+    lastStreamConvId,
+    currentConvId,
+    android,
+    androidPhotoSnapshot: androidPhoto.snapshot,
+    // A fresh closure every render, so the clear runs through the current
+    // setInputValue / history / attachment / height wiring - exactly the
+    // inline effect this replaces. The hook fires it at most once per stream
+    // event, so switching conversations or resizing the box never replays it.
+    onClear: (convId: string) => {
       setInputValue("");
       // The cleared box is a fresh baseline: undo after a send must not put the sent text back.
       historyRef.current = composerHistory("");
@@ -361,8 +340,8 @@ export function ChatInput({
       // (a manual drag still wins), rather than collapsing to one row and bouncing back on the
       // next keystroke.
       adjustTextareaHeight();
-    }
-  }, [android, androidPhoto.snapshot, streamStartCounter, lastStreamConvId, conversationId, manualHeight, sessionManualHeight, clearInputDraft]);
+    },
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -611,7 +590,9 @@ export function ChatInput({
     };
     window.addEventListener('chat-input-fill', handler as EventListener);
     return () => window.removeEventListener('chat-input-fill', handler as EventListener);
-  }, []);
+    // Re-register when the conversation changes: the fill must land in the
+    // box of the conversation on screen, and setText belongs to that id.
+  }, [setInputValue]);
 
   const handleSend = async () => {
     if (photoSendBlocked || (!inputValue.trim() && !attachedDocument && !androidPhoto.snapshot)) return;
@@ -766,8 +747,10 @@ export function ChatInput({
       setInputValue('');
       setAttachedDocument(null);
       setAttachedImages([]);
-      const convId = conversationId || useChatStore.getState().currentConversationId;
-      if (convId) clearInputDraft(convId);
+      // Clear the conversation this send started in: by the time the await
+      // resolves the user may have selected another chat, and its draft is
+      // not this send's to clear (#214).
+      if (currentConvId) clearInputDraft(currentConvId);
     }
 
     // 不立即把高度重置为 auto，保持用户手动高度（或让 onStart 信号处理）
