@@ -53,27 +53,33 @@ function AndroidStarters({ onStarter }: { onStarter?: (text: string) => void }) 
     { icon: Radio, text: t('chatStarter.starterTimer') },
     { icon: Search, text: t('chatStarter.starterSearch') },
   ];
+  // The panel is its own scroll region: at a large font scale the greeting can outgrow the
+  // flex area above the composer, and `justify-center` would spill it onto the header and
+  // the attachment row. Auto margins centre the content while there is room and collapse to
+  // zero when there is not, so a too-tall greeting scrolls with both ends reachable.
   return (
-    <div className="flex min-h-[9rem] flex-1 flex-col items-center justify-center gap-6 px-6 pb-1 text-center">
-      <div className="space-y-1.5">
-        <h2 className="text-[1.375rem] font-semibold leading-snug tracking-tight text-foreground">
-          {t('chatStarter.title')}
-        </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">{t('chatStarter.mobileHint')}</p>
-      </div>
-      <div className="flex w-full max-w-sm flex-col gap-2">
-        {starters.map(({ icon: Icon, text: label }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => onStarter?.(label)}
-            className="flex min-h-11 w-full items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 text-left text-sm text-foreground shadow-sm backdrop-blur-sm transition-colors active:bg-accent"
-          >
-            <Icon aria-hidden="true" className="size-4 shrink-0 text-primary/70" />
-            <span className="truncate">{label}</span>
-            <Sparkles aria-hidden="true" className="ml-auto size-3.5 shrink-0 text-muted-foreground/60" />
-          </button>
-        ))}
+    <div className="flex min-h-[9rem] flex-1 flex-col overflow-y-auto px-6 pb-1">
+      <div className="my-auto flex flex-col items-center gap-6 text-center">
+        <div className="space-y-1.5">
+          <h2 className="text-[1.375rem] font-semibold leading-snug tracking-tight text-foreground">
+            {t('chatStarter.title')}
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">{t('chatStarter.mobileHint')}</p>
+        </div>
+        <div className="flex w-full max-w-sm flex-col gap-2">
+          {starters.map(({ icon: Icon, text: label }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onStarter?.(label)}
+              className="flex min-h-11 w-full items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 text-left text-sm text-foreground shadow-sm backdrop-blur-sm transition-colors active:bg-accent"
+            >
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-primary/70" />
+              <span className="truncate">{label}</span>
+              <Sparkles aria-hidden="true" className="ml-auto size-3.5 shrink-0 text-muted-foreground/60" />
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

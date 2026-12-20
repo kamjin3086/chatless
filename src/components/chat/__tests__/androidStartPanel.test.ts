@@ -68,6 +68,23 @@ describe("the phone's opening screen", () => {
     expect(html).not.toContain(zh('chatStarter.mobileHint'));
   });
 
+  /**
+   * Regression for the #216 overlap: at a large font scale with an attached document and a
+   * wrapped draft, the panel content outgrows the flex area above the composer. A centred
+   * panel that cannot scroll paints the heading over the header and the chips over the
+   * attachment row, so the panel must own a scroll region and centre with auto margins -
+   * which collapse to zero once the content is taller than the region, keeping both ends
+   * reachable.
+   */
+  it('contains a too-tall greeting in its own scroll region', () => {
+    androidNav.current = { openModelSettings: () => {} };
+    authorized.current = false;
+    const html = render();
+    expect(html).toContain('overflow-y-auto');
+    expect(html).toContain('my-auto');
+    expect(html).not.toContain('justify-center');
+  });
+
   it('names every starter in both languages', () => {
     for (const key of [
       'chatStarter.mobileHint',
