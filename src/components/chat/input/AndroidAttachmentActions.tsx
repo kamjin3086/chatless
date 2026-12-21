@@ -63,6 +63,9 @@ export function AndroidAttachmentActions({
   // A revoked grant has no name left but can still be forgotten, exactly like the old row.
   const folderHasSelection = folderName !== null || directory.revoked;
   const photoBusy = Boolean(photoActionsDisabled || photoBatch.working);
+  // The native batch and folder selections are keyed by conversation id, so without one
+  // their rows cannot run: keep them visible, but really disabled, with one note saying why.
+  const conversationReady = selections.conversationReady;
 
   return (
     <>
@@ -93,7 +96,7 @@ export function AndroidAttachmentActions({
               : photoBatchCountLabel(photoCount, t)
           }
           selected={photoCount !== null}
-          disabled={photoBusy}
+          disabled={photoBusy || !conversationReady}
           onClick={() => onAction(selections.pickPhotoBatch)}
         />
         <ActionPanelItem
@@ -105,7 +108,7 @@ export function AndroidAttachmentActions({
             (directory.revoked ? t('androidDirectory.revoked') : undefined)
           }
           selected={folderName !== null}
-          disabled={directory.working}
+          disabled={directory.working || !conversationReady}
           onClick={() => onAction(selections.pickDirectory)}
         />
         {document && (
@@ -127,6 +130,11 @@ export function AndroidAttachmentActions({
           />
         )}
       </div>
+      {!conversationReady && (
+        <p className="px-2 pt-2 text-[11px] leading-snug text-muted-foreground">
+          {t('androidAttachmentSheet.needChat')}
+        </p>
+      )}
       {(photoCount !== null || folderHasSelection) && (
         <div
           className={cn(
