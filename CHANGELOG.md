@@ -12,25 +12,6 @@
 
 - 手机端的服务详情页（点开一家模型服务后的那一屏）按手机尺寸重排：服务地址与 API 密钥改成上下两栏、整行可点，按钮从 24px 换到 44dp；模型列表的筛选（思考 / 工具 / 视觉）与刷新、批量、添加改成带文字的按钮并允许换行（手机上没有悬停，光图标配提示词没用）；模型名过长时折行显示而不是被省略号砍掉；模型行上的体检按钮不再悬停才出现。
 
-- 哪些模型可用现在由用户勾选：聊天页模型下拉里的**管理模型**（手机上点提供商那一行的“已启用 N / 共 M”）打开**选择模型**面板，勾选、全选、反选都即时写入；关掉一个模型只是关掉它，各自的命名、请求策略、参数与模型级密钥都留着，重新勾上还是原来那一套。正在用它发送的会话改为未选择模型，全局默认一并清除，其他会话的选择不动。
-- 模型列表不再自己刷新：打开模型下拉、进入设置的模型列表、检查连接都不会悄悄拉取一次；要新列表就点面板里的**立即更新**。新拉到的模型默认未勾选。端点不再提供的模型会被连同附属记录移除；一次要移除超过 20 个或超过列表一半时先弹**确认移除这些模型**，确认前那些行标着“远端已下线”留在列表里。
-- 面板会显示“上次更新：…”；从没拉取过就不显示这一行。拉取失败、端点没返回任何模型、点得太密都各自说明原因，列表保持不变。
-
-- 与内置能力同名或归一化同名的外部 MCP 服务器（如 `web`、`system`）现在在保存、JSON 导入和启动加载时都会自动改名（加 `_external` 后缀），不再等到连接时才发现被内置能力抢先。
-
-- 手机端的四个服务器名（`android_countdown`、`android_document`、`android_photos`、`android_directory`）现在在所有平台都由内置能力占用，不再只占用其中三个：桌面上与它们同名（或归一化同名）的外部 MCP 服务器同样会在保存、导入、加载时自动改名为 `_external`，改名后照常可用。
-
-- 对话中途取消挂载知识库后，检索工具立即消失：历史里的“发现命中/待加载”记录只能继续显示仍然可用的能力，不会复活数据已经撤销的能力（其他工具组的粘性行为不变）。
-- 用外部 MCP 配置连接与内置扩展同名的服务器时会被直接拒绝并提示改名，不再静默地让扩展抢先占有名字。
-
-- 用 `/<id> 正文` 可以把某个 skill 点名给这一轮：模型会收到"用户本轮点名"的提示，正文里的文字原样保留；以斜杠开头的普通文本（例如 `/quiet …`）不会被当成点名。
-- Skill 卡片与详情页显示每个 skill 的触发方式：仅模型可用、仅用户可用，或两者皆可。这只是说明，能不能做某件事仍由应用自己的权限决定。
-- skill 清单超出提示词预算时不再整份消失：先退成只列名字（仍可用 `skill__guide` 读取正文），连名字也放不下才退回一行提示加 `skill__list(query)` 搜索。
-- 读取 skill 包内文件不再每次都要审批（`skill__list_resources`、`skill__get_template`）；新建、修改、删除、导入导出这类操作照旧要确认。
-- 旧会话里那些已下线的 skill 工具名现在标为"已移除的 skill 工具"并指出替代工具，不再按旧名字显示成一个仍在工作的工具。
-- 移除了一套与对话执行并行的 skill 执行机制（执行计划面板、动作审批队列、动作卡片等）。它们没有任何入口可以触发，因此日常使用没有变化；读取 skill 仍然只有 `skill__guide` 一条路。
-- macOS 上点 X 退出后不再弹「Chatless 意外退出」：动态载入的 ONNX Runtime 从不卸载，进程收尾时它的 C++ 静态析构撞上仍在抢锁的运行时线程，抛出的 libc++ 异常把进程 abort 掉（退出码 134）。现在退出统一走事件循环的收尾，再用 `_exit` 离开，见 `docs/macos-exit-crash.md`。
-
 ### en-US
 
 - The phone has a Settings screen, with an icon rail on the left switching between Models, Skills and Logs; Back returns to wherever it was opened from, and the next opening comes back to the section you left. Before this there was nowhere on a phone to see skills at all: the model read the guides that ship with the app while the person holding the phone could not see which existed or switch off one they had installed. A skill opens to its full text; one that ships with the app carries a built-in mark, says why it has no off switch, and is titled in the interface language so the name reads in full instead of being cut off mid-English-sentence. What a guide covers is one plain sentence behind the info control at the end of the row, not a paragraph under every title (the model still reads the name and description written in the skill's own frontmatter). The gear in the conversation drawer now opens Settings.
@@ -41,19 +22,47 @@
 
 - The provider detail on a phone - the screen behind one provider in the list - is laid out for the phone: address and API key stack as full-width tappable rows with 44dp controls, the model toolbar's filters (reasoning / tools / vision) plus refresh, batch and add are labelled buttons that wrap instead of an icon row clipped at the edge, a long model id wraps rather than ending in an ellipsis, and the per-model health check no longer waits for a hover a phone never sends.
 
-- The phone's four server names (`android_countdown`, `android_document`, `android_photos`, `android_directory`) are now reserved by built-in capabilities on every platform, instead of three of them. A desktop MCP server configured under one of those names is renamed to `..._external` at save, import and load time, and keeps working under the new name.
+## [0.9.0] - 2026-12-21
 
-- Which models are usable is now the user's pick: **Manage models** in the chat's model dropdown (on the phone, the provider's count row) opens the **Choose models** panel, and a tick, a select-all or an invert is saved at once. Switching a model off only switches it off - its label, request strategy, parameters and per-model key all stay, and ticking it back returns the same row. A conversation that was sending with a switched-off model ends up with no model selected and the global default is cleared; other conversations keep their choice.
-- The model list no longer refreshes on its own: opening the dropdown, opening the model list in settings and a connection check each used to pull a list nobody asked for. Press **Refresh now** in the panel when you want a new list, and note that models arriving from a refresh are not ticked. An id the endpoint stopped offering is removed with its side records; when more than 20 ids, or more than half the list, would go, a **Remove these models?** dialog asks first, and until it is answered those rows stay marked **No longer offered**.
-- The panel shows **Last updated …**, and shows nothing for a list that was never fetched. A failed pull, an endpoint that answered with no models, and a click that came too soon after the last one each say so, and the list is left as it was.
+### zh-CN
 
-- `/<id> your message` names one skill for this turn: the model is told the user asked for it, and the text you typed stays intact; prose that merely starts with a slash (for example `/quiet …`) is not treated as a name.
-- Skill cards and the detail view show each skill's invocation policy - model-only, user-only, or both. It is a description, not a permission: what a call may do is still decided by the app's own policy.
-- A skill list that overruns the prompt budget no longer disappears whole: it falls back to names only (guides stay readable through `skill__guide`), and only if even the names will not fit does it collapse to the standing line plus `skill__list(query)`.
-- Reading files inside a skill package no longer asks for approval every time (`skill__list_resources`, `skill__get_template`); create, edit, delete, import and export still confirm.
-- Tool names retired from the skill tool set now render as a removed skill tool with its replacement in older conversations, instead of looking like a tool that still works.
-- Removed a second skill execution mechanism that ran beside the conversation loop (execution plan panel, action approval queue, action cards). Nothing could reach it, so day-to-day behaviour is unchanged; reading a skill still goes through `skill__guide` alone.
-- Quitting with the window's X on macOS no longer raises "Chatless quit unexpectedly". The dynamically loaded ONNX Runtime is never unloaded, so process teardown ran its C++ static destructors against its own still-locking threads, and the libc++ exception that followed aborted the process (exit 134). Exit now ends in the event loop's exit event and leaves with `_exit`; see `docs/macos-exit-crash.md`.
+#### 升级前请先备份数据
+
+首次升级会自动删除所属会话已不存在的 Agent 运行记录及关联数据，不再单独询问，且无法撤销。今后删除会话也会一并删除对应的运行历史，并将应用管理的工具结果文件加入清理队列。
+
+#### 模型与聊天
+
+- 修复部分接口无法识别图片的问题（#288）。OpenAI 兼容接口使用带媒体类型的数据 URL，Ollama 使用裸 Base64，也兼容旧会话中保存的裸 Base64 图片。
+- 模型列表改为手动刷新。点击「立即更新」后，在「管理模型」中勾选想使用的新模型。停用模型会保留其配置；刷新时，服务端已下线的模型及其配置会被移除，大量移除前会要求确认。
+- 模型和会话参数分为常用和高级选项。旧设置自动迁移，会话可以继承或覆盖模型参数，也可以明确不发送某个参数。
+- 未发送的草稿按会话保存。修复重新打开应用后重试时找不到已选模型，以及切换回答版本时正文与编号不一致的问题。
+
+#### 工具与界面
+
+- 取消挂载知识库后，该知识库的检索工具立即退出当前会话。与内置能力重名的外部 MCP 服务器会自动加上 `_external` 后缀。
+- 输入 `/<id> 正文` 可为本轮指定技能。技能卡片显示谁可以触发它。跨设备同步会传递停用状态，卸载不会删除其他设备上的技能文件。
+- 设置、历史、统计、导出和工具提示支持更多中英文切换。应用内更新说明也会跟随界面语言。
+- 减少调整窗口大小时重复查询窗口状态的次数，修复 macOS 上点击关闭按钮退出时可能出现的崩溃。
+
+### en-US
+
+#### Back up your data before upgrading
+
+The first upgrade automatically deletes agent runs and related data for conversations that no longer exist. This one-time cleanup is irreversible and has no separate confirmation prompt. Deleting a conversation now removes its run history and queues app-managed tool result files for cleanup.
+
+#### Models and chat
+
+- Fixed image recognition failures on some providers (#288). OpenAI-compatible endpoints receive typed data URLs and Ollama receives raw Base64. Images stored as raw Base64 in older chats still work.
+- Model lists now refresh manually. Use **Refresh now**, then enable new models in **Manage models**. Disabling a model keeps its settings. Refreshing removes models the provider no longer lists and their settings, with confirmation before large removals.
+- Common and advanced controls are now separate. Existing settings migrate automatically. Chats can inherit model parameters, override them or omit individual parameters from requests.
+- Unsent drafts stay with their chat. Fixed retries losing track of the selected model after relaunch and replies showing the wrong text when switching versions.
+
+#### Tools and interface
+
+- Detaching a knowledge base immediately removes its search tools from the chat. External MCP servers whose names conflict with built-in capabilities automatically get an `_external` suffix.
+- Use `/<id> your message` to select a skill for one turn. Skill cards show who can invoke each skill. Sync propagates disabled states without uninstalling files on other devices.
+- More settings, history, analytics, exports and tool messages follow the interface language. In-app release notes now switch between English and Chinese too.
+- Reduced redundant window state checks during resize and fixed a crash that could occur when quitting with the close button on macOS.
 
 ## [0.8.3] - 2026-11-22
 
