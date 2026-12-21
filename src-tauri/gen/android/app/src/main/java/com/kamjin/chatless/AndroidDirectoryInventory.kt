@@ -34,8 +34,11 @@ data class DirectoryOmission(val reason: String, val parentHandle: String, val i
 /**
  * How far a scan got, next to what it found. A folder of five thousand files answered from two
  * hundred rows is not a summary, it is a sample, and the model has to be able to tell the two
- * apart. `scanned`, `files` and `bytes` describe what the walk looked at; `matched` counts the
- * rows the filters and paging let through, folders included.
+ * apart. `scanned`, `files`, `directories` and `bytes` describe what the walk looked at;
+ * `matched` counts the rows the filters and paging let through, folders and rows with unconfirmed
+ * metadata included. `matchedFiles`, `matchedBytes` and `matchedFilesWithoutSize` narrow the kept
+ * set to files: `matchedBytes` sums reported sizes only, so a kept file with no size adds nothing
+ * to the bytes and is counted instead, never read as zero.
  */
 data class ScanTotals(
     var scanned: Int = 0,
@@ -43,6 +46,9 @@ data class ScanTotals(
     var files: Int = 0,
     var directories: Int = 0,
     var bytes: Long = 0,
+    var matchedFiles: Int = 0,
+    var matchedBytes: Long = 0,
+    var matchedFilesWithoutSize: Int = 0,
     var unknownMetadata: Int = 0,
     var stopped: String = "",
     var elapsedMs: Long = 0,
@@ -253,6 +259,11 @@ class AndroidDirectoryInventory(
         totals.stopped = stopped
         totals.elapsedMs = nowMs() - started
         val ordered = groups.values.sortedWith(compareByDescending<DirectoryGroup> { it.count }.thenByDescending { it.bytes })
+        // The bounded top lists come back in the order their names promise, not the order the
+        // walk happened to reach them in. The sort is stable: ties keep walk order.
+        largest.sortByDescending { it.sizeBytes ?: -1L }
+        newest.sortByDescending { it.modifiedAt ?: 0L }
+        oldest.sortBy { it.modifiedAt ?: 0L }
         return ScanOutcome(rootItem, entries, ordered, omissions, totals, largest, newest, oldest)
     }
 
@@ -283,13 +294,20 @@ class AndroidDirectoryInventory(
         } else {
             totals.files += 1
             totals.bytes += row.sizeBytes ?: 0
-            track(largest, newest, oldest, entry)
         }
         when (filters.verdict(row)) {
             DirectoryFilters.UNKNOWN -> totals.unknownMetadata += 1
             DirectoryFilters.EXCLUDED -> return
         }
         totals.matched += 1
+        if (!row.directory) {
+            // The kept-file counts follow the verdict that kept the row, so the top lists never
+            // hold a file the filters excluded, and a kept file with no size adds no bytes.
+            totals.matchedFiles += 1
+            totals.matchedBytes += row.sizeBytes ?: 0
+            if (row.sizeBytes == null) totals.matchedFilesWithoutSize += 1
+            track(largest, newest, oldest, entry)
+        }
         // The page window is `offset` hits deep and `limit` hits wide; the walk stops above once
         // it has walked past both.
         if (collectEntries && totals.matched > offset && (limit <= 0 || entries.size < limit)) entries.add(entry)

@@ -278,6 +278,155 @@ describe('Android directory tool scope', () => {
     );
   });
 
+  it('distinguishes a folder-only page from files counted before the offset', async () => {
+    mocks.invoke.mockResolvedValue({
+      ...snapshot,
+      entries: [{ ...folder, kind: 'directory', name: 'East', path: 'East' }],
+      totals: {
+        ...totals,
+        matched: 4,
+        matchedFiles: 1,
+        matchedBytes: 12582912,
+        unknownMetadata: 0,
+        stopped: 'limit',
+      },
+    });
+    const result = await run({
+      args: { minBytes: 1048576, offset: 3, limit: 1 },
+    });
+    expect(result).toMatchObject({
+      entries: [],
+      folders: [{ name: 'East' }],
+      hint: expect.stringContaining('This page: files=0, folders=1.'),
+    });
+    expect((result as { hint: string }).hint).toContain('before the offset');
+  });
+
+  it('separates the walk totals from the kept-file totals when filters changed the set', async () => {
+    // #219: `bytes` said the whole walk while the filters kept three files, and the answer
+    // summed the walk as if it were the kept set. The receipt now carries both views.
+    mocks.invoke.mockResolvedValue({
+      status: 'ready',
+      folder,
+      entries: [image],
+      omissions: [],
+      groups: [],
+      totals: {
+        scanned: 13,
+        matched: 6,
+        files: 10,
+        directories: 3,
+        bytes: 19_973_120,
+        matchedFiles: 3,
+        matchedBytes: 18_874_368,
+        matchedFilesWithoutSize: 0,
+        unknownMetadata: 0,
+        stopped: '',
+        elapsedMs: 22,
+      },
+    });
+    const result = (await run()) as {
+      totals?: { matchedFiles?: number; matchedBytes?: number };
+      hint?: string;
+    };
+    // The kept-file numbers travel with the walk numbers, unchanged.
+    expect(result.totals).toMatchObject({
+      matchedFiles: 3,
+      matchedBytes: 18_874_368,
+      matchedFilesWithoutSize: 0,
+    });
+    // The hint says which numbers are the walk and which are what the filters kept, and
+    // that `matched` and `offset` count folder rows too.
+    const hint = String(result.hint);
+    expect(hint).toContain('whole walk');
+    expect(hint).toContain('matchedFiles');
+    expect(hint).toContain('folder rows');
+    expect(hint).toContain('offset');
+  });
+
+  it('caveats kept rows whose metadata is unconfirmed, and says a missing size is not zero', async () => {
+    mocks.invoke.mockResolvedValue({
+      status: 'ready',
+      folder,
+      entries: [],
+      omissions: [],
+      groups: [],
+      totals: {
+        scanned: 5,
+        matched: 3,
+        files: 4,
+        directories: 1,
+        bytes: 6_292_480,
+        matchedFiles: 2,
+        matchedBytes: 4_194_304,
+        matchedFilesWithoutSize: 1,
+        unknownMetadata: 1,
+        stopped: '',
+        elapsedMs: 3,
+      },
+    });
+    const result = (await run({ tool: 'summarize' })) as { hint?: string };
+    const hint = String(result.hint);
+    expect(hint).toContain('whole walk');
+    expect(hint).toContain('unconfirmed');
+    expect(hint).toContain('not zero');
+    // A summary has no page, so the hint does not talk about `offset` there.
+    expect(hint).not.toContain('offset');
+  });
+
+  it('flags matchedBytes as short of a complete total when kept files report no size, even though every file was kept', async () => {
+    // #219: with no size filter the kept view equals the walk, and the early return went
+    // silent - but one kept file reports no size, so matchedBytes is a sum of the known
+    // sizes, not the folder's total. The caveat must be said on its own, without the
+    // unconfirmed-candidates wording that belongs to unknownMetadata > 0.
+    mocks.invoke.mockResolvedValue({
+      status: 'ready',
+      folder,
+      entries: [image, unknownSize, text],
+      omissions: [],
+      groups: [],
+      totals: {
+        scanned: 3,
+        matched: 3,
+        files: 3,
+        directories: 0,
+        bytes: 1600,
+        matchedFiles: 3,
+        matchedBytes: 1600,
+        matchedFilesWithoutSize: 1,
+        unknownMetadata: 0,
+        stopped: '',
+        elapsedMs: 5,
+      },
+    });
+    const result = (await run()) as { hint?: string };
+    const hint = String(result.hint);
+    expect(hint).toContain('matchedBytes');
+    expect(hint).toContain('not a complete total');
+    expect(hint).toContain('matchedFilesWithoutSize');
+    expect(hint).toContain('not zero');
+    // Nothing here is unconfirmed: the missing-size caveat is not the candidates one.
+    expect(hint).not.toContain('unconfirmed');
+  });
+
+  it('stays quiet when the kept view equals the walk or the build is older', async () => {
+    // No filter ran: every file was kept, and there is nothing to distinguish.
+    mocks.invoke.mockResolvedValue({
+      ...snapshot,
+      totals: {
+        ...totals,
+        matchedFiles: 2,
+        matchedBytes: 1600,
+        matchedFilesWithoutSize: 0,
+        unknownMetadata: 0,
+      },
+    });
+    expect(((await run()) as { hint?: string }).hint).toBeUndefined();
+    // An older build sends no kept-file fields at all: the hint must not invent them.
+    mocks.invoke.mockResolvedValue(snapshot);
+    expect(((await run()) as { hint?: string }).hint).toBeUndefined();
+  });
+
   it('answers a folder as counts when the chat asks for its shape', async () => {
     mocks.invoke.mockResolvedValue({
       status: 'ready',

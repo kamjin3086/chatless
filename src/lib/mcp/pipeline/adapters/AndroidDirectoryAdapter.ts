@@ -33,6 +33,10 @@ type Totals = {
   files: number;
   directories: number;
   bytes: number;
+  /** What the filters kept, narrowed to files; a receipt from before #219 has none of the three. */
+  matchedFiles?: number;
+  matchedBytes?: number;
+  matchedFilesWithoutSize?: number;
   unknownMetadata: number;
   stopped: '' | 'limit' | 'row_limit' | 'time_limit';
   elapsedMs: number;
@@ -283,6 +287,51 @@ function coverageHint(totals: Totals | undefined, mode: 'list' | 'summary') {
   if (totals.stopped === 'limit')
     return `This is a page, not the folder: ${totals.matched} matches so far, and more may follow. Ask for the next page with \`offset\`, read one subfolder at a time with \`under\`, or count the whole folder with android_directory__summarize.`;
   return `The walk stopped early (${totals.stopped}) after ${totals.scanned} entries, so this covers part of the folder. Narrow with \`under\` or filters, or use android_directory__summarize${mode === 'list' ? ', which counts a whole folder within a time budget' : ''}.`;
+}
+
+/**
+ * The walk totals answer "what is in the folder"; the kept-file totals answer "what the filters
+ * kept" (#219), and `matched` counts folder rows too. A model that confuses the two reports the
+ * whole folder as the filtered subset, so the answer says which is which when they diverge.
+ * `matchedBytes` sums reported sizes only, so kept files with no reported size make it short of
+ * a complete total even when every file was kept; that caveat stands apart from the
+ * unconfirmed-candidates one. An older build sends none of the kept-file fields, and then there
+ * is nothing to say.
+ */
+function scopeHint(totals: Totals | undefined, mode: 'list' | 'summary') {
+  if (
+    !totals ||
+    totals.matchedFiles === undefined ||
+    totals.matchedBytes === undefined
+  )
+    return undefined;
+  const withoutSize = totals.matchedFilesWithoutSize ?? 0;
+  // Legacy silence: the kept view is the whole walk - nothing filtered out, nothing
+  // unconfirmed, no kept file missing a size - so there is nothing to say.
+  if (
+    totals.matchedFiles === totals.files &&
+    totals.unknownMetadata === 0 &&
+    withoutSize === 0
+  )
+    return undefined;
+  const parts: string[] = [];
+  if (totals.matchedFiles !== totals.files || totals.unknownMetadata > 0) {
+    parts.push(
+      '`files`/`bytes` count the whole walk; `matchedFiles`/`matchedBytes` count only the files the filters kept.',
+      mode === 'list'
+        ? '`matched` includes folder rows, so `offset` pages through matched rows, folders included.'
+        : '`matched` includes folder rows.',
+    );
+  }
+  if (withoutSize > 0)
+    parts.push(
+      '`matchedBytes` sums reported sizes only, so it is not a complete total: `matchedFilesWithoutSize` kept files report no size, and a missing size is unknown, not zero.',
+    );
+  if (totals.unknownMetadata > 0)
+    parts.push(
+      '`unknownMetadata` kept rows are unconfirmed filter candidates.',
+    );
+  return parts.join(' ');
 }
 
 export class AndroidDirectoryAdapter implements ToolAdapter {
@@ -786,6 +835,10 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       scanned.underArg
         ? `These paths are relative to the folder you scanned with \`under\`: to read, rename or move one, use its full name path from the authorized root. Prefix the listed path with the scanned name path, never a handle.`
         : undefined,
+      numberArg(invocation.args?.offset, 0) > 0
+        ? `This page: files=${entries.length}, folders=${folders.length}. Totals include rows before the offset; only \`entries\` and \`folders\` list this page.`
+        : undefined,
+      scopeHint(totals, 'list'),
       coverageHint(totals, 'list'),
     ]
       .filter(Boolean)
@@ -814,6 +867,9 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
     const totals = (receipt.totals ?? sections[0]?.totals) as
       | Totals
       | undefined;
+    const hint = [scopeHint(totals, 'summary'), coverageHint(totals, 'summary')]
+      .filter(Boolean)
+      .join(' ');
     return {
       ok: true,
       folders: sections.map((section) => ({
@@ -831,7 +887,7 @@ export class AndroidDirectoryAdapter implements ToolAdapter {
       newest: sections[0]?.newest ?? [],
       oldest: sections[0]?.oldest ?? [],
       omissions: sections.flatMap((section) => section.omissions ?? []),
-      hint: coverageHint(totals, 'summary'),
+      hint: hint || undefined,
     };
   }
 
