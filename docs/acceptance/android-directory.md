@@ -46,6 +46,13 @@ from whatever the walk happened to reach, and says "没有子目录" about a fol
 - `summarize` walks the whole folder and returns counts: 1,989 files / 3.69 MB / 8 subfolders, and
   a per-kind table whose every number matched a local recount. It answers "what kinds of files are
   in here" in one call instead of paging for a minute.
+- Filtered answers keep two views side by side (#219): `files`/`bytes` are the whole walk, while
+  `matchedFiles`/`matchedBytes` count only what the filters kept. `matchedBytes` sums reported
+  sizes only, and `matchedFilesWithoutSize` counts kept files whose size is unknown, so a missing
+  size is never read as zero. `matched` counts folder rows too, and a page's `offset` skips those
+  matched rows, folders included. `largest`/`newest`/`oldest` hold kept files only, sorted largest
+  first, newest first and oldest first. Export's own byte count is the filtered set by design: it
+  sums the rows it wrote.
 - `export` writes a listing into 下载 instead of reciting it into the chat. Exporting the same
   1,982 files produced a CSV whose rows matched the source exactly - 0 missing, 0 size mismatches,
   181 of them nested paths - with raw bytes and ISO dates for a spreadsheet to read.

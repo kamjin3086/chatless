@@ -173,6 +173,9 @@ describe('naming one subfolder of an authorized folder', () => {
         files: 19000,
         directories: 1000,
         bytes: 9,
+        matchedFiles: 200,
+        matchedBytes: 9,
+        matchedFilesWithoutSize: 0,
         unknownMetadata: 0,
         stopped: 'row_limit',
         elapsedMs: 8000,
@@ -180,5 +183,7 @@ describe('naming one subfolder of an authorized folder', () => {
     });
     const result = (await call({})) as Record<string, unknown>;
     expect(String(result.hint)).toContain('under');
+    // The stopped hint survives next to the kept-vs-walk sentence, not instead of it.
+    expect(String(result.hint)).toContain('whole walk');
   });
 });
