@@ -2161,6 +2161,8 @@ const enUS: TranslationDict = {
   'conversation.approxPrefix': '',
   'app.about.tagline': 'A focused AI chat client with multi-model support and a knowledge base.',
   'androidAttachmentSheet.title': 'Attachments',
+  'androidAttachmentSheet.needChat':
+    'Open or start a chat from the sidebar to organize photos or choose a folder.',
   'androidAttachments.label': 'Attachments for this chat',
   'androidChat.availableModels': 'Available models',
   'androidChat.back': 'Back',

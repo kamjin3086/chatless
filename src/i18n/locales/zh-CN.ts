@@ -2037,6 +2037,8 @@ const zhCN: TranslationDict = {
   'conversation.approxPrefix': '约 ',
   'app.about.tagline': '一个简洁实用的 AI 对话客户端，支持多模型与知识库。',
   'androidAttachmentSheet.title': '附加内容',
+  'androidAttachmentSheet.needChat':
+    '从侧边栏打开或新建聊天后，才能整理照片或选择文件夹。',
   'androidAttachments.label': '此对话的附件',
   'androidChat.availableModels': '可用模型',
   'androidChat.back': '返回',

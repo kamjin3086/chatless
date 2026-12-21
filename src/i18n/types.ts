@@ -2155,6 +2155,7 @@ export type TranslationKey =
   | 'conversation.approxPrefix'
   | 'app.about.tagline'
   | 'androidAttachmentSheet.title'
+  | 'androidAttachmentSheet.needChat'
   | 'androidAttachments.label'
   | 'androidChat.availableModels'
   | 'androidChat.back'

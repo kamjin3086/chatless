@@ -31,6 +31,7 @@ function selections(
   overrides: Partial<AndroidAttachmentSelections> = {},
 ): AndroidAttachmentSelections {
   return {
+    conversationReady: true,
     photoBatch: { count: null, working: false, failed: false },
     directory: {
       folderName: null,
@@ -55,6 +56,16 @@ function render<P>(component: FunctionComponent<P>, props: P): string {
   return renderToStaticMarkup(
     createElement(component as FunctionComponent<object>, props as object),
   );
+}
+
+/** The markup of the one <button> that renders `needle`, up to its own closing tag. */
+function buttonContaining(html: string, needle: string): string {
+  const part = html
+    .split('<button')
+    .slice(1)
+    .find((chunk) => chunk.includes(needle));
+  expect(part, `no button renders ${needle}`).toBeDefined();
+  return `<button${part!.split('</button>')[0]}`;
 }
 
 describe('native answers reaching the attachment surface', () => {
@@ -190,6 +201,107 @@ describe('attachment sheet on Android', () => {
     const disclosures = render(AndroidAttachmentDisclosures, {});
     expect(disclosures).toContain(zh('androidPhotos.disclosure'));
     expect(disclosures).toContain(zh('androidDirectory.disclosure'));
+  });
+});
+
+/**
+ * The batch and folder selections are keyed by conversation id in the native layer, so
+ * with no chat open their rows must say why they cannot run instead of closing as a
+ * silent no-op. Single photos are a JS draft and stay available before any chat.
+ */
+describe('the attachment sheet before a chat exists', () => {
+  function actions(overrides: Partial<AndroidAttachmentSelections> = {}) {
+    return render(AndroidAttachmentActions, {
+      selections: selections(overrides),
+      onCapturePhoto: noop,
+      onPickPhoto: noop,
+      onAction: (action: () => void) => action(),
+    });
+  }
+
+  it('keeps the batch and folder choices visible as disabled buttons and says why', () => {
+    const html = actions({ conversationReady: false });
+    // The choices stay visible, so the user sees what exists behind the note.
+    expect(html).toContain(zh('androidPhotos.batchPick'));
+    expect(html).toContain(zh('androidDirectory.choose'));
+    // They are real disabled buttons, not tappable rows that close as a no-op.
+    expect(buttonContaining(html, zh('androidPhotos.batchPick'))).toContain(
+      'disabled',
+    );
+    expect(buttonContaining(html, zh('androidDirectory.choose'))).toContain(
+      'disabled',
+    );
+    // One visible note next to them explains how to make them work.
+    expect(html).toContain(zh('androidAttachmentSheet.needChat'));
+  });
+
+  it('leaves the single-photo rows enabled before a chat exists', () => {
+    const html = actions({ conversationReady: false });
+    expect(buttonContaining(html, zh('androidPhoto.capture'))).not.toContain(
+      'disabled',
+    );
+    expect(buttonContaining(html, zh('androidPhoto.pick'))).not.toContain(
+      'disabled',
+    );
+  });
+
+  it('shows no note and no disabled picker row once a chat exists', () => {
+    const html = actions();
+    expect(html).not.toContain(zh('androidAttachmentSheet.needChat'));
+    expect(buttonContaining(html, zh('androidPhotos.batchPick'))).not.toContain(
+      'disabled',
+    );
+    expect(buttonContaining(html, zh('androidDirectory.choose'))).not.toContain(
+      'disabled',
+    );
+  });
+
+  it('keeps the busy rules on every row', () => {
+    const photoBusy = actions({
+      photoBatch: { count: null, working: true, failed: false },
+    });
+    expect(buttonContaining(photoBusy, zh('androidPhoto.capture'))).toContain(
+      'disabled',
+    );
+    expect(buttonContaining(photoBusy, zh('androidPhoto.pick'))).toContain(
+      'disabled',
+    );
+    expect(
+      buttonContaining(photoBusy, zh('androidPhotos.batchPick')),
+    ).toContain('disabled');
+    expect(
+      buttonContaining(photoBusy, zh('androidDirectory.choose')),
+    ).not.toContain('disabled');
+
+    // The composer-side busy flag (a reply in flight) still disables the photo rows.
+    const disabledByAnswer = render(AndroidAttachmentActions, {
+      selections: selections(),
+      photoActionsDisabled: true,
+      onCapturePhoto: noop,
+      onPickPhoto: noop,
+      onAction: (action: () => void) => action(),
+    });
+    expect(
+      buttonContaining(disabledByAnswer, zh('androidPhoto.capture')),
+    ).toContain('disabled');
+    expect(
+      buttonContaining(disabledByAnswer, zh('androidPhoto.pick')),
+    ).toContain('disabled');
+
+    const folderWorking = actions({
+      directory: {
+        folderName: null,
+        working: true,
+        failed: false,
+        revoked: false,
+      },
+    });
+    expect(
+      buttonContaining(folderWorking, zh('androidDirectory.choose')),
+    ).toContain('disabled');
+    expect(
+      buttonContaining(folderWorking, zh('androidPhoto.capture')),
+    ).not.toContain('disabled');
   });
 });
 

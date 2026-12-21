@@ -42,7 +42,7 @@ const harness = vi.hoisted(() => ({
   cursor: 0,
   dirty: false,
   pending: [] as Array<() => void>,
-  conversationId: 'conv-a',
+  conversationId: 'conv-a' as string | undefined,
 }));
 
 vi.mock('react', () => {
@@ -183,6 +183,34 @@ function setup() {
   render();
   return { render, flush };
 }
+
+describe('conversation readiness', () => {
+  it('reports readiness from the same conversation id the pick guards use', async () => {
+    harness.conversationId = undefined;
+    const { render, flush } = setup();
+    const before = await flush();
+    expect(before.conversationReady).toBe(false);
+
+    harness.conversationId = 'conv-a';
+    render();
+    const after = await flush();
+    expect(after.conversationReady).toBe(true);
+  });
+
+  it('keeps the native pickers silent while no conversation exists', async () => {
+    harness.conversationId = undefined;
+    const { flush } = setup();
+    const started = await flush();
+
+    started.pickPhotoBatch();
+    started.pickDirectory();
+    const after = await flush();
+
+    expect(photoApi.pickAndroidPhotoBatch).not.toHaveBeenCalled();
+    expect(directoryApi.pickAndroidDirectory).not.toHaveBeenCalled();
+    expect(after.conversationReady).toBe(false);
+  });
+});
 
 describe('the roots list after a folder pick', () => {
   it('re-reads the authorized roots when the pick comes back ready', async () => {

@@ -37,6 +37,13 @@ export type AndroidDirectoryState = {
 };
 
 export type AndroidAttachmentSelections = {
+  /**
+   * Whether a conversation exists for this sheet. The batch and folder selections are
+   * keyed by conversation id in the native layer, and every pick guard here returns
+   * silently without one, so the sheet disables those rows and says how to start a chat
+   * while this is false. Single photos are a JS draft and do not depend on it.
+   */
+  conversationReady: boolean;
   photoBatch: AndroidPhotoBatchState;
   directory: AndroidDirectoryState;
   /**
@@ -328,6 +335,7 @@ export function useAndroidAttachmentSelections(
   );
 
   return {
+    conversationReady: Boolean(conversationId),
     photoBatch,
     directory,
     roots,
