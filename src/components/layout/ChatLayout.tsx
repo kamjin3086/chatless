@@ -300,9 +300,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
       const store = useConversationAttachmentStore.getState();
       store.registerWorkspace(path);
       setGrouping('workspace');
-      setActiveFilter(store.archivedWorkspaces[path] ? 'archived' : 'recent');
+      const archived = Boolean(store.archivedWorkspaces[path]);
+      setActiveFilter(archived ? 'archived' : 'recent');
       handleClearSearch();
       useChatStore.getState().selectWorkspaceForNewConversation(path);
+      // Picking a directory means "start working here": create the first
+      // conversation right away instead of making the user press New
+      // conversation as a second step. Archived workspaces refuse new
+      // conversations until restored, so there the pick only selects it.
+      if (!archived) await handleNewChat(path);
     } catch {
       toast.error(t('chatSidebar.openWorkspaceFailed'));
     } finally {
