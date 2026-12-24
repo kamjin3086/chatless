@@ -18,7 +18,6 @@ import {
   panelItemActiveClass,
   panelFooterClass,
   calcPanelPosition,
-  panelWidth,
 } from './input/panel-styles';
 
 interface SlashPromptPanelProps {
@@ -57,7 +56,7 @@ export function SlashPromptPanel({ open, onOpenChange, onSelect, anchorRef, quer
       }
       
       const el = anchorRef?.current;
-      setPos(calcPanelPosition(el as HTMLElement | null, panelWidth.lg));
+      setPos(calcPanelPosition(el as HTMLElement | null));
     }
   }, [open, anchorRef, prompts.length, loadFromDatabase]);
 

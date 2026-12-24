@@ -1000,6 +1000,20 @@ html:not(.glass-ui).dark .composer-box {
   background-color: color-mix(in srgb, var(--app-paper) 88%, #000) !important;
 }
 
+/* Composer mention panels and their quick-select popover keep a solid fill in
+   every theme. The glass sheet strips translucent background tokens
+   (bg-white/100 & friends) to transparent, and under simple-ui even plain
+   .bg-white, which left these overlays see-through over the conversation
+   behind them. A dedicated class is in no strip list, so this is the only
+   background declaration that reaches them. */
+.composer-panel-surface {
+  background-color: #ffffff;
+}
+
+html.dark .composer-panel-surface {
+  background-color: #0f172a;
+}
+
 html:not(.glass-ui).simple-ui:not(.dark):not(.page-paper) .bg-white:not(.glass-switch-knob),
 html:not(.glass-ui).simple-ui:not(.dark):not(.page-paper) [class~="bg-white/95"],
 html:not(.glass-ui).simple-ui:not(.dark):not(.page-paper) [class~="bg-white/90"] {

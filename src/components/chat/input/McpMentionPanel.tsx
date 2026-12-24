@@ -16,7 +16,6 @@ import {
   panelItemActiveClass,
   panelItemClass,
   panelListClass,
-  panelWidth,
 } from './panel-styles';
 
 interface McpMentionPanelProps {
@@ -45,7 +44,7 @@ export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSel
 
   useEffect(() => {
     let stale = false;
-    setPos(calcPanelPosition(anchorRef.current, panelWidth.md));
+    setPos(calcPanelPosition(anchorRef.current));
     Promise.all([getEnabledConfiguredServers(), getConnectedServers(), getGlobalEnabledServers()])
       .then(([configured, connected, enabled]) => {
         if (!stale) setServers(configured.map((name) => ({ kind: 'server', name, connected: connected.includes(name), allowed: enabled.includes(name) })));

@@ -9,8 +9,11 @@
 export const panelContainerClass = [
   // 基础
   "glass-overlay flex flex-col rounded-xl border overflow-hidden",
-  // 背景
-  "bg-white/100 dark:bg-slate-900/95 backdrop-blur-sm",
+  // Solid fill in every theme: the glass sheet strips translucent tokens
+  // (bg-white/100 & friends) and, under simple-ui, plain .bg-white to
+  // transparent, which left this panel see-through over the conversation
+  // behind it. `composer-panel-surface` (globals.css) is in no strip list.
+  "composer-panel-surface",
   // 边框和阴影
   "border-slate-200 dark:border-slate-700",
   "shadow-xl shadow-slate-200/50 dark:shadow-black/30",
@@ -67,22 +70,17 @@ export const panelFooterClass = [
   "text-[11px] text-slate-500 dark:text-slate-400",
 ].join(" ");
 
-// 面板宽度配置
-export const panelWidth = {
-  sm: 280,
-  md: 360,
-  lg: 440,
-};
-
 export function composerPanelPosition(
   anchor: Pick<DOMRectReadOnly, 'left' | 'width' | 'top' | 'bottom'>,
   viewportWidth: number,
   viewportHeight: number,
-  preferredWidth: number,
 ) {
   const gap = 8;
-  const width = Math.max(0, Math.min(preferredWidth, viewportWidth - 2 * gap));
-  const left = Math.max(gap, Math.min(anchor.left + (anchor.width - width) / 2, viewportWidth - width - gap));
+  // The panel spans the composer that triggered it: a fixed-width sheet
+  // centered over the input read as a layout bug, and the composer's own
+  // width keeps long entries readable and easy to select.
+  const width = Math.max(0, Math.min(anchor.width, viewportWidth - 2 * gap));
+  const left = Math.max(gap, Math.min(anchor.left, viewportWidth - width - gap));
   const above = anchor.top - 2 * gap;
   const below = viewportHeight - anchor.bottom - 2 * gap;
   const openAbove = above >= 360 || above >= below;
@@ -93,7 +91,7 @@ export function composerPanelPosition(
   };
 }
 
-export function calcPanelPosition(anchor: HTMLElement | null, preferredWidth = panelWidth.md) {
-  return anchor ? composerPanelPosition(anchor.getBoundingClientRect(), window.innerWidth, window.innerHeight, preferredWidth) : null;
+export function calcPanelPosition(anchor: HTMLElement | null) {
+  return anchor ? composerPanelPosition(anchor.getBoundingClientRect(), window.innerWidth, window.innerHeight) : null;
 }
 

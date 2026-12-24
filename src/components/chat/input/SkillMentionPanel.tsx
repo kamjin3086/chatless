@@ -19,7 +19,6 @@ import {
   panelItemActiveClass,
   panelFooterClass,
   calcPanelPosition,
-  panelWidth,
 } from './panel-styles';
 
 interface SkillMentionPanelProps {
@@ -85,7 +84,7 @@ export function SkillMentionPanel({
     if (!open) return;
     
     const el = anchorRef.current;
-    setPos(calcPanelPosition(el, panelWidth.md));
+    setPos(calcPanelPosition(el));
     
     const onKey = (e: KeyboardEvent) => {
       if (!open || isImeComposition(e) || e.target !== anchorRef.current) return;
