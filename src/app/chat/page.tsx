@@ -25,6 +25,10 @@ import { useScrollManagement } from '@/hooks/useScrollManagement';
 import type { ModelParameterPatch } from '@/types/model-params';
 import { ModelParametersService } from '@/lib/model-parameters';
 import { resolveChatSetupState } from '@/lib/chat/resolveChatSetupState';
+import {
+  positionConversationAtBottom as pinConversationToBottom,
+  PIN_RETRY_MS,
+} from '@/lib/chat/conversationScroll';
 
 type StoreMessage = any;
 
@@ -215,36 +219,43 @@ export default function ChatPage() {
       );
     }
   };
-  // Pin the container to its true bottom. Virtuoso fills in real item
-  // heights while items render, so scrollHeight keeps growing for a few
-  // frames; retry until the position stops drifting, or the pin lands on an
-  // intermediate estimate instead of the bottom.
-  const pinConversationBottom = (retries: number) => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
-    const max = Math.max(0, container.scrollHeight - container.clientHeight);
-    if (Math.abs(container.scrollTop - max) <= 2) return;
-    container.scrollTo({ top: max, behavior: 'auto' });
-    if (retries > 0)
-      window.setTimeout(() => pinConversationBottom(retries - 1), 60);
-  };
+  // The pin retries through setTimeout; keep the pending timer cancellable so
+  // a stale chain cannot scroll a conversation the user already left.
+  const pinTimerRef = useRef<number | null>(null);
+  const clearPinTimer = useCallback(() => {
+    if (pinTimerRef.current !== null) {
+      window.clearTimeout(pinTimerRef.current);
+      pinTimerRef.current = null;
+    }
+  }, []);
+  const schedulePin = useCallback(
+    (fn: () => void) => {
+      clearPinTimer();
+      pinTimerRef.current = window.setTimeout(fn, PIN_RETRY_MS);
+    },
+    [clearPinTimer],
+  );
 
   // Opening or switching a conversation lands on the bottom of the thread.
-  // Returns false when there is nothing to position yet (empty conversation).
-  const positionConversationAtBottom = () => {
-    const msgs = (currentConversation?.messages as Message[] | undefined) || [];
-    if (msgs.length === 0) return false;
-    const lastId = msgs[msgs.length - 1]?.id;
-    if (lastId && scrollToMessageRef.current)
-      scrollToMessageRef.current(lastId);
-    pinConversationBottom(10);
-    return true;
-  };
+  // Returns false when there is nothing to position yet, so the caller keeps
+  // the conversation un-anchored and retries instead of trusting a skip.
+  const positionConversationAtBottom = () =>
+    pinConversationToBottom({
+      messageIds: (
+        (currentConversation?.messages as Message[] | undefined) || []
+      ).map((m) => m.id),
+      scrollToMessage: scrollToMessageRef.current,
+      getTarget: () => scrollContainerRef.current,
+      onRetry: schedulePin,
+    });
 
   const initialAnchoredRef = useRef(false);
   useEffect(() => {
     initialAnchoredRef.current = false;
-  }, [currentConversationId]);
+    clearPinTimer();
+  }, [currentConversationId, clearPinTimer]);
+
+  useEffect(() => clearPinTimer, [clearPinTimer]);
 
   useEffect(() => {
     if (initialAnchoredRef.current) return;
@@ -454,13 +465,6 @@ export default function ChatPage() {
                   scrollParent={scrollParent}
                   onRegisterScrollToMessage={registerScrollToMessage}
                   shouldFollowOutput={shouldFollowOutput}
-                  initialTopMostItemIndex={(() => {
-                    const msgs = liveMessages;
-                    const idx = [...msgs]
-                      .map((m) => m.role)
-                      .lastIndexOf('user');
-                    return idx >= 0 ? idx : (undefined as any);
-                  })()}
                 />
               )}
               {/* managedEndRef 已由组件内部渲染，无需此处额外 div */}

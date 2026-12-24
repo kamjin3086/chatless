@@ -35,7 +35,11 @@ interface ChatMessageListProps {
   scrollParent?: HTMLDivElement | null;
   /** 注册一个按消息ID滚动的API，便于父组件实现"跳转到具体消息" */
   onRegisterScrollToMessage?: (fn: (id: string) => void) => void;
-  /** 首次挂载时的初始可视区域顶端索引（用于快速定位） */
+  /**
+   * 首次挂载时的初始可视区域顶端索引（用于快速定位）。
+   * 未指定时锚定到最后一个渲染项：打开会话即底部是产品策略，
+   * 按消息级索引传值会在版本分组时指错渲染项。
+   */
   initialTopMostItemIndex?: number;
   /** 是否应该自动滚动到底部（由父组件的滚动管理逻辑控制） */
   shouldFollowOutput?: boolean;
@@ -132,7 +136,7 @@ export function ChatMessageList({
         increaseViewportBy={400}
         followOutput={shouldFollowOutput ? 'auto' : false}
         alignToBottom={shouldFollowOutput}
-        initialTopMostItemIndex={typeof initialTopMostItemIndex === 'number' ? initialTopMostItemIndex : undefined}
+        initialTopMostItemIndex={typeof initialTopMostItemIndex === 'number' ? initialTopMostItemIndex : Math.max(0, renderItems.length - 1)}
         computeItemKey={(index, item) => item.type === 'group' ? `group-${(item.message as any).version_group_id}` : item.message.id}
         itemContent={(index: number, item: typeof renderItems[0]) => {
           const message = item.message;
