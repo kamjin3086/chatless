@@ -2,7 +2,7 @@
 
 [中文](CONTRIBUTING.md) | English
 
-For installation and usage, see the [project README](README_EN.md).
+For installation and usage, see the [project README](README_EN.md). The index of repo documentation lives at [docs/README.md](docs/README.md) (live documents, frozen snapshots, and user-facing docs); agent-collaboration conventions are in [AGENTS.md](AGENTS.md).
 
 ## Collaboration language
 

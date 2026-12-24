@@ -14,7 +14,7 @@
   <img alt="Downloads" src="https://img.shields.io/github/downloads/kamjin3086/chatless/total?style=flat&logo=download&color=blue&labelColor=2d333b" />
   <img alt="Stars" src="https://img.shields.io/github/stars/kamjin3086/chatless?style=flat&logo=github&color=yellow&labelColor=2d333b" />
   <br/>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-purple?style=flat&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJBMTAgMTAgMCAwIDAgMiAxMmMwIDQuNDIgMi44NyA4LjE3IDYuODQgOS41LjUuMDguNjYtLjIzLjY2LS41di0xLjY5Yy0yLjc3LjYtMy4zNi0xLjM0LTMuMzYtMS4zNEMxMC4xNSAxNyA5LjUgMTYuNzEgOS41IDE2LjcxYy0uOTEtLjYyLjA3LS42LjA3LS42IDEgLjA3IDEuNTMgMS4wMyAxLjUzIDEuMDMuODcgMS41MiAyLjM0IDEuMDcgMi45MS44My4wOS0uNjUuMzUtMS4wNy42NC0xLjMxLTIuMjItLjI1LTQuNTUtMS4xMS00LjU1LTQuOTIgMC0xLjExLjM4LTIgMS4wMy0yLjcxLS4xLS4yNS0uNDUtMS4yOS4xLTIuNjQgMCAwIC44NC0uMjcgMi43NSAxLjAyLjc5LS4yMiAxLjY1LS4zMyAyLjUtLjMzLjg1IDAgMS43MS4xMSAyLjUuMzMgMS45MS0xLjI5IDIuNzUtMS4wMiAyLjc1LTEuMDIuNTUgMS4zNS4yIDIuMzkuMSAyLjY0LjY1LjcxIDEuMDMgMS42IDEuMDMgMi43MSAwIDMuODItMi4zNCA0LjY2LTQuNTcgNC45MS4zNi4zMS42OSAxLjIuNjkgMi40NXYzLjU0YzAgLjI3LjE2LjU5LjY3LjVBMTAuMDAxIDEwLjAwMSAwIDAgMCAyMiAxMkExMCAxMCAwIDAgMCAxMiAyIi8+PC9zdmc+&labelColor=2d333b" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-purple?style=flat&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJBMTAgMTAgMCAwIDAgMiAxMmMwIDQuNDIgMi44NyA4LjE3IDYuODQgOS41LjUuMDguNjYtLjIzLjY2LS41di0xLjY5Yy0yLjc3LjYtMy4zNi0xLjM0LTMuMzYtMS4zNEMxMC4xNSAxNyA5LjUgMTYuNzEgOS41IDE2LjcxYy0uOTEtLjYyLjA3LS42LjA3LS42IDEgLjA3IDEuNTMgMS4wMyAxLjUzIDEuMDMuODcgMS41MiAyLjM0IDEuMDcgMi45MS44My4wOS0uNjUuMzUtMS4wNy42NC0xLjMxLTIuMjItLjI1LTQuNTUtMS4xMS00LjU1LTQuOTIgMC0xLjExLjM4LTIgMS4wMy0yLjcxLS4xLS4yNS0uNDUtMS4yOS4xLTIuNjQgMCAwIC44NC0uMjcgMi43NSAxLjAyLjc5LS4yMiAxLjY1LS4zMyAyLjUtLjMzLjg1IDAgMS43MS4xMSAyLjUuMzMgMS45MS0xLjI5IDIuNzUtMS4wMiAyLjc1LTEuMDIuNTUgMS4zNS4yIDIuMzkuMSAyLjY0LjY1LjcxIDEuMDMgMS42IDEuMDMgMi43MSAwIDMuODItMi4zNCA0LjY2LTQuNTcgNC45MS4zNi4zMS42OSAxLjIuNjkgMi40NXYzLjU0YzAgLjI3LjE2LjU5LjY3LjVBMTAuMDAxIDEwLjAwMSAwIDAgMCAyMiAxMkExMCAxMCAwIDAgMCAxMiAyIi8+PC9zdmc+&labelColor=2d333b" />
 </p>
 
 
@@ -26,17 +26,19 @@
 
 ## 项目简介
 
-chatless 是一个桌面 AI 聊天客户端，支持接入多种云端 AI 服务（OpenAI、Anthropic、DeepSeek 等）或本地模型（Ollama、LM Studio）。数据完全存储在本地，支持文档解析与向量检索（RAG）。
+chatless 是一个桌面 AI 聊天客户端，支持接入多种云端 AI 服务（OpenAI、Anthropic、DeepSeek 等）或本地模型（Ollama、LM Studio）。数据完全存储在本地，支持文档解析与向量检索（RAG），并内置 agent 运行时与技能系统，让模型能自主处理文件、知识与轻量编码任务。
 
 **主要特性：**
 
 - 多 AI 提供商支持 - 云端服务与本地模型
+- Agent 运行时 - 模型自主处理文件、知识与轻量编码任务
+- 技能系统 - 以操作指南扩展模型能力；内置技能随应用更新，也可安装自己的技能
 - 文档解析 - 支持 PDF、Word、Markdown 格式
 - 图片分析 - 支持 Vision 模型进行图像理解
 - 本地 RAG 知识库 - 向量检索提升回答准确性
 - MCP 协议集成 - 扩展第三方工具能力
 - Prompt 管理 - 快速复用常用提示词
-- WebDAV 同步（Prompts）- 多设备同步提示词（JSON-Chunk）
+- WebDAV 同步 - 多设备同步提示词、技能、提供商配置与设置（API 密钥除外）
 - 数据本地存储 - 保护用户隐私
 
 ## 界面预览
@@ -56,6 +58,7 @@ chatless 是一个桌面 AI 聊天客户端，支持接入多种云端 AI 服务
 - **Windows** - `.exe` 或 `.msi` 安装包
 - **macOS** - 根据处理器选择 `aarch64`（Apple Silicon）或 `x64`（Intel）版本
 - **Linux** - `.deb`、`.rpm` 或 `.AppImage` 格式
+- **Android** - `.apk`（预览版，arm64）
 
 > 详细安装步骤请参考 [安装指南](INSTALLATION_INSTRUCTIONS.md)
 
@@ -66,12 +69,13 @@ chatless 是一个桌面 AI 聊天客户端，支持接入多种云端 AI 服务
 3. （可选）配置 Ollama 使用本地模型
 4. 开始对话
 
-### WebDAV 同步（Prompts）
+### WebDAV 同步
 
 在 `设置 → 同步` 中配置 WebDAV：
 
-- 远端目录结构：`{basePath}/prompts/data/{id}.json` 与 `.../metadata.json`
-- 删除策略：不直接删除远端文件，使用 `deleted_at` tombstone 同步
+- 同步范围：提示词、技能、模型提供商与设置；API 密钥不参与同步，留在本机
+- 远端目录结构：`{basePath}/<类型>/data/{id}.json` 与同目录的 `metadata.json`
+- 删除策略：不直接删除远端文件；提示词与技能用 `deleted_at` tombstone，提供商删除仅隐藏条目，设置不支持删除
 
 > 完整使用说明请访问 [使用文档](https://kamjin3086.github.io/chatless/docs)
 

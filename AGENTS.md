@@ -1,7 +1,7 @@
 # Chatless
 
-Tauri + Next.js desktop AI chat application: local-first, multi-provider, with an agent
-runtime for files, knowledge and light coding tasks.
+Tauri + Next.js desktop and Android (preview) AI chat application: local-first,
+multi-provider, with an agent runtime for files, knowledge and light coding tasks.
 
 ## Before changing anything
 

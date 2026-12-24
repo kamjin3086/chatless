@@ -2,7 +2,7 @@
 
 中文 | [English](CONTRIBUTING_EN.md)
 
-感谢您对 chatless 项目的关注！我们欢迎所有形式的贡献。安装和使用说明请查看[项目主页](README.md)。
+感谢您对 chatless 项目的关注！我们欢迎所有形式的贡献。安装和使用说明请查看[项目主页](README.md)。仓库文档的索引在 [docs/README.md](docs/README.md)（区分 live、frozen 快照与用户文档），AI 协作约定见 [AGENTS.md](AGENTS.md)。
 
 ## 🌐 协作语言（English by default）
 
