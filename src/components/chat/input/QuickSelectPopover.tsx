@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/useTranslation";
+import { panelContainerClass, composerPanelPosition } from "./panel-styles";
 
 export interface QuickSelectOption {
   id: string;
@@ -54,6 +55,9 @@ interface QuickSelectPopoverProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   anchorEl: HTMLElement | null;
+  /** Width anchor for the sheet: the composer input box, so the popover spans
+   *  the same width as the mention panels instead of a narrow fixed sheet. */
+  widthAnchorEl?: HTMLElement | null;
   options: QuickSelectOption[];
   selectedId?: string;
   onSelect: (id: string) => void;
@@ -66,6 +70,7 @@ export function QuickSelectPopover({
   open,
   onOpenChange,
   anchorEl,
+  widthAnchorEl,
   options,
   selectedId,
   onSelect,
@@ -74,7 +79,7 @@ export function QuickSelectPopover({
   accentColor = "slate",
 }: QuickSelectPopoverProps) {
   const t = useTranslation();
-  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [pos, setPos] = useState<ReturnType<typeof composerPanelPosition> | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const theme = colorThemes[accentColor];
 
@@ -85,12 +90,9 @@ export function QuickSelectPopover({
       return;
     }
 
-    const rect = anchorEl.getBoundingClientRect();
-    setPos({
-      left: rect.left,
-      bottom: window.innerHeight - rect.top + 4,
-    });
-  }, [open, anchorEl]);
+    const rect = (widthAnchorEl ?? anchorEl).getBoundingClientRect();
+    setPos(composerPanelPosition(rect, window.innerWidth, window.innerHeight));
+  }, [open, anchorEl, widthAnchorEl]);
 
   // 点击外部关闭
   useEffect(() => {
@@ -123,19 +125,10 @@ export function QuickSelectPopover({
       ref={panelRef}
       style={{
         position: "fixed",
-        left: pos.left,
-        bottom: pos.bottom,
-        minWidth: 180,
-        maxWidth: 280,
+        ...pos,
         zIndex: 9999,
       }}
-      className={cn(
-        "rounded-xl border overflow-hidden glass-overlay",
-        "composer-panel-surface",
-        "border-slate-200 dark:border-slate-700",
-        "shadow-xl shadow-slate-200/50 dark:shadow-black/30",
-        "animate-in fade-in-0 slide-in-from-bottom-2 duration-150"
-      )}
+      className={panelContainerClass}
     >
       {/* 标题 */}
       {title && (

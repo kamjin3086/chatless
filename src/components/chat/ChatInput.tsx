@@ -1414,6 +1414,7 @@ export function ChatInput({
       {/* 已启用能力标签条 */}
       <ActiveCapabilitiesBar
         // 状态栏仅展示“附加内容”，搜索/MCP 入口在输入框按钮处
+        widthAnchorEl={textareaRef.current}
         webSearchEnabled={false}
         selectedKnowledgeBase={selectedKnowledgeBase}
         availableKnowledgeBases={knowledgeBaseOptions}

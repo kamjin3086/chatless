@@ -30,6 +30,8 @@ interface ActiveCapabilitiesBarProps {
   availableKnowledgeBases?: QuickSelectOption[];
   onRemoveKnowledgeBase?: () => void;
   onSelectKnowledgeBase?: (id: string) => void;
+  /** Width anchor for the knowledge-base popover: the composer input box. */
+  widthAnchorEl?: HTMLElement | null;
   
   // MCP Servers
   enabledMcpServers?: string[];
@@ -56,6 +58,7 @@ export function ActiveCapabilitiesBar({
   availableKnowledgeBases = [],
   onRemoveKnowledgeBase,
   onSelectKnowledgeBase,
+  widthAnchorEl,
   enabledMcpServers = [],
   onClickMcp,
   workingDir,
@@ -205,6 +208,7 @@ export function ActiveCapabilitiesBar({
         open={knowledgeBasePopoverOpen}
         onOpenChange={setKnowledgeBasePopoverOpen}
         anchorEl={knowledgeBaseRef.current}
+        widthAnchorEl={widthAnchorEl}
         options={availableKnowledgeBases}
         selectedId={selectedKnowledgeBase?.id}
         onSelect={(id) => onSelectKnowledgeBase?.(id)}
