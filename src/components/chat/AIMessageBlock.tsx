@@ -15,7 +15,7 @@ import Fullscreen from 'yet-another-react-lightbox/plugins/fullscreen';
 // 顶部下载改用自定义按钮 + downloadService
 import 'yet-another-react-lightbox/styles.css';
 import { downloadService } from '@/lib/utils/downloadService';
-import { Download as DownloadIcon, Maximize2, Copy as CopyIcon } from 'lucide-react';
+import { Download as DownloadIcon, Maximize2, Copy as CopyIcon, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { extractFileChangesFromToolCards } from '@/lib/chat/extractFileChangesFromToolCards';
 import { toast } from '@/components/ui/sonner';
@@ -311,6 +311,53 @@ export function AIMessageBlock({
     return result;
   }, [mixedSegments]);
 
+  // Turn-level summary row: fold this turn's intermediate process (tool cards +
+  // think segments) behind one row; every card/bar remains individually
+  // expandable inside. Text and image segments stay outside the fold.
+  const intermediate = useMemo(() => {
+    const hidden = new Set<number>();
+    let tools = 0;
+    let thinkSeconds = 0;
+    groupedSegments.forEach((group, gIdx) => {
+      if (group.type === 'cardGroup') {
+        tools += group.cards.length;
+        hidden.add(gIdx);
+        return;
+      }
+      if (group.seg?.type === 'think') {
+        const d = Number(group.seg.duration);
+        if (Number.isFinite(d) && d > 0) thinkSeconds += Math.round(d);
+        hidden.add(gIdx);
+      }
+    });
+    return { hidden, tools, thinkSeconds };
+  }, [groupedSegments]);
+
+  // Open while the turn is still streaming so progress stays visible; fold once
+  // the reply completes, unless the reader has taken manual control of the row.
+  const [turnProcessOpen, setTurnProcessOpen] = useState(isStreaming);
+  const [turnProcessManual, setTurnProcessManual] = useState(false);
+  const wasStreamingRef = useRef(isStreaming);
+  useEffect(() => {
+    const was = wasStreamingRef.current;
+    wasStreamingRef.current = isStreaming;
+    if (was && !isStreaming && !turnProcessManual) setTurnProcessOpen(false);
+  }, [isStreaming, turnProcessManual]);
+
+  const turnProcessSummary = useMemo(() => {
+    const seconds = intermediate.thinkSeconds > 0
+      ? intermediate.thinkSeconds
+      : thinkingDuration && thinkingDuration > 0 ? Math.floor(thinkingDuration) : 0;
+    const parts: string[] = [];
+    if (intermediate.tools > 0) {
+      parts.push(t('chatMessage.turnToolCount').replace('{count}', String(intermediate.tools)));
+    }
+    if (seconds > 0) {
+      parts.push(t('chatMessage.turnThinkSeconds').replace('{seconds}', String(seconds)));
+    }
+    return parts.length > 0 ? parts.join(' · ') : t('chatMessage.turnProcess');
+  }, [intermediate, thinkingDuration, t]);
+
   // 将所有图片段聚合，避免把长段文本割裂
   const images = useMemo(() => {
     const src: any[] = Array.isArray(viewModel?.items) ? (viewModel?.items) : (Array.isArray(segments) ? (segments as any[]) : []);
@@ -420,7 +467,21 @@ export function AIMessageBlock({
         <div className="relative min-w-0 max-w-full w-full">
           {groupedSegments.length > 0 ? (
             <div className="flex flex-col gap-1.5">
+              {intermediate.hidden.size > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={turnProcessOpen}
+                  onClick={() => { setTurnProcessManual(true); setTurnProcessOpen((v) => !v); }}
+                  className="inline-flex w-fit max-w-full items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs text-slate-500 transition-colors hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  <ChevronRight className={`size-3 shrink-0 transition-transform ${turnProcessOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
+                  <span className="truncate">{turnProcessSummary}</span>
+                </button>
+              )}
               {groupedSegments.map((group, gIdx) => {
+                // Collapsed: the row hides tool calls and think segments for the
+                // whole turn; reply text and images stay visible.
+                if (!turnProcessOpen && intermediate.hidden.has(gIdx)) return null;
                 // 渲染工具卡片组（连续的卡片会被分组折叠）
                 if (group.type === 'cardGroup') {
                   return (

@@ -122,7 +122,10 @@ describe('AIMessageBlock keeps visible text after tool cards', () => {
 
   it('keeps whitespace-only text from splitting the card group and still renders the short answer', () => {
     const answer = '短答案：42。';
+    // A completed message folds the turn process by default; the grouping under
+    // test is observable while the turn is still streaming.
     const html = renderBlock('zh', {
+      isStreaming: true,
       segments: [
         { kind: 'text', text: '' },
         card('card-1'),
@@ -134,6 +137,27 @@ describe('AIMessageBlock keeps visible text after tool cards', () => {
     expect(html).toContain('data-tool-group="2"');
     expect(html).toContain('card-1,card-2');
     expect(html).toContain(answer);
+  });
+
+  it('folds the turn process behind a summary row once the reply completes', () => {
+    const html = renderBlock('zh', {
+      segments: [
+        card('card-1'),
+        card('card-2'),
+        { kind: 'text', text: '答案是42。' },
+      ],
+    });
+    expect(html).toContain('2 次工具调用');
+    expect(html).not.toContain('data-tool-group=');
+    expect(html).toContain('答案是42。');
+  });
+
+  it('keeps the turn process open while the reply is still streaming', () => {
+    const html = renderBlock('zh', {
+      isStreaming: true,
+      segments: [card('card-1'), { kind: 'text', text: '' }],
+    });
+    expect(html).toContain('data-tool-group="1"');
   });
 
   it('renders an answer that opens with a Chinese transition phrase', () => {
