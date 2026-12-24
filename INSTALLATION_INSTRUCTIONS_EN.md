@@ -19,6 +19,9 @@ Choose your operating system and click the corresponding link to download the la
 - **Ubuntu/Debian**: [Chatless_x.x.x_amd64.deb](https://github.com/kamjin3086/chatless/releases/latest)
 - **Universal**: [Chatless-x.x.x-x86_64.AppImage](https://github.com/kamjin3086/chatless/releases/latest)
 
+### Android
+- **Preview**: [Chatless_x.x.x_android_arm64-v8a_preview.apk](https://github.com/kamjin3086/chatless/releases/latest) - arm64 devices only
+
 ---
 
 ## Installation Steps
@@ -44,6 +47,11 @@ Choose your operating system and click the corresponding link to download the la
    - RPM: `sudo dnf install Chatless-*.rpm`
    - DEB: `sudo dpkg -i Chatless_*.deb`
    - AppImage: `chmod +x Chatless-*.AppImage` then double-click to run
+
+### Android (Preview)
+1. Download the .apk file (arm64 devices only)
+2. Allow installing apps from "unknown sources" in system settings
+3. Tap the .apk to complete installation
 
 ---
 

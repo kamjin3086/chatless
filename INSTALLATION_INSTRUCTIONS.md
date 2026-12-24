@@ -19,6 +19,9 @@
 - **Ubuntu/Debian**: [Chatless_x.x.x_amd64.deb](https://github.com/kamjin3086/chatless/releases/latest)
 - **通用**: [Chatless-x.x.x-x86_64.AppImage](https://github.com/kamjin3086/chatless/releases/latest)
 
+### Android
+- **预览版**: [Chatless_x.x.x_android_arm64-v8a_preview.apk](https://github.com/kamjin3086/chatless/releases/latest) - 仅 arm64 设备
+
 ---
 
 ## 安装步骤
@@ -44,6 +47,11 @@
    - RPM: `sudo dnf install Chatless-*.rpm`
    - DEB: `sudo dpkg -i Chatless_*.deb`
    - AppImage: `chmod +x Chatless-*.AppImage` 然后双击运行
+
+### Android（预览）
+1. 下载 .apk 文件（仅支持 arm64 设备）
+2. 在系统设置中允许安装「未知来源」应用
+3. 点击 .apk 完成安装
 
 ---
 
