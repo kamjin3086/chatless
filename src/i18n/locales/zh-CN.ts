@@ -1671,7 +1671,7 @@ const zhCN: TranslationDict = {
   'chatMessage.processing': '处理中...',
   'chatMessage.copied': '已复制',
   'chatMessage.turnToolCount': '{count} 次工具调用',
-  'chatMessage.turnThinkSeconds': '思考 {seconds} 秒',
+  'chatMessage.turnThinkDuration': '思考 {duration}',
   'chatMessage.turnProcess': '本轮过程',
   'chatMessage.copy': '复制',
   'chatMessage.copyMessage': '复制消息',

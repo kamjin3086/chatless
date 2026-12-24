@@ -1774,7 +1774,7 @@ const enUS: TranslationDict = {
   'chatMessage.processing': 'Processing...',
   'chatMessage.copied': 'Copied',
   'chatMessage.turnToolCount': '{count} tool calls',
-  'chatMessage.turnThinkSeconds': "Thought for {seconds}s",
+  'chatMessage.turnThinkDuration': 'Thought for {duration}',
   'chatMessage.turnProcess': "This turn's process",
   'chatMessage.copy': 'Copy',
   'chatMessage.copyMessage': 'Copy message',

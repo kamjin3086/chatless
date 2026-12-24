@@ -14,7 +14,7 @@ interface ThinkingBarProps {
   isActive?: boolean;
 }
 
-const formatDuration = (seconds: number, t: ReturnType<typeof useTranslation>): string => {
+export const formatDuration = (seconds: number, t: ReturnType<typeof useTranslation>): string => {
   const s = Math.floor(seconds);
   if (s < 60) return t('thinkingBar.duration.seconds').replace('{seconds}', String(s));
   const minutes = Math.floor((s % 3600) / 60);

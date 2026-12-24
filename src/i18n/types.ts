@@ -1812,7 +1812,7 @@ export type TranslationKey =
   | 'chatMessage.processing'
   | 'chatMessage.copied'
   | 'chatMessage.turnToolCount'
-  | 'chatMessage.turnThinkSeconds'
+  | 'chatMessage.turnThinkDuration'
   | 'chatMessage.turnProcess'
   | 'chatMessage.copy'
   | 'chatMessage.copyMessage'

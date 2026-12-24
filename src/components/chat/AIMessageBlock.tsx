@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { MessageTextContent } from './MessageTextContent';
-import { ThinkingBar } from '@/components/chat/ThinkingBar';
+import { ThinkingBar, formatDuration } from '@/components/chat/ThinkingBar';
 // MessageStreamParser 已移除
 import FoldingLoader from '../ui/FoldingLoader';
 import { ToolCallGroup } from '@/components/chat/ToolCallGroup';
@@ -334,7 +334,8 @@ export function AIMessageBlock({
   }, [groupedSegments]);
 
   // Open while the turn is still streaming so progress stays visible; fold once
-  // the reply completes, unless the reader has taken manual control of the row.
+  // the reply completes. A resumed stream (in-place retry after completion)
+  // re-opens the row too, unless the reader has taken manual control of it.
   const [turnProcessOpen, setTurnProcessOpen] = useState(isStreaming);
   const [turnProcessManual, setTurnProcessManual] = useState(false);
   const wasStreamingRef = useRef(isStreaming);
@@ -342,6 +343,7 @@ export function AIMessageBlock({
     const was = wasStreamingRef.current;
     wasStreamingRef.current = isStreaming;
     if (was && !isStreaming && !turnProcessManual) setTurnProcessOpen(false);
+    else if (!was && isStreaming && !turnProcessManual) setTurnProcessOpen(true);
   }, [isStreaming, turnProcessManual]);
 
   const turnProcessSummary = useMemo(() => {
@@ -353,7 +355,7 @@ export function AIMessageBlock({
       parts.push(t('chatMessage.turnToolCount').replace('{count}', String(intermediate.tools)));
     }
     if (seconds > 0) {
-      parts.push(t('chatMessage.turnThinkSeconds').replace('{seconds}', String(seconds)));
+      parts.push(t('chatMessage.turnThinkDuration').replace('{duration}', formatDuration(seconds, t)));
     }
     return parts.length > 0 ? parts.join(' · ') : t('chatMessage.turnProcess');
   }, [intermediate, thinkingDuration, t]);
