@@ -13,6 +13,7 @@ import { ConversationViewMenu } from '@/components/chat/ConversationViewMenu';
 import { useConversationAttachmentStore } from '@/store/conversationAttachmentStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { workspaceGroupName, workspacePath } from '@/lib/chat/conversationGroups';
+import { applyWorkspacePick } from '@/lib/chat/workspacePick';
 import { NEW_CONVERSATION_TITLE } from '@/lib/chat/TitleGenerator';
 import { toast } from '@/components/ui/sonner';
 import { useChatStore } from "@/store/chatStore";
@@ -295,20 +296,24 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     try {
       const { open } = await import('@tauri-apps/plugin-dialog');
       const selected = await open({ directory: true, multiple: false, title: t('chatSidebar.openWorkspace') });
-      const path = typeof selected === 'string' ? workspacePath(selected) : null;
-      if (!path) return;
       const store = useConversationAttachmentStore.getState();
-      store.registerWorkspace(path);
-      setGrouping('workspace');
-      const archived = Boolean(store.archivedWorkspaces[path]);
-      setActiveFilter(archived ? 'archived' : 'recent');
-      handleClearSearch();
-      useChatStore.getState().selectWorkspaceForNewConversation(path);
       // Picking a directory means "start working here": create the first
       // conversation right away instead of making the user press New
       // conversation as a second step. Archived workspaces refuse new
       // conversations until restored, so there the pick only selects it.
-      if (!archived) await handleNewChat(path);
+      const outcome = await applyWorkspacePick({
+        selected,
+        toWorkspacePath: workspacePath,
+        registerWorkspace: (path) => store.registerWorkspace(path),
+        archivedWorkspaces: store.archivedWorkspaces,
+        selectWorkspaceForNewConversation: (path) =>
+          useChatStore.getState().selectWorkspaceForNewConversation(path),
+        createConversation: (path) => handleNewChat(path),
+      });
+      if (outcome === 'cancelled') return;
+      setGrouping('workspace');
+      setActiveFilter(outcome === 'selected-only' ? 'archived' : 'recent');
+      handleClearSearch();
     } catch {
       toast.error(t('chatSidebar.openWorkspaceFailed'));
     } finally {
