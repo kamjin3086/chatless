@@ -215,7 +215,32 @@ export default function ChatPage() {
       );
     }
   };
-  // 进入/切换会话时定位到“最后一条用户消息”，不再强制到底部
+  // Pin the container to its true bottom. Virtuoso fills in real item
+  // heights while items render, so scrollHeight keeps growing for a few
+  // frames; retry until the position stops drifting, or the pin lands on an
+  // intermediate estimate instead of the bottom.
+  const pinConversationBottom = (retries: number) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const max = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (Math.abs(container.scrollTop - max) <= 2) return;
+    container.scrollTo({ top: max, behavior: 'auto' });
+    if (retries > 0)
+      window.setTimeout(() => pinConversationBottom(retries - 1), 60);
+  };
+
+  // Opening or switching a conversation lands on the bottom of the thread.
+  // Returns false when there is nothing to position yet (empty conversation).
+  const positionConversationAtBottom = () => {
+    const msgs = (currentConversation?.messages as Message[] | undefined) || [];
+    if (msgs.length === 0) return false;
+    const lastId = msgs[msgs.length - 1]?.id;
+    if (lastId && scrollToMessageRef.current)
+      scrollToMessageRef.current(lastId);
+    pinConversationBottom(10);
+    return true;
+  };
+
   const initialAnchoredRef = useRef(false);
   useEffect(() => {
     initialAnchoredRef.current = false;
@@ -223,17 +248,9 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (initialAnchoredRef.current) return;
-    const msgs = (currentConversation?.messages as Message[] | undefined) || [];
-    const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
-    if (!lastUser) return; // 没有用户消息则不主动滚动
-    const doScroll = () => {
-      if (scrollToMessageRef.current) {
-        scrollToMessageRef.current(lastUser.id);
-      }
-      scrollToMessageWithBias(lastUser.id, { smooth: false, retries: 10 });
-      initialAnchoredRef.current = true;
-    };
-    const raf = requestAnimationFrame(doScroll);
+    const raf = requestAnimationFrame(() => {
+      if (positionConversationAtBottom()) initialAnchoredRef.current = true;
+    });
     return () => cancelAnimationFrame(raf);
   }, [currentConversationId, currentConversation?.messages?.length]);
 
@@ -247,20 +264,13 @@ export default function ChatPage() {
     ensureBottomIfNear();
   }, [currentConversation?.messages?.length]);
 
-  // 从后台切回到该标签页时，若尚未完成初次定位则先锚定到最后一条用户消息，否则确保到底部
+  // Coming back to the tab: finish the initial bottom positioning if it never
+  // ran, otherwise re-pin to the bottom.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
       if (!initialAnchoredRef.current) {
-        const msgs =
-          (currentConversation?.messages as Message[] | undefined) || [];
-        const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
-        if (!lastUser) return;
-        if (scrollToMessageRef.current) {
-          scrollToMessageRef.current(lastUser.id);
-        }
-        scrollToMessageWithBias(lastUser.id, { smooth: false, retries: 10 });
-        initialAnchoredRef.current = true;
+        if (positionConversationAtBottom()) initialAnchoredRef.current = true;
         return;
       }
       handleScrollToBottom();
