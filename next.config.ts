@@ -29,6 +29,16 @@ const nextConfig = {
     return config;
   },
 
+  // The same `SKILL.md?raw` text rule for turbopack (`pnpm dev`): webpack's
+  // asset/source rule above does not reach turbopack, which fails the import
+  // with "Unknown module type" and takes the whole page down. The `?raw`
+  // request matches rules by its full suffix, so both spellings are listed.
+  turbopack: {
+    rules: {
+      '*.md': { loaders: ['raw-loader'], as: '*.js' },
+    },
+  },
+
   // 覆盖 Next.js 默认的 serverExternalPackages 配置
   // shiki 是 streamdown 的依赖，需要被打包而不是作为外部包
   // 在 Tauri 静态导出模式下，所有包都应该被打包
