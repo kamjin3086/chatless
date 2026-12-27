@@ -22,6 +22,28 @@
 
 - The provider detail on a phone - the screen behind one provider in the list - is laid out for the phone: address and API key stack as full-width tappable rows with 44dp controls, the model toolbar's filters (reasoning / tools / vision) plus refresh, batch and add are labelled buttons that wrap instead of an icon row clipped at the edge, a long model id wraps rather than ending in an ellipsis, and the per-model health check no longer waits for a hover a phone never sends.
 
+## [0.9.1] - 2026-12-24
+
+### zh-CN
+
+- 选择工作区目录后会立即在该目录下新建会话并切过去，不用再手动点一次「新建会话」；归档的工作区仍然只选中、不建会话，恢复后才建。
+
+- 输入框上触发的面板（#、@、/ 以及知识库上拉选择）在任何主题下都不再透明，宽度与输入框保持一致：长条目读得清、选得中，布局也不再跟输入框错开。
+
+- 打开或切换会话直接落到对话最底部，不再停在最后一条用户消息上；开场跳转不会再被当成用户上滑而关掉跟随模式。
+
+- 每一轮的中间过程（工具调用与思考）折成一条摘要行（「N 次工具调用 · 思考 X」）：回复进行中展开可见，回复完成自动折叠，点击可展开看细节；手动展开/折叠过之后以手动为准。
+
+### en-US
+
+- Picking a workspace directory now creates and switches to a new conversation there right away; the second "New conversation" click is gone. Archived workspaces still only get selected, and create once restored.
+
+- Panels opened from the composer (#, @, / and the knowledge-base popover) are opaque in every theme and as wide as the input box, so long entries stay readable and selectable and the layout stops mismatching the input.
+
+- Opening or switching a conversation lands at the bottom of the thread instead of the last user message; the opening jump no longer reads as a user scroll and turns follow mode off.
+
+- A turn's intermediate process (tool calls and thinking) folds into one summary row ("N tool calls · thought for X"): open while the reply streams, folded once it completes, click to expand the details; a manual toggle takes over afterwards.
+
 ## [0.9.0] - 2026-12-21
 
 ### zh-CN
