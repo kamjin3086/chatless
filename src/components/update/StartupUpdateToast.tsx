@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { getUpdateAvailability, UPDATE_AVAILABILITY_EVENT, UNKNOWN_UPDATE_VERSION, isVersionIgnored, setIgnoredVersion, checkForUpdatesSilently, type UpdateAvailability } from "@/lib/update/update-notifier";
+import { getUpdateAvailability, UPDATE_AVAILABILITY_EVENT, UNKNOWN_UPDATE_VERSION, isVersionIgnored, setIgnoredVersion, checkForUpdatesSilently, getUpdateInstallInfo, type UpdateAvailability } from "@/lib/update/update-notifier";
 import { translate } from "@/i18n";
 import { useTranslation } from "@/i18n/useTranslation";
 import { linkOpener } from "@/lib/utils/linkOpener";
@@ -264,6 +264,19 @@ function DownloadButton({ onlyCheck }: { onlyCheck: boolean }) {
       setLoading(true);
       if (onlyCheck) {
         // 仅检查模式：跳转到发布页
+        await openReleases();
+        return;
+      }
+
+      // Installs that the manifest's .deb cannot serve (RPM, AppImage,
+      // tarballs) cannot be updated in-app — guide to the release page
+      // instead of attempting a doomed download.
+      const installInfo = await getUpdateInstallInfo();
+      if (!installInfo.canInstallInApp) {
+        toast.message(
+          translate(useLocaleStore.getState().locale, 'update.manualInstall'),
+          { description: translate(useLocaleStore.getState().locale, 'update.manualInstallHint') },
+        );
         await openReleases();
         return;
       }

@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useState, useEffect } from "react";
 import { APP_INFO, getVersionInfo } from "@/config/app-info";
-import { getUpdateAvailability, UPDATE_AVAILABILITY_EVENT, UNKNOWN_UPDATE_VERSION, checkForUpdatesSilently } from "@/lib/update/update-notifier";
+import { getUpdateAvailability, UPDATE_AVAILABILITY_EVENT, UNKNOWN_UPDATE_VERSION, checkForUpdatesSilently, getUpdateInstallInfo } from "@/lib/update/update-notifier";
 import StorageUtil from "@/lib/storage";
 import { linkOpener } from "@/lib/utils/linkOpener";
 import { toast } from "@/components/ui/sonner";
@@ -120,6 +120,17 @@ export function AboutSupportSettings() {
 
       const onlyCheck = typeof window !== 'undefined'
         && (window as any).__CHATLESS_ONLY_CHECK_UPDATE__;
+
+      // Installs that the manifest's .deb cannot serve (RPM, AppImage,
+      // tarballs) cannot be updated in-app — guide to the release page
+      // instead of attempting a doomed download. Check-only mode never
+      // installs, so it is unaffected.
+      const installInfo = await getUpdateInstallInfo();
+      if (!installInfo.canInstallInApp && !onlyCheck) {
+        toast.message(t('update.manualInstall'), { description: t('update.manualInstallHint') });
+        await handleOpenLink(APP_INFO.releases);
+        return;
+      }
 
       const description = t(onlyCheck ? 'update.onlyCheckHint' : 'update.installing');
       const title = !version || version === UNKNOWN_UPDATE_VERSION

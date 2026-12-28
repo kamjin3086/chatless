@@ -737,6 +737,9 @@ const zhCN: TranslationDict = {
   'update.outdatedVersion': '当前不是最新版本（可用：{0}）',
   'update.newBadge': '新版本',
   'update.checkFailed': '检查或安装更新失败',
+  'update.manualInstall': '当前安装方式不支持应用内更新',
+  'update.manualInstallHint':
+    '请前往发布页下载对应安装包，或使用系统包管理器更新（RPM 示例：sudo dnf install ./Chatless-*.rpm）。',
   'about.linkRetry': '无法打开链接，请稍后重试',
   'about.linkFailed': '打开链接失败',
   'knowledge.tab.resources': '资源',

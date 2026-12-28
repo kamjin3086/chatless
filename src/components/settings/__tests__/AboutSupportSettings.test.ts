@@ -1,6 +1,9 @@
 import React, { createElement, useState, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { check, Update } from '@tauri-apps/plugin-updater';
+import { invoke } from '@tauri-apps/api/core';
+import { linkOpener } from '@/lib/utils/linkOpener';
+import { APP_INFO } from '@/config/app-info';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/sonner';
@@ -36,10 +39,19 @@ vi.mock('@tauri-apps/plugin-updater', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tauri-apps/plugin-updater')>()),
   check: vi.fn(),
 }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@/lib/utils/linkOpener', () => ({
+  linkOpener: { openLink: vi.fn(), openReleases: vi.fn() },
+}));
 
 beforeEach(() => {
   vi.stubGlobal('React', React);
   vi.stubGlobal('window', { __CHATLESS_ONLY_CHECK_UPDATE__: true });
+  // Default: the installation can update in-app (system/deb shapes).
+  vi.mocked(invoke).mockResolvedValue({
+    kind: 'system',
+    canInstallInApp: true,
+  });
 });
 afterEach(() => {
   actions.clear();
@@ -128,6 +140,42 @@ it.each([
     expect(notice).toContain(`>${notes}<`);
   },
 );
+
+it('guides to the release page for install kinds that cannot update in-app', async () => {
+  state.locale = 'zh';
+  // An RPM install: no downloadAndInstall attempt, and check-only mode is off
+  // so the guidance path is the one under test.
+  vi.mocked(invoke).mockResolvedValue({ kind: 'rpm', canInstallInApp: false });
+  (
+    window as { __CHATLESS_ONLY_CHECK_UPDATE__?: boolean }
+  ).__CHATLESS_ONLY_CHECK_UPDATE__ = false;
+  vi.mocked(linkOpener.openLink).mockResolvedValue(true);
+
+  renderAbout('0.9.1');
+  const update = new Update({
+    rid: 1,
+    currentVersion: '0.9.0',
+    version: '0.9.1',
+    rawJson: {},
+  });
+  const install = vi
+    .spyOn(update, 'downloadAndInstall')
+    .mockResolvedValue(undefined);
+  vi.mocked(check).mockResolvedValueOnce(update);
+
+  const action = actions.get('检查更新');
+  if (!action) throw new Error('Missing action: 检查更新');
+  await action();
+
+  expect(invoke).toHaveBeenCalledWith('get_update_install_info');
+  expect(install).not.toHaveBeenCalled();
+  expect(linkOpener.openLink).toHaveBeenCalledWith(APP_INFO.releases);
+  const entry = toast.raw.getHistory().at(-1);
+  if (!entry || !('title' in entry)) throw new Error('Missing toast');
+  expect(entry.title).toBe('当前安装方式不支持应用内更新');
+  const { description } = entry as { description?: unknown };
+  expect(String(description)).toContain('sudo dnf install');
+});
 
 it.each([
   [

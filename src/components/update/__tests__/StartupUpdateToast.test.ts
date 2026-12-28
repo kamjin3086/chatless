@@ -2,6 +2,7 @@ import React, { createElement, useEffect, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
+import { invoke } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/sonner';
@@ -53,12 +54,18 @@ vi.mock('@tauri-apps/plugin-updater', async (importOriginal) => ({
   check: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 beforeEach(() => {
   vi.stubGlobal('React', React);
   vi.stubGlobal('window', new EventTarget());
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  // Default: the installation can update in-app (system/deb shapes).
+  vi.mocked(invoke).mockResolvedValue({
+    kind: 'system',
+    canInstallInApp: true,
+  });
 });
 afterEach(() => {
   actions.clear();
@@ -218,3 +225,29 @@ it.each([
     expect(latestToast().title).toBe(text.installed);
   },
 );
+
+it('guides to the release page when the install kind cannot update in-app', async () => {
+  state.locale = 'zh';
+  // An RPM install: the updater plugin cannot install it (EACCES on the
+  // root-owned /usr binary), so the flow must not even attempt the download.
+  vi.mocked(invoke).mockResolvedValue({ kind: 'rpm', canInstallInApp: false });
+  vi.mocked(useEffect)
+    .mockImplementationOnce(() => {})
+    .mockImplementationOnce(() => {})
+    .mockImplementationOnce((subscribe) => {
+      subscribe();
+    });
+  renderToStaticMarkup(createElement(StartupUpdateToast));
+  await notify('0.9.1');
+  vi.mocked(linkOpener.openReleases).mockResolvedValue(true);
+
+  await click('下载更新');
+
+  expect(invoke).toHaveBeenCalledWith('get_update_install_info');
+  expect(check).not.toHaveBeenCalled();
+  expect(linkOpener.openReleases).toHaveBeenCalledOnce();
+  const entry = latestToast();
+  expect(entry.title).toBe('当前安装方式不支持应用内更新');
+  const { description } = entry as { description?: unknown };
+  expect(String(description)).toContain('sudo dnf install');
+});

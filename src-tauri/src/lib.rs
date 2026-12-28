@@ -5,6 +5,8 @@ mod macos_window;
 #[cfg(desktop)]
 mod window_fit;
 
+mod update_install;
+
 use anyhow::Result;
 use log::LevelFilter;
 use std::io::Write;
@@ -335,6 +337,8 @@ pub fn run() {
       cleanup_on_exit,
       exit,
       set_log_level,
+      // —— Update install kind (Linux: appimage / deb / rpm / other) ——
+      update_install::get_update_install_info,
       // —— Window Commands ——
       window_fit::window_work_area,
       window_fit::apply_window_size,
