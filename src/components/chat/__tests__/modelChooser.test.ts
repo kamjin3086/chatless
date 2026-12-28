@@ -679,3 +679,16 @@ describe('the enablement catalog the management surface reads (#214)', () => {
     ).toEqual(['b']);
   });
 });
+
+describe('the default-model button inside a select row', () => {
+  it("keeps its pointerup out of the select item's selection", () => {
+    // The Radix select item selects on the item's own pointerup, which bubbles
+    // from a nested button and unmounts the row before the button's click can
+    // fire - a dead press. The button stops the pointerup; the guard keeps it.
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelSelectItem.tsx'),
+      'utf8',
+    );
+    expect(source).toMatch(/onPointerUp=\{\(e\) => e\.stopPropagation\(\)\}/);
+  });
+});

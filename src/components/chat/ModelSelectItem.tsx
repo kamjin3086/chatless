@@ -51,12 +51,16 @@ export function ModelSelectItem({
             already saves it: clicking 设为默认 makes this model the default, and
             the marker on the row that is the default clicks back to no default.
             It is a button inside the row, so it stops the row from selecting the
-            model - see `handleSetDefault`.
+            model - see `handleSetDefault`. The stop is on pointerup too: the
+            Radix select item selects on the item's own pointerup, which bubbles
+            from this button and would unmount the row before the click ever
+            fired, leaving the press dead.
           */}
           <button
             type="button"
             data-default-state={isDefault ? 'default' : 'unset'}
             title={isDefault ? clearDefaultLabel : setDefaultLabel}
+            onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => onSetDefault(e, provider.name, model.name)}
             className={cn(
               'shrink-0 flex items-center gap-1 h-5 px-1 rounded text-[11px] leading-none transition-colors',
