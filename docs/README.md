@@ -59,6 +59,8 @@ work lands.
 
 ## Frozen snapshots
 
+- [Agent reliability design](superpowers/specs/2026-12-28-agent-reliability-design.md) and [implementation plan](superpowers/plans/2026-12-28-agent-reliability.md) — December 2026.
+
 - [`architecture/`](architecture/) - the 2026-10-24 map and two review passes. Start at
   `final-review-2026-10-24.md`, whose **Status re-check — 2026-11-25** section says which
   findings are fixed, which are open, and which probes have drifted from the code. The seven
