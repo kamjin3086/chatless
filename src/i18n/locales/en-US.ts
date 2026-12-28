@@ -117,7 +117,6 @@ const enUS: TranslationDict = {
   'modelChooser.modelId': 'Model ID',
   'modelChooser.setDefault': 'Set as default',
   'modelChooser.clearDefault': 'Clear default',
-  'modelChooser.defaultMarker': 'Default',
   'modelChooser.defaultCleared': 'Default model cleared',
   'modelChooser.defaultSet': '{0} set as the default model',
   'modelEnablement.cleared.one':
@@ -922,6 +921,8 @@ const enUS: TranslationDict = {
   'thinkingFacts.reasoning': '{0} reasoning tokens',
   'thinkingFacts.requestTotal': 'request took {0}',
   'thinkingSwitch.label': 'Thinking',
+  'thinkingSwitch.setDefault': 'Set as default',
+  'thinkingSwitch.clearDefault': 'Clear default',
 
   'thinkingSwitch.unverifiedHint':
     'Endpoint unverified: a chosen tier goes out as reasoning_effort',

@@ -9,7 +9,7 @@
  * whichever store owns the scope. The repo has no component test harness, so anything
  * logic-shaped here would be untested by construction.
  */
-import { Brain } from 'lucide-react';
+import { Brain, Star } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Popover,
@@ -168,13 +168,6 @@ export function ThinkingLevelSwitch({
           next.conversationParams as ModelParameters,
         );
         await onSessionParametersSaved?.();
-        // The switch is where the default gets set: a lasting level chosen here is the
-        // level new conversations open on, and auto retires the default back to none.
-        if (level === 'auto' || level === 'inherit') {
-          await specializedStorage.models.removeDefaultThinkingLevel();
-        } else {
-          await specializedStorage.models.setDefaultThinkingLevel(level);
-        }
       }
       await reload();
     },
@@ -225,6 +218,54 @@ export function ThinkingLevelSwitch({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [view, commit, disabled]);
+
+  /**
+   * The star is the only way the default gets set: picking a level here stays in the
+   * conversation, and the star says "new conversations open on this level". Filled
+   * while it is the default, hollow until hovered or focused.
+   */
+  const defaultStar = (level: ThinkingLevel) => (
+    <button
+      type="button"
+      title={t(
+        defaultLevel === level
+          ? 'thinkingSwitch.clearDefault'
+          : 'thinkingSwitch.setDefault',
+      )}
+      aria-label={t(
+        defaultLevel === level
+          ? 'thinkingSwitch.clearDefault'
+          : 'thinkingSwitch.setDefault',
+      )}
+      onClick={() => {
+        void (async () => {
+          if (defaultLevel === level) {
+            await specializedStorage.models.removeDefaultThinkingLevel();
+            setDefaultLevel(null);
+          } else {
+            await specializedStorage.models.setDefaultThinkingLevel(level);
+            setDefaultLevel(level);
+          }
+        })();
+      }}
+      className={cn(
+        'shrink-0 rounded p-1 transition-opacity focus-visible:opacity-100',
+        defaultLevel === level
+          ? 'opacity-100'
+          : 'opacity-0 group-hover/item:opacity-100',
+      )}
+    >
+      <Star
+        aria-hidden="true"
+        className={cn(
+          'h-3.5 w-3.5',
+          defaultLevel === level
+            ? 'fill-yellow-400 text-yellow-500 dark:text-yellow-400'
+            : 'fill-transparent text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300',
+        )}
+      />
+    </button>
+  );
 
   if (!modelId) return null;
 
@@ -301,7 +342,7 @@ export function ThinkingLevelSwitch({
               auto
             </button>
           </li>
-          <li>
+          <li className="group/item flex items-center">
             <button
               type="button"
               onClick={() => {
@@ -311,15 +352,16 @@ export function ThinkingLevelSwitch({
                 setOpen(false);
               }}
               className={cn(
-                'w-full rounded px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800',
+                'flex-1 rounded px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800',
                 (view.level === 'off' || suppressing) && 'font-medium',
               )}
             >
               {booleanCarrier ? t('thinkingCarrier.off') : 'off'}
             </button>
+            {canSayOff && defaultStar('off')}
           </li>
           {tiers.map((level) => (
-            <li key={level}>
+            <li key={level} className="group/item flex items-center">
               <button
                 type="button"
                 onClick={() => {
@@ -327,12 +369,13 @@ export function ThinkingLevelSwitch({
                   setOpen(false);
                 }}
                 className={cn(
-                  'w-full rounded px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800',
+                  'flex-1 rounded px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-slate-800',
                   level === view.level && 'font-medium',
                 )}
               >
                 {labelFor(level)}
               </button>
+              {defaultStar(level)}
             </li>
           ))}
         </ul>

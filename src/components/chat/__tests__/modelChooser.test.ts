@@ -697,5 +697,8 @@ describe('the default-model button inside a select row', () => {
       'utf8',
     );
     expect(source).toMatch(/onPointerUp=\{\(e\) => e\.stopPropagation\(\)\}/);
+    // The marker is a star, filled while the row is the default: a text label is
+    // what this row used to carry and the star is the ask it was replaced with.
+    expect(source).toMatch(/<Star/);
   });
 });

@@ -111,7 +111,6 @@ const zhCN: TranslationDict = {
   'modelChooser.modelId': '模型 ID',
   'modelChooser.setDefault': '设为默认',
   'modelChooser.clearDefault': '取消默认',
-  'modelChooser.defaultMarker': '默认',
   'modelChooser.defaultCleared': '默认模型已清除',
   'modelChooser.defaultSet': '{0} 已设为默认模型',
   'modelEnablement.cleared.one': '已关闭 {0} 个模型，正在使用的模型选择已清除',
@@ -864,6 +863,8 @@ const zhCN: TranslationDict = {
   'thinkingFacts.reasoning': '推理 {0} tokens',
   'thinkingFacts.requestTotal': '请求总耗时 {0}',
   'thinkingSwitch.label': '思考',
+  'thinkingSwitch.setDefault': '设为默认',
+  'thinkingSwitch.clearDefault': '取消默认',
 
   'thinkingSwitch.unverifiedHint':
     '端点未经确认：所选档位按 reasoning_effort 下发',
