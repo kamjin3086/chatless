@@ -24,18 +24,31 @@ import {
 export type ThinkingScope = 'model' | 'conversation' | 'message';
 
 /** What the control should report as the origin of the level in force. */
-export type ThinkingSource = ThinkingScope | 'model-default' | 'unverified';
+export type ThinkingSource =
+  | ThinkingScope
+  | 'default'
+  | 'model-default'
+  | 'unverified';
 
 /** One scope's opinion: follow whatever is below, refuse to send anything, or a level. */
 export type ThinkingChoice = 'inherit' | 'suppress' | ThinkingLevel;
 
 /** The order the control resolves in: highest first. */
 const SCOPE_PRIORITY: Array<{
-  scope: ThinkingScope;
+  scope: ThinkingSource;
   read: (state: ThinkingState) => Partial<ModelParameters> | null | undefined;
 }> = [
   { scope: 'message', read: (s) => s.messageParams },
   { scope: 'conversation', read: (s) => s.conversationParams },
+  {
+    // The global level the quick switch remembers: above the model's own bag, below
+    // whatever this conversation chose for itself.
+    scope: 'default',
+    read: (s) =>
+      s.defaultThinkingLevel
+        ? { enableThinkingLevel: true, thinkingLevel: s.defaultThinkingLevel }
+        : null,
+  },
   { scope: 'model', read: (s) => s.modelParams },
 ];
 
@@ -64,6 +77,8 @@ export interface ThinkingState {
   modelParams?: Partial<ModelParameters> | null;
   conversationParams?: Partial<ModelParameters> | null;
   messageParams?: Partial<ModelParameters> | null;
+  /** The global level the quick switch remembers; absent means no default set. */
+  defaultThinkingLevel?: ThinkingLevel | null;
 }
 
 export interface ThinkingView {

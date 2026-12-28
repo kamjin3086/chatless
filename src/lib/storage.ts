@@ -415,6 +415,14 @@ export const specializedStorage = {
     removeDefaultModelPair: () =>
       StorageUtil.removeItem('defaultModelPair', 'model-usage.json'),
 
+    // 全局默认思考等级：右上角快速开关记住它，新会话开局用它；没设就是 auto。
+    setDefaultThinkingLevel: (level: string) =>
+      StorageUtil.setItem('defaultThinkingLevel', level, 'model-usage.json'),
+    getDefaultThinkingLevel: () =>
+      StorageUtil.getItem<string | null>('defaultThinkingLevel', null, 'model-usage.json'),
+    removeDefaultThinkingLevel: () =>
+      StorageUtil.removeItem('defaultThinkingLevel', 'model-usage.json'),
+
     // 每个会话固定选择（不改动数据库 schema 的前提下）
     setConversationSelectedModel: (conversationId: string, provider: string, modelId: string) =>
       StorageUtil.setItem(`conv_${conversationId}_selected_model`, { provider, modelId }, 'model-usage.json'),

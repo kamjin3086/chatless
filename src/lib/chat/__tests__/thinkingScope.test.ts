@@ -48,6 +48,27 @@ describe('effective thinking level', () => {
     expect(view.source).toBe('conversation');
   });
 
+  it('the global default answers above the model bag and below the conversation', () => {
+    const view = effectiveThinking({
+      ...KNOWN,
+      modelParams: { enableThinkingLevel: true, thinkingLevel: 'low' },
+      defaultThinkingLevel: 'high',
+    });
+    expect(view.level).toBe('high');
+    expect(view.source).toBe('default');
+    const conversation = effectiveThinking({
+      ...KNOWN,
+      modelParams: { enableThinkingLevel: true, thinkingLevel: 'low' },
+      conversationParams: {
+        enableThinkingLevel: true,
+        thinkingLevel: 'medium',
+      },
+      defaultThinkingLevel: 'high',
+    });
+    expect(conversation.level).toBe('medium');
+    expect(conversation.source).toBe('conversation');
+  });
+
   it('a conversation can refuse to send a level the model default set', () => {
     const view = effectiveThinking({
       ...KNOWN,

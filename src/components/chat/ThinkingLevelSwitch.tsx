@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { ModelParametersService } from '@/lib/model-parameters';
+import { specializedStorage } from '@/lib/storage';
 import {
   type ThinkingChoice,
   type ThinkingMigration,
@@ -79,6 +80,7 @@ export function ThinkingLevelSwitch({
   // keyboard cycle, which still reach every scope.
   const COMMIT_SCOPE: ThinkingScope = 'conversation';
   const [modelParams, setModelParams] = useState<Partial<ModelParameters>>({});
+  const [defaultLevel, setDefaultLevel] = useState<ThinkingLevel | null>(null);
   const [pending, setPending] = useState<Partial<ModelParameters> | null>(null);
   const [migration, setMigration] = useState<ThinkingMigration>('none');
   // The same migration applied to the conversation's own bag, because a boolean can be
@@ -97,11 +99,13 @@ export function ThinkingLevelSwitch({
 
   const reload = useCallback(async () => {
     if (!modelId) return;
-    const [raw, stored] = await Promise.all([
+    const [raw, stored, def] = await Promise.all([
       ModelParametersService.getRawModelParameters(provider, modelId),
       ModelParametersService.getModelParameters(provider, modelId),
+      specializedStorage.models.getDefaultThinkingLevel(),
     ]);
     setModelParams(stored);
+    setDefaultLevel((def as ThinkingLevel | null) ?? null);
     setMigration(
       migrateLegacyThinkingBoolean({ provider, modelId, params: raw })
         .migration,
@@ -128,8 +132,9 @@ export function ThinkingLevelSwitch({
         modelParams,
         conversationParams: sessionParameters,
         messageParams: pending,
+        defaultThinkingLevel: defaultLevel,
       }),
-    [provider, modelId, modelParams, sessionParameters, pending],
+    [provider, modelId, modelParams, sessionParameters, pending, defaultLevel],
   );
 
   /**
@@ -163,6 +168,13 @@ export function ThinkingLevelSwitch({
           next.conversationParams as ModelParameters,
         );
         await onSessionParametersSaved?.();
+        // The switch is where the default gets set: a lasting level chosen here is the
+        // level new conversations open on, and auto retires the default back to none.
+        if (level === 'auto' || level === 'inherit') {
+          await specializedStorage.models.removeDefaultThinkingLevel();
+        } else {
+          await specializedStorage.models.setDefaultThinkingLevel(level);
+        }
       }
       await reload();
     },
@@ -195,9 +207,11 @@ export function ThinkingLevelSwitch({
         // Cycle into whichever scope is answering, so a step changes what the user is
         // looking at instead of writing somewhere the readout will not show.
         const target: ThinkingScope =
-          view.source === 'conversation' || view.source === 'message'
-            ? view.source
-            : 'model';
+          view.source === 'message'
+            ? 'message'
+            : view.source === 'conversation' || view.source === 'default'
+              ? 'conversation'
+              : 'model';
         void commit(
           target,
           cycleThinkingLevel({

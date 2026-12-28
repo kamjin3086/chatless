@@ -2,11 +2,13 @@ import { takeMessageScope } from '@/lib/chat/messageThinkingScope';
 import {
   foldMessageScopeIntoSession,
   migrateLegacyThinkingBoolean,
+  readThinkingChoice,
 } from '@/lib/chat/thinkingScope';
 import {
   ModelParametersService,
   sanitizeParameterPatch,
 } from '@/lib/model-parameters';
+import { specializedStorage } from '@/lib/storage';
 /**
  * The one place a send's conversation-level parameters get settled.
  *
@@ -46,7 +48,6 @@ export async function resolveConversationParameters(args: {
   const messageParams =
     args.applyMessageScope === false ? null : takeMessageScope(conversationId);
   const session = args.sessionParams ?? null;
-  if (session === null && !messageParams) return null;
   const migrated =
     session === null
       ? {}
@@ -55,7 +56,24 @@ export async function resolveConversationParameters(args: {
   const settled = messageParams
     ? foldMessageScopeIntoSession(migrated, messageParams)
     : migrated;
-  return sanitizeParameterPatch(settled);
+  let clean = sanitizeParameterPatch(settled);
+  // The global level the quick switch remembers answers when neither the message nor
+  // the conversation has an opinion, and it answers before the model's own bag: a
+  // new conversation opens on the default, not on auto.
+  if (readThinkingChoice(clean) === 'inherit') {
+    try {
+      const def = await specializedStorage.models.getDefaultThinkingLevel();
+      if (def && def !== 'auto') {
+        clean =
+          sanitizeParameterPatch({
+            ...(clean ?? {}),
+            enableThinkingLevel: true,
+            thinkingLevel: def,
+          }) ?? clean;
+      }
+    } catch (_) {}
+  }
+  return clean != null && Object.keys(clean).length > 0 ? clean : null;
 }
 
 /**

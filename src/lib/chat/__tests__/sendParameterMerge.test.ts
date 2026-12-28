@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   mergeSessionParameterOptions,
   resolveConversationParameters,
@@ -11,6 +11,17 @@ import {
 } from '@/types/model-params';
 import type { ModelParameters } from '@/types/model-params';
 
+const storageMock = vi.hoisted(() => ({
+  defaultThinkingLevel: null as string | null,
+}));
+vi.mock('@/lib/storage', () => ({
+  specializedStorage: {
+    models: {
+      getDefaultThinkingLevel: async () => storageMock.defaultThinkingLevel,
+    },
+  },
+}));
+
 /** A complete model bag with one scope's opinion layered on the defaults. */
 const full = (patch: Partial<ModelParameters>): ModelParameters => ({
   ...DEFAULT_MODEL_PARAMETERS,
@@ -21,7 +32,10 @@ const CHAT = 'conv-1';
 const OPENAI = { provider: 'openai', modelId: 'gpt-5.8' };
 
 describe("settling a run's conversation parameters", () => {
-  beforeEach(() => clearMessageScope(CHAT));
+  beforeEach(() => {
+    clearMessageScope(CHAT);
+    storageMock.defaultThinkingLevel = null;
+  });
 
   it('leaves a conversation alone when no message choice is pending', async () => {
     const session: Partial<ModelParameters> = {
@@ -367,5 +381,45 @@ describe('a regeneration does not spend the pending one-shot', () => {
       sessionParams: { enableThinkingLevel: true, thinkingLevel: 'low' },
     });
     expect(readThinkingChoice(sent)).toBe('high');
+  });
+});
+
+describe('the global default thinking level', () => {
+  beforeEach(() => {
+    storageMock.defaultThinkingLevel = null;
+  });
+
+  it('opens a run with no saved choice on the default', async () => {
+    storageMock.defaultThinkingLevel = 'medium';
+    expect(
+      await resolveConversationParameters({
+        conversationId: CHAT,
+        ...OPENAI,
+      }),
+    ).toEqual({ enableThinkingLevel: true, thinkingLevel: 'medium' });
+  });
+
+  it('lets the conversation keep its own level over the default', async () => {
+    storageMock.defaultThinkingLevel = 'medium';
+    const session: Partial<ModelParameters> = {
+      enableThinkingLevel: true,
+      thinkingLevel: 'low',
+    };
+    expect(
+      await resolveConversationParameters({
+        conversationId: CHAT,
+        ...OPENAI,
+        sessionParams: session,
+      }),
+    ).toEqual(session);
+  });
+
+  it('sends nothing extra while no default is set', async () => {
+    expect(
+      await resolveConversationParameters({
+        conversationId: CHAT,
+        ...OPENAI,
+      }),
+    ).toBeNull();
   });
 });
