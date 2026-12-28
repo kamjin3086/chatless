@@ -7,6 +7,10 @@ import { ThinkingBar, formatDuration } from '@/components/chat/ThinkingBar';
 import FoldingLoader from '../ui/FoldingLoader';
 import { ToolCallGroup } from '@/components/chat/ToolCallGroup';
 import { filterToolCallContent } from '@/lib/chat/segments';
+import {
+  TURN_PROCESS_FOLD_SETTLE_MS,
+  turnProcessFoldAction,
+} from '@/lib/chat/turnProcessFold';
 // 采用成熟图片查看组件：yet-another-react-lightbox（需安装依赖）
 // pnpm add yet-another-react-lightbox yet-another-react-lightbox/plugins/zoom yet-another-react-lightbox/plugins/fullscreen yet-another-react-lightbox/plugins/rotate yet-another-react-lightbox/plugins/download
 import Lightbox from 'yet-another-react-lightbox';
@@ -334,17 +338,40 @@ export function AIMessageBlock({
   }, [groupedSegments]);
 
   // Open while the turn is still streaming so progress stays visible; fold once
-  // the reply completes. A resumed stream (in-place retry after completion)
-  // re-opens the row too, unless the reader has taken manual control of it.
+  // the reply completes, after a settle window. A resumed stream (in-place retry
+  // after completion) re-opens the row too, unless the reader has taken manual
+  // control of it. The settle window is what stops the row from jumping between
+  // the two states: a fold that fires the instant the stream ends snaps shut
+  // mid-read, and any late resume opens it again.
   const [turnProcessOpen, setTurnProcessOpen] = useState(isStreaming);
   const [turnProcessManual, setTurnProcessManual] = useState(false);
   const wasStreamingRef = useRef(isStreaming);
+  const foldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const was = wasStreamingRef.current;
     wasStreamingRef.current = isStreaming;
-    if (was && !isStreaming && !turnProcessManual) setTurnProcessOpen(false);
-    else if (!was && isStreaming && !turnProcessManual) setTurnProcessOpen(true);
+    // Any transition cancels a pending fold: a resume, a manual toggle or a
+    // re-run all mean the row's state is now decided by something else.
+    if (foldTimerRef.current !== null) {
+      clearTimeout(foldTimerRef.current);
+      foldTimerRef.current = null;
+    }
+    const action = turnProcessFoldAction(was, isStreaming, turnProcessManual);
+    if (action === 'fold-soon') {
+      foldTimerRef.current = setTimeout(() => {
+        foldTimerRef.current = null;
+        setTurnProcessOpen(false);
+      }, TURN_PROCESS_FOLD_SETTLE_MS);
+    } else if (action === 'open') {
+      setTurnProcessOpen(true);
+    }
   }, [isStreaming, turnProcessManual]);
+  useEffect(
+    () => () => {
+      if (foldTimerRef.current !== null) clearTimeout(foldTimerRef.current);
+    },
+    [],
+  );
 
   const turnProcessSummary = useMemo(() => {
     const seconds = intermediate.thinkSeconds > 0
