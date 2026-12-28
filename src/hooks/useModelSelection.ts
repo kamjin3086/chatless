@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useChatStore } from "@/store/chatStore";
 import { useProviderMetaStore } from '@/store/providerMetaStore';
 import { useProviderStore } from '@/store/providerStore';
@@ -125,21 +125,32 @@ export const useModelSelection = () => {
     checkInitialization();
   }, []); // 只在组件首次挂载时执行
 
-  // The conversation the ladder last decided for. A switch re-decides even when the
-  // current pick is still valid: validity is about the catalog, not about this
-  // conversation, and leaning on it would pin every new conversation to whatever
-  // the previous one happened to leave selected.
-  const [evaluatedConversationId, setEvaluatedConversationId] =
-    useState<string | null>(null);
+  // Which conversation the current selection belongs to. A switch re-decides when
+  // the owner is stale, even over a valid pick: validity is about the catalog, not
+  // about this conversation, and leaning on it would pin every new conversation
+  // to whatever the previous one happened to leave selected. A pick inside a
+  // conversation owns the selection for it, so the guard below keeps the pick.
+  const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
+  // The pick as of the latest render, read at write time: a pick landing while the
+  // ladder's reads are in flight must not be overwritten by the target the reads
+  // started from.
+  const selectedModelIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedModelIdRef.current = selectedModelId;
+  }, [selectedModelId]);
 
   // Select initial model (防止重复切换)
   useEffect(() => {
     if (!llmInitialized || allMetadata.length === 0) return;
 
-    const forced = evaluatedConversationId !== currentConversationId;
-    if (forced) setEvaluatedConversationId(currentConversationId);
-    // 同一会话内，有效的选择就是用户的选择，不重评；换会话则必须重评。
-    if (!forced && selectedModelId && isModelValid(selectedModelId, allMetadata)) return;
+    // 选择属于别的会话（或还没有）时重评；属于本会话且有效时，是用户的选择，不重评。
+    if (
+      selectionOwner === currentConversationId &&
+      selectedModelId &&
+      isModelValid(selectedModelId, allMetadata)
+    ) {
+      return;
+    }
 
     const selectInitialModel = async () => {
       let targetModelId: string | null = null;
@@ -149,6 +160,7 @@ export const useModelSelection = () => {
 
       // 1-3) 会话级选择、显式默认、全局最近选择，一次读齐：三读各自 await 一串
       // 微任务会让评估慢出调用方等待的预算，合成一次 import + Promise.all。
+      // 每读自带 catch：一路存储坏了不该拖垮其余两路已经答出的选择。
       let convSel: { provider: string; modelId: string } | null = null;
       let def: { provider: string; modelId: string } | null = null;
       let pair: { provider: string; modelId: string } | null = null;
@@ -156,20 +168,23 @@ export const useModelSelection = () => {
         const { specializedStorage } = await import('@/lib/storage');
         [convSel, def, pair] = await Promise.all([
           currentChatId
-            ? specializedStorage.models.getConversationSelectedModel(currentChatId)
+            ? specializedStorage.models
+                .getConversationSelectedModel(currentChatId)
+                .catch(() => null)
             : Promise.resolve(null),
-          specializedStorage.models.getDefaultModelPair(),
-          specializedStorage.models.getLastSelectedModelPair(),
+          specializedStorage.models.getDefaultModelPair().catch(() => null),
+          specializedStorage.models.getLastSelectedModelPair().catch(() => null),
         ]);
       } catch (_) {}
 
+      // 1) 会话级持久化选择
       if (convSel?.modelId && isModelValid(convSel.modelId, allMetadata, convSel.provider)) {
         targetModelId = convSel.modelId;
         targetProviderName = convSel.provider || null;
         modelSource = 'Conversation Selected';
       }
 
-      // 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
+      // 2) 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
       // 设的，挂载时的快照会让新会话停在一个过期的模型上。
       if (!targetModelId && def?.modelId && isModelValid(def.modelId, allMetadata, def.provider)) {
         targetModelId = def.modelId;
@@ -177,7 +192,7 @@ export const useModelSelection = () => {
         modelSource = 'Default Model';
       }
 
-      // 全局最近选择（pair）：设为默认 在它上面，它在新会话默认之下。
+      // 3) 全局最近选择（pair）：设为默认 在它上面，它在新会话默认之下。
       if (!targetModelId && pair?.modelId && isModelValid(pair.modelId, allMetadata, pair.provider)) {
         targetModelId = pair.modelId;
         modelSource = 'Global Last Pair';
@@ -189,7 +204,9 @@ export const useModelSelection = () => {
         targetModelId = lastUsedModel;
         targetProviderName = currentConversationProvider;
         modelSource = 'Last Used (Conversation)';
-      } else if (currentChatId && lastUsedModel) {
+      } else if (!targetModelId && currentChatId && lastUsedModel) {
+        // 上面没有 rung 答出、且这条确实过期了，才是警告和清理的时机；
+        // 高层 rung 已经答出时这里 fire 会误报「过期」并清掉仍有效的记录。
         console.warn(`[Model Selection] Last used model '${lastUsedModel}' for chat ${currentChatId} is no longer valid.`);
         setLastUsedModelForChat(currentChatId, '');
       }
@@ -209,9 +226,10 @@ export const useModelSelection = () => {
       }
 
       console.log(`[Model Selection] Initial model set to: ${targetModelId || 'None'} (Source: ${modelSource})`);
-      if (targetModelId && targetModelId !== selectedModelId) {
+      if (targetModelId && targetModelId !== selectedModelIdRef.current) {
         setSelectedModelId(targetModelId);
       }
+      setSelectionOwner(currentConversationId);
       if (targetProviderName) {
         setCurrentProviderName(targetProviderName);
       } else if (targetModelId) {
@@ -222,7 +240,7 @@ export const useModelSelection = () => {
     };
 
     selectInitialModel();
-  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId, evaluatedConversationId]);
+  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId, selectionOwner]);
 
   // 当仅变更 selectedModelId 而 provider 未显式设置时，尽量保持现有 provider
   useEffect(() => {
@@ -325,6 +343,7 @@ export const useModelSelection = () => {
     }
 
     setSelectedModelId(newModelId);
+    setSelectionOwner(currentConversationId);
     if (providerName) setCurrentProviderName(providerName);
 
     // 精确定位 provider：优先使用传入的 providerName

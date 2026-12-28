@@ -55,6 +55,10 @@ vi.mock('react', () => {
         },
       ];
     },
+    useRef: (initial: unknown) => {
+      const index = harness.cursor++;
+      return (harness.cells[index] ??= { value: initial });
+    },
     useEffect: (effect: () => (() => void) | undefined, deps: unknown[]) => {
       const index = harness.cursor++;
       const current = cell(index);

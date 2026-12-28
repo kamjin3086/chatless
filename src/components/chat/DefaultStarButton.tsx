@@ -37,7 +37,7 @@ export function DefaultStarButton({
       onPointerUp={stopPointerUp ? (e) => e.stopPropagation() : undefined}
       onClick={(e) => onToggle(e)}
       className={cn(
-        'shrink-0 rounded p-0.5 transition-opacity focus-visible:opacity-100',
+        'shrink-0 rounded p-1 transition-opacity focus-visible:opacity-100',
         isDefault ? 'opacity-100' : `opacity-0 ${hoverClass}`,
       )}
     >

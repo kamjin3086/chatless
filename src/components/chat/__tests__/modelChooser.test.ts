@@ -716,5 +716,8 @@ describe('the default-model button inside a select row', () => {
       'utf8',
     );
     expect(source).toMatch(/<DefaultStarButton/);
+    // The row must ask for the pointerup stop: dropping it re-creates the dead
+    // press with the rest of the gate still green.
+    expect(source).toMatch(/stopPointerUp/);
   });
 });
