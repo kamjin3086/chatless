@@ -953,8 +953,11 @@ export const useChatStore = create<ChatState & ChatActions>()(
               const streamEnded = prevStreamEnded || ended;
               (nextMsg as any)._streamEnded = streamEnded;
 
-              // 当流已结束，且工具也不再处于 TOOL_RUNNING，则把消息最终状态落为 sent/error
-              if (nextMsg.status === 'loading' && streamEnded && model.fsm !== 'TOOL_RUNNING') {
+              // 运行还在活跃时不把消息落终态：工具卡片落地后、下一轮首 token 到达前，
+              // fsm 已离开 TOOL_RUNNING，这个翻转会提前把在飞的运行判成「已结束」，
+              // 折叠行提前收起、UI 像停了。终态由 AgentLoopRunner 在循环结束时显式写。
+              const runActive = !!state.agentRuns?.[nextMsg.id]?.running;
+              if (nextMsg.status === 'loading' && streamEnded && model.fsm !== 'TOOL_RUNNING' && !runActive) {
                 nextMsg.status = (model.fsm === 'TOOL_ERROR') ? 'error' : 'sent';
               }
 

@@ -97,4 +97,25 @@ describe('streaming store writes', () => {
 
     expect(conversationUpdatedAt()).not.toBe(111);
   });
+
+  it('holds the message in loading while the agent run is still active', async () => {
+    // Between tool rounds the fsm leaves TOOL_RUNNING while the stream of that
+    // round has ended; settling there would cut an in-flight run into "done".
+    useChatStore
+      .getState()
+      .setAgentRunState({ assistantMessageId: MESSAGE, running: true, conversationId: CONVERSATION });
+
+    useChatStore.getState().dispatchMessageAction(MESSAGE, { type: 'STREAM_END' } as never);
+    await flush();
+    const msg = () => (useChatStore.getState().conversations[0]?.messages?.[0] as any);
+    expect(msg().status).toBe('loading');
+
+    // The run ends: the next pass is allowed to settle the message.
+    useChatStore
+      .getState()
+      .setAgentRunState({ assistantMessageId: MESSAGE, running: false, conversationId: CONVERSATION });
+    useChatStore.getState().dispatchMessageAction(MESSAGE, { type: 'STREAM_END' } as never);
+    await flush();
+    expect(msg().status).toBe('sent');
+  });
 });

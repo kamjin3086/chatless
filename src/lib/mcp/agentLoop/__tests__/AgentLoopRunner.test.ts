@@ -342,6 +342,26 @@ describe('AgentLoopRunner execution boundaries', () => {
     expect(recorded.some((event) => String(event?.content || '').startsWith('agent_run_empty_output'))).toBe(false);
   });
 
+  it('marks a run whose last step is empty as empty even when an earlier step answered', async () => {
+    // The truncated shape seen in the field: a step with text plus a tool call,
+    // then a final step with a truncated think and nothing else. The empty-output
+    // guard is per step, so the earlier step's text must not save the run.
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => {
+      cb.onEvent({ type: 'content_token', content: '中间答案' });
+      tool(cb, 'a');
+      finish(cb);
+    });
+    mocks.store.updateMessage.mockResolvedValue(undefined);
+
+    await AgentLoopRunner.run(params);
+
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'failed');
+    expect(mocks.store.updateMessage).toHaveBeenCalledWith('run', {
+      status: 'error',
+      content: EMPTY_MODEL_OUTPUT_NOTICE,
+    });
+  });
+
   // #164: on a prompt-track run the model writes its call as text, because the
   // request carries no `tools`. The text must become a real tool call, and the
   // markup must never reach the answer that is shown and carried into round two.

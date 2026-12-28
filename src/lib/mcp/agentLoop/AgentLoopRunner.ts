@@ -194,10 +194,6 @@ export class AgentLoopRunner {
     let streamFailed = false;
     let runError: unknown;
     let terminalStatus: 'paused' | undefined;
-    // A run that ends without any visible answer is not a success: the user
-    // gets an empty bubble and no clue what happened.  Track whether this run
-    // ever produced visible text so the terminal state can say so.
-    let producedVisibleContent = false;
     let emptyModelOutput = false;
 
     await setAgentRunState({ assistantMessageId, conversationId, running: true });
@@ -569,6 +565,11 @@ export class AgentLoopRunner {
           break;
         }
 
+        // The empty-output guard is about THIS step: a truncated final step -
+        // think only, no tool call, no closing text - must not ride on an earlier
+        // step's visible text and exit the run as a success, leaving the user a
+        // stopped bubble with the task unfinished.
+        let producedVisibleContent = false;
         const content = orchestrator.getContext().content;
         // A turn can produce a card without text: an unreadable call on the prompt
         // track is shown as a not-executed card (#166), which is output, not an
