@@ -205,7 +205,7 @@ pub struct ExecuteOptions {
   pub args: Vec<String>,
   /// 工作目录
   pub working_dir: Option<String>,
-  /// 超时时间（毫秒），默认 30000
+  /// 超时时间（毫秒），默认 30 分钟（design B：shell execution itself defaults to 30 minutes）
   #[serde(default = "default_timeout")]
   pub timeout_ms: u64,
   /// 环境变量
@@ -241,7 +241,10 @@ fn apply_program_args(cmd: &mut Command, options: &ExecuteOptions) {
 }
 
 fn default_timeout() -> u64 {
-  30000
+  // Design B: shell execution itself defaults to thirty minutes. The agent
+  // pipeline always sends an explicit deadline; this is the floor for callers
+  // that omit one, so a forgotten timeout can never mean the old 30s cliff.
+  30 * 60 * 1000
 }
 
 fn default_max_output() -> usize {
@@ -1281,6 +1284,15 @@ mod output_tests {
 #[cfg(test)]
 mod blocking_timeout_tests {
   use super::*;
+
+  /// The shell default is the design's thirty minutes: a caller that omits
+  /// the timeout must not silently get the old thirty-second cliff.
+  #[test]
+  fn the_shell_default_timeout_is_thirty_minutes() {
+    let opts: ExecuteOptions =
+      serde_json::from_str(r#"{"command":"ls"}"#).expect("minimal options deserialize");
+    assert_eq!(opts.timeout_ms, 30 * 60 * 1000);
+  }
 
   fn options(command: &str, args: Vec<String>, timeout_ms: u64) -> ExecuteOptions {
     ExecuteOptions {

@@ -31,7 +31,8 @@ export const SHELL_EXECUTE_TOOL: McpTool = {
         },
         timeout: {
           type: 'number',
-          description: 'Timeout in milliseconds (default 30000)',
+          description:
+            'Timeout in milliseconds (optional). Defaults to the run tool-timeout setting (30 minutes); an explicit positive value overrides it.',
         },
       },
       required: ['command'],

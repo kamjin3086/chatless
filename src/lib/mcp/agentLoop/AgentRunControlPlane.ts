@@ -5,6 +5,7 @@ import {
   type RenderMode,
 } from '@/lib/mcp/pipeline/context/ConversationEventLog';
 import { ContextWindowManager, type ContextCheckpoint } from '@/lib/mcp/pipeline/context/ContextWindowManager';
+import { setCompactionProgress } from './runProgress';
 import { AgentRunEventStore, type AgentRunStatus } from './AgentRunEventStore';
 import { enforceSingleLeadingSystem } from '@/lib/mcp/prompt/systemPlacement';
 import { useContextCompactionStore } from '@/store/contextCompactionStore';
@@ -19,6 +20,18 @@ const contextWindowManager = new ContextWindowManager();
  * 进程重启后退化为重新摘要一次——这是最省事的做法，不值得为此加表或改结构。
  */
 const conversationCheckpoints = new Map<string, ContextCheckpoint>();
+
+/** Per-round overrides wired from run settings and manual controls. */
+export type AssembleRoundOptions = {
+  /** Run cancellation: a stopped run must not start or continue a summary. */
+  signal?: AbortSignal;
+  /** false disables automatic compaction; a manual forceCompact still applies. */
+  autoCompact?: boolean;
+  /** Percent of the input budget that triggers automatic compaction (default 80). */
+  compactThreshold?: number;
+  /** Manual compaction request: compact even below the automatic threshold. */
+  forceCompact?: boolean;
+};
 
 export class AgentRunControlPlane {
   readonly eventLog = new ConversationEventLog();
@@ -117,16 +130,19 @@ export class AgentRunControlPlane {
   /**
    * Assemble messages for one LLM round: stable prefix (never compacted) + compacted variable suffix.
    */
-  async assembleRoundMessages(params: {
-    prefixMessages: LlmMessage[];
-    baseHistory: LlmMessage[];
-    renderMode: RenderMode;
-    provider: string;
-    model: string;
-    contextWindowTokens?: number;
-    reserveOutputTokens?: number;
-    tools?: unknown;
-  }): Promise<LlmMessage[]> {
+  async assembleRoundMessages(
+    params: {
+      prefixMessages: LlmMessage[];
+      baseHistory: LlmMessage[];
+      renderMode: RenderMode;
+      provider: string;
+      model: string;
+      contextWindowTokens?: number;
+      reserveOutputTokens?: number;
+      tools?: unknown;
+    },
+    options?: AssembleRoundOptions,
+  ): Promise<LlmMessage[]> {
     const variable = this.buildLlmMessages(params.baseHistory, params.renderMode);
     const compactedVariable = await contextWindowManager.compact(variable, {
       provider: params.provider, model: params.model,
@@ -134,6 +150,11 @@ export class AgentRunControlPlane {
       reserveOutputTokens: params.reserveOutputTokens,
       prefixMessages: params.prefixMessages, tools: params.tools,
       allowSummarize: true,
+      signal: options?.signal,
+      autoCompact: options?.autoCompact,
+      compactThreshold: options?.compactThreshold,
+      forceCompact: options?.forceCompact,
+      onCompactionStart: () => setCompactionProgress(this.assistantMessageId, 'compacting'),
       // 本 run 的检查点优先；没有就用会话上一次的，实现跨轮续写。
       checkpoint: this.checkpoint ?? conversationCheckpoints.get(this.conversationId),
       onCheckpoint: async (checkpoint) => {
@@ -160,7 +181,13 @@ export class AgentRunControlPlane {
           // 提示只是辅助信息，写不进去不影响本轮
         }
       },
-    });
+    }).catch(error => {
+      if (!options?.signal?.aborted) setCompactionProgress(this.assistantMessageId, 'compactFailed');
+      throw error;
+    }).finally(() => setCompactionProgress(this.assistantMessageId));
+    if (options?.forceCompact && compactedVariable === variable) {
+      setCompactionProgress(this.assistantMessageId, 'compactSkipped');
+    }
     // One leading system message, whatever the individual builders produced.
     return enforceSingleLeadingSystem([...params.prefixMessages, ...compactedVariable]);
   }

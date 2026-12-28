@@ -10,6 +10,9 @@ import { useChatStore } from '@/store/chatStore';
 import { useAuthorizationStore } from '@/store/authorizationStore';
 
 import type { AgentLoopCancelParams, AgentLoopRunParams, RunInput } from './types';
+import { captureRunDraft } from './runDraft';
+import { getRunSettings } from './runSettings';
+import { clearRunProgress, isRetryableDisconnect, setRunPause, takeCompactRequest, waitForRetry } from './runProgress';
 import { AgentRunControlPlane } from './AgentRunControlPlane';
 import { AgentRunEventStore } from './AgentRunEventStore';
 import { buildAgentPromptEnvelope } from './buildAgentPromptEnvelope';
@@ -26,7 +29,7 @@ import { modelRequestScheduler } from '@/lib/llm/ModelRequestScheduler';
 const coordinator = ToolCallCoordinator.getInstance();
 const DEFAULT_PIPELINE = new ToolExecutionPipeline({ adapters: createDefaultAdapters() });
 
-const MAX_MODEL_STEPS = 50;
+
 
 /**
  * Shown when a completed model step carries neither text nor tool calls.  The
@@ -381,6 +384,12 @@ export class AgentLoopRunner {
         toolOptions.__useNativeTools = true;
       };
 
+      clearRunProgress(assistantMessageId);
+      const settings = await getRunSettings();
+      const retryLimit = settings.retryEnabled ? settings.maxRetries : 0;
+      let retries = 0;
+      let retriedEmpty = false;
+      let toolRounds = 0;
       let round = 0;
       let knowledgeToolCalls = 0;
 
@@ -411,16 +420,42 @@ export class AgentLoopRunner {
           await controlPlane.record({ type: 'user_message', inputId: input.inputId, content: input.text,
             images: input.images, attachmentDocumentIds: input.attachmentDocumentIds });
         }
-        if (round >= MAX_MODEL_STEPS) {
-          terminalStatus = 'paused';
-          break;
+        // After the last batch, still allow a final answer. Providers may ignore
+        // toolChoice, so the commit boundary below enforces the same limit.
+        const answerOnly = toolRounds >= settings.maxToolRounds;
+        if (answerOnly) {
+          delete toolOptions.tools;
+          toolOptions.toolChoice = 'none';
+          toolOptions.__useNativeTools = false;
         }
-        round += 1;
+        if (!retries) round += 1;
 
         // 进入每一轮 stream 前，确保 message.status=loading（避免 Stop 闪烁）
         await ensureAssistantLoading(assistantMessageId);
 
         let catalogChanged = false;
+        const messages = await controlPlane.assembleRoundMessages({
+          prefixMessages: envelope.prefixMessages,
+          baseHistory: conversationHistory,
+          renderMode,
+          provider,
+          model,
+          contextWindowTokens: typeof baseOptions.contextWindowTokens === 'number' ? baseOptions.contextWindowTokens : undefined,
+          reserveOutputTokens: typeof baseOptions.maxTokens === 'number' ? baseOptions.maxTokens : undefined,
+          tools: toolOptions.tools,
+        }, {
+          signal: ctrl.signal,
+          autoCompact: settings.autoCompact,
+          compactThreshold: settings.compactThreshold,
+          forceCompact: takeCompactRequest(conversationId),
+        });
+
+        if (ctrl.signal.aborted) break;
+        const restoreDraft = captureRunDraft(assistantMessageId);
+        const retry = async () => {
+          await restoreDraft();
+          await waitForRetry(assistantMessageId, ++retries, retryLimit, settings.retryDelayMs, ctrl.signal);
+        };
         // Providers may deliver events before the response is complete. Collect
         // requests here; no tool side effect is permitted inside a stream callback.
         const requests = new Map<string, Parameters<OnToolCall>[0]>();
@@ -506,32 +541,13 @@ export class AgentLoopRunner {
           }).finally(resolveStream);
         };
         const originalOnError = callbacks.onError;
+        let transportError: Error | undefined;
         callbacks.onError = (error: Error) => {
+          if (!acceptingEvents) return;
           acceptingEvents = false;
-          try {
-            hooks?.onStreamError?.(error, { assistantMessageId, conversationId, round });
-          } catch {
-            // ignore
-          }
-          try {
-            originalOnError?.(error);
-          } catch {
-            // ignore
-          }
-          streamFailed = true;
+          transportError = error;
           resolveStream();
         };
-
-        const messages = await controlPlane.assembleRoundMessages({
-          prefixMessages: envelope.prefixMessages,
-          baseHistory: conversationHistory,
-          renderMode,
-          provider,
-          model,
-          contextWindowTokens: typeof baseOptions.contextWindowTokens === 'number' ? baseOptions.contextWindowTokens : undefined,
-          reserveOutputTokens: typeof baseOptions.maxTokens === 'number' ? baseOptions.maxTokens : undefined,
-          tools: toolOptions.tools,
-        });
 
         // Tauri-backed providers return after registering listeners; wait for
         // protocol completion, and drain asynchronous event handlers in order.
@@ -565,16 +581,36 @@ export class AgentLoopRunner {
           break;
         }
 
-        // The empty-output guard is about THIS step: a truncated final step -
-        // think only, no tool call, no closing text - must not ride on an earlier
-        // step's visible text and exit the run as a success, leaving the user a
-        // stopped bubble with the task unfinished.
-        let producedVisibleContent = false;
+        // Drain queued events and release the endpoint lease before deciding
+        // whether to recover. Terminal hooks persist errors and must not run
+        // on attempts we are about to discard.
+        if (transportError) {
+          if (retries < retryLimit && isRetryableDisconnect(transportError)) {
+            await retry();
+            continue;
+          }
+          streamFailed = true;
+          try { hooks?.onStreamError?.(transportError, { assistantMessageId, conversationId, round }); } catch { /* best effort */ }
+          try { originalOnError?.(transportError); } catch { /* best effort */ }
+          break;
+        }
         const content = orchestrator.getContext().content;
+        if (answerOnly && (requests.size > 0 || !content?.trim())) {
+          await restoreDraft();
+          setRunPause(assistantMessageId, 'rounds');
+          terminalStatus = 'paused';
+          break;
+        }
         // A turn can produce a card without text: an unreadable call on the prompt
         // track is shown as a not-executed card (#166), which is output, not an
         // empty answer.
-        if (content?.trim() || promptToolTrack.producedOutput()) producedVisibleContent = true;
+        const producedVisibleContent = Boolean(content?.trim() || promptToolTrack.producedOutput());
+        if (!requests.size && !producedVisibleContent && !steeringInputs.get(assistantMessageId)?.length
+          && !retriedEmpty && retries < retryLimit) {
+          retriedEmpty = true;
+          await retry();
+          continue;
+        }
         const modelEvents: import('@/lib/mcp/pipeline/context/ConversationEventLog').ConversationEvent[] = [];
         if (content?.trim()) modelEvents.push({ type: 'assistant_message', content });
         for (const [key, req] of requests) {
@@ -582,6 +618,9 @@ export class AgentLoopRunner {
             cardId: req.cardId, server: req.server, tool: req.tool, args: req.args, providerData: req.providerData });
         }
         await controlPlane.commitModelStep(modelEvents);
+        retries = 0;
+        retriedEmpty = false;
+        if (requests.size) toolRounds += 1;
         if (requests.size === 0) {
           if (steeringInputs.get(assistantMessageId)?.length) continue;
           if (!producedVisibleContent) {
@@ -616,6 +655,7 @@ export class AgentLoopRunner {
           } else if (out === undefined && req.server === 'knowledge' && knowledgeToolCalls >= 12) {
             out = { ok: false, error: { code: 'KNOWLEDGE_TOOL_BUDGET', message: 'The document read budget for this run is used up; the remaining content was not read.' } };
             terminalStatus = 'paused';
+            setRunPause(assistantMessageId, 'knowledge');
           } else if (out === undefined) {
             if (req.server === 'knowledge') knowledgeToolCalls += 1;
             const inv = new ToolInvocation({
@@ -634,7 +674,7 @@ export class AgentLoopRunner {
                 activeLoops.get(assistantMessageId)?.shellExecutionIds.add(`shell:${assistantMessageId}:${req.cardId}`);
               }
               executed = true;
-              out = await DEFAULT_PIPELINE.run(inv);
+              out = await DEFAULT_PIPELINE.run(inv, ctrl.signal);
               if (isPipelineSkipped(out)) {
                 out = { ok: false, error: { code: 'SKIPPED', message: 'The call did not run' } };
               }
@@ -643,9 +683,13 @@ export class AgentLoopRunner {
               // happened. Never retry it automatically or continue dispatching.
               out = { ok: false, error: { code: 'EXECUTION_UNKNOWN', message: String(error) } };
               terminalStatus = 'paused';
+              setRunPause(assistantMessageId, 'unknown');
             }
           }
-          if ((out as any)?.resultStatus === 'unknown') terminalStatus = 'paused';
+          if ((out as any)?.resultStatus === 'unknown') {
+            terminalStatus = 'paused';
+            setRunPause(assistantMessageId, 'unknown');
+          }
           const toolFailed = !!(out as any)?.error
             || (out as any)?.ok === false
             || (out as any)?.success === false
@@ -694,6 +738,7 @@ export class AgentLoopRunner {
           : 'completed';
       // Background processes started by this run survive a normal reply so the
       // site keeps serving; a stopped run takes its own children with it.
+      if (finalStatus === 'cancelled') clearRunProgress(assistantMessageId);
       if (finalStatus === 'cancelled' && ownedShells?.size) {
         try {
           const { invoke } = await import('@tauri-apps/api/core');

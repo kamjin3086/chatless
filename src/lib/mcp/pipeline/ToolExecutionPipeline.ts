@@ -6,6 +6,13 @@ import { conversationToolKey, hasConversationToolGrant, getConversationDirectory
 import { shouldAutoAuthorize } from '@/lib/mcp/authorizationConfig';
 import { mobileUnsupportedReason } from '@/lib/mcp/nativeTools/mobileUnsupported';
 import { getAgentExperienceConfig } from '@/lib/mcp/experience/agentExperienceConfig';
+import {
+  isPositiveFiniteNumber,
+  NATIVE_KILL_GRACE_MS,
+  resolveToolTimeoutMs,
+  ToolDeadlineError,
+  withExecutionDeadline,
+} from './toolDeadline';
 import { findUnresolvedAliasInValues, resolveAllowlistPath } from '@/lib/filesystemAllowlist';
 import { useFilesystemAllowlistStore } from '@/store/filesystemAllowlistStore';
 import {
@@ -107,14 +114,14 @@ export class ToolExecutionPipeline {
     return null;
   }
 
-  async run(invocation: ToolInvocation): Promise<unknown> {
+  async run(invocation: ToolInvocation, signal?: AbortSignal): Promise<unknown> {
     const started = Date.now();
-    const result = await this.runInner(invocation);
+    const result = await this.runInner(invocation, signal);
     logToolCall(invocation, result, Date.now() - started);
     return result;
   }
 
-  private async runInner(invocation: ToolInvocation): Promise<unknown> {
+  private async runInner(invocation: ToolInvocation, signal?: AbortSignal): Promise<unknown> {
     const { assistantMessageId, server, tool, args, callId } = invocation;
     if (this.coordinator.isMessageCancelled(assistantMessageId)) {
       return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
@@ -263,7 +270,7 @@ export class ToolExecutionPipeline {
     }
 
     try {
-      return await this.executeAndReport({ invocation, execInvocation, adapter, server, tool, cardId, callKey, callId, assistantMessageId });
+      return await this.executeAndReport({ signal, invocation, execInvocation, adapter, server, tool, cardId, callKey, callId, assistantMessageId });
     } finally {
       await revokeCallGrants?.().catch(() => {});
     }
@@ -411,11 +418,31 @@ export class ToolExecutionPipeline {
   }
 
   /**
+   * The outer execution guard for one dispatch. An adapter that enforces its
+   * deadline natively (the shell hands its timeout to the sandbox, which kills
+   * the process tree there) gets that deadline plus a grace margin, so the
+   * known timeout result lands before the guard could report an unknown
+   * effect. Everything else gets the run-settings tool timeout, with the
+   * 30 minute design fallback when no finite positive value is available.
+   */
+  private async executionDeadlineMs(
+    adapter: ToolAdapter,
+    invocation: ToolInvocation,
+  ): Promise<number> {
+    const native = adapter.executionDeadlineMs
+      ? await adapter.executionDeadlineMs(invocation)
+      : undefined;
+    if (isPositiveFiniteNumber(native)) return native + NATIVE_KILL_GRACE_MS;
+    return resolveToolTimeoutMs();
+  }
+
+  /**
    * 执行并记账：按"只有读操作可重放"的规则重试、更新工具卡片、把失败收拢成模型用得上
    * 的回执。这里的返回值就是 run() 的返回值；包裹调用方的 try/finally 负责回收这一次
    * 调用被授予的权限，所以审批不会活到下一次调用。
    */
   private async executeAndReport(params: {
+    signal?: AbortSignal;
     invocation: ToolInvocation
     execInvocation: ToolInvocation
     adapter: ToolAdapter
@@ -432,6 +459,8 @@ export class ToolExecutionPipeline {
     const cfg = await getAgentExperienceConfig();
     // Only reads are replayable: a timeout after a write, shell command, or
     // unknown MCP operation does not tell us whether the side effect happened.
+    // The read-replay budget stays in the experience config; the run settings'
+    // retry budget is the model-step one and is never pooled into tool replay.
     const readOnlyRetry = isReplayableRead(server, tool);
     const maxRetries = readOnlyRetry && typeof cfg.maxToolRetries === 'number'
       ? Math.max(0, Math.min(5, cfg.maxToolRetries))
@@ -442,9 +471,11 @@ export class ToolExecutionPipeline {
     const isRetryable = (message: string): boolean => {
       const m = String(message || '').toLowerCase();
       // 常见瞬态失败：超时/网络抖动/后端忙
-      if (m.includes('timeout') || m.includes('超时')) return true;
+      if (m.includes('timeout') || m.includes('timed out') || m.includes('超时')) return true;
       if (m.includes('econnreset') || m.includes('etimedout') || m.includes('network')) return true;
-      if (m.includes('502') || m.includes('503') || m.includes('429')) return true;
+      // Design B: retry transport drops and temporary 502/503/504 - 429 is a
+      // rate limit, not a transient failure, and is deliberately not retried.
+      if (m.includes('502') || m.includes('503') || m.includes('504')) return true;
       // 偶发：资源占用/锁
       if (m.includes('ebusy') || m.includes('resource busy') || m.includes('temporarily')) return true;
       return false;
@@ -465,7 +496,14 @@ export class ToolExecutionPipeline {
       }
 
       try {
-        const raw = await adapter.execute(execInvocation);
+        // The deadline is resolved per dispatch, after any approval: approval
+        // time never counts against the execution deadline.
+        const deadlineMs = await this.executionDeadlineMs(adapter, execInvocation);
+        if (params.signal?.aborted) {
+          this.coordinator.markToolCallComplete(callKey, 'failed');
+          return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
+        }
+        const raw = await withExecutionDeadline(adapter.execute(execInvocation), deadlineMs, params.signal);
         const result: any = raw as any;
 
         // ok=false 但包含部分失败细节：不异常重试；直接标记为 error 并把细节回灌给模型/用户
@@ -553,7 +591,7 @@ export class ToolExecutionPipeline {
           this.coordinator.markToolCallComplete(callKey, 'failed');
           return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
         }
-        const canRetry = attempt < maxRetries && isRetryable(lastErr);
+        const canRetry = !params.signal?.aborted && attempt < maxRetries && isRetryable(lastErr);
         if (canRetry) {
           attempt += 1;
           // 轻量退避，避免立即撞同样的错误
@@ -562,7 +600,15 @@ export class ToolExecutionPipeline {
         }
 
         // 最终失败：返回“可行动”的结构化错误，避免 AI 乱猜
-        const hints = buildFatalErrorHints(toolId, lastErr);
+        // A deadline hit on a call whose side effect is unknown must not read
+        // as "retry this": the model is told to verify, never to replay.
+        const timedOutUncertain = e instanceof ToolDeadlineError && !readOnlyRetry;
+        const hints = timedOutUncertain
+          ? [
+              `The call exceeded its ${e.deadlineMs}ms execution deadline and its side effect is unknown.`,
+              'Do not replay this call. Verify the target state with a read-only call before deciding the next step.',
+            ]
+          : buildFatalErrorHints(toolId, lastErr);
         const summary = {
           ok: false,
           // 保持兼容：仍提供扁平字段（旧逻辑可能读取它们）

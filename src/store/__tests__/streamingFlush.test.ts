@@ -34,6 +34,7 @@ vi.mock('@/lib/database/services/DatabaseService', () => ({
 }));
 
 import { useChatStore } from '../chatStore';
+import { captureRunDraft } from '@/lib/mcp/agentLoop/runDraft';
 
 const CONVERSATION = 'conv-stream';
 const MESSAGE = 'msg-stream';
@@ -76,6 +77,26 @@ beforeEach(() => {
 });
 
 describe('streaming store writes', () => {
+  it('never revives a stopped message when abort races rollback', async () => {
+    const restore = captureRunDraft(MESSAGE);
+    await useChatStore.getState().updateMessage(MESSAGE, { status: 'aborted' });
+    await restore();
+    expect(useChatStore.getState().conversations[0].messages[0].status).toBe('aborted');
+  });
+
+  it('rolls back only the disconnected attempt including still queued tokens', async () => {
+    const store = useChatStore.getState();
+    store.dispatchMessageAction(MESSAGE, { type: 'TOKEN_APPEND', chunk: 'previous' });
+    await flush();
+    const restore = captureRunDraft(MESSAGE);
+    store.dispatchMessageAction(MESSAGE, { type: 'TOKEN_APPEND', chunk: 'discard' });
+    await flush();
+    store.dispatchMessageAction(MESSAGE, { type: 'TOKEN_APPEND', chunk: 'queued' });
+    await restore();
+    store.dispatchMessageAction(MESSAGE, { type: 'TOKEN_APPEND', chunk: 'retry' });
+    await flush();
+    expect(currentSegments().map(s => s.text).join('')).toBe('previousretry');
+  });
   it('writes segments per flush but leaves updated_at alone until the stream ends', async () => {
     const store = useChatStore.getState();
 

@@ -52,8 +52,16 @@ export class LLMInterpreter {
     // the rejection from `streamChat` and the terminal callback's error were swallowed.
     // The settings probe then printed “响应内容为空，可能为不兼容的返回格式” over a plain
     // HTTP 400. A failure the provider reported is the failure the caller gets.
-    let failure: unknown = null;
-    await this.streamChat(
+    const signal = (options as { __signal?: AbortSignal }).__signal;
+    const requestId = (options as { __requestId?: string }).__requestId ??
+      (signal ? 'internal-' + crypto.randomUUID() : undefined);
+    signal?.throwIfAborted();
+    const abort = () => {
+      this.cancelStream(requestId);
+      rejectDone?.(new DOMException('Request cancelled', 'AbortError'));
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    const start = this.streamChat(
       provider,
       model,
       messages,
@@ -88,20 +96,14 @@ export class LLMInterpreter {
         // 添加标记，表示这是内部调用
         __internal: true,
       } as any,
-      internalOptions,
-    ).catch((error) => {
-      failure = error;
-    });
-
+      requestId ? { ...internalOptions, __requestId: requestId } : internalOptions,
+    );
     try {
-      await donePromise;
-    } catch (error) {
-      // The terminal callback rejects first when the provider reports a server refusal;
-      // the rejection above carries the same error (or none, for an early return).
-      failure = failure ?? error;
-    }
-    if (failure) {
-      throw failure instanceof Error ? failure : new Error(String(failure));
+      // Observe both promises immediately. Some providers return before their
+      // callbacks; others never settle the transport promise after cancellation.
+      await Promise.all([start, donePromise]);
+    } finally {
+      signal?.removeEventListener('abort', abort);
     }
     // 如果正文内容为空但有思考内容，返回思考内容（供标题生成等场景使用）
     const finalContent = content || thinkingContent;
@@ -140,6 +142,7 @@ export class LLMInterpreter {
     callbacks: StreamCallbacks,
     options: ChatOptions,
   ): Promise<void> {
+    (options as { __signal?: AbortSignal }).__signal?.throwIfAborted();
     this.activeProviders.set(requestId, provider);
     let terminal = false;
     const release = () => {

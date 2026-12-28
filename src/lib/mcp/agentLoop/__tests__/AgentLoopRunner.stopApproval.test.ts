@@ -166,7 +166,10 @@ beforeEach(() => {
   mocks.loadEvents.mockResolvedValue([]);
   mocks.store.updateMessage.mockResolvedValue(undefined);
   mocks.execute.mockResolvedValue({ ok: true });
-  mocks.stream.mockImplementation(async (_p, _m, _history, cb) => finish(cb));
+  mocks.stream.mockImplementation(async (_p, _m, _history, cb) => {
+    cb.onEvent({ type: 'content_token', content: 'done' });
+    cb.onComplete?.();
+  });
 });
 
 describe('Stop during approval persistence', () => {

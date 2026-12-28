@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { SettingsCard, SettingsPageHeader } from "./SettingsCard";
 import { SettingsSectionHeader } from "./SettingsSectionHeader";
 import { NetworkSettings } from "./NetworkSettings";
+import { AgentRunSettings } from "./AgentRunSettings";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { startupMonitor } from "@/lib/utils/startupPerformanceMonitor";
 import { downloadService } from "@/lib/utils/downloadService";
@@ -124,6 +125,9 @@ export function AdvancedSettings() {
 
       {/* 网络设置 */}
       <NetworkSettings />
+
+      {/* 智能体运行可靠性设置 */}
+      <AgentRunSettings />
 
       {/* 日志系统 */}
       <SettingsCard>

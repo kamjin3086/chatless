@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentRunControlPlane } from '../AgentRunControlPlane';
 import { AgentRunEventStore } from '../AgentRunEventStore';
 
+const compactCalls = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+
 vi.mock('../AgentRunEventStore', () => ({
   AgentRunEventStore: {
     ensureRun: vi.fn().mockResolvedValue(1),
@@ -13,7 +15,8 @@ vi.mock('../AgentRunEventStore', () => ({
 
 vi.mock('@/lib/mcp/pipeline/context/ContextWindowManager', () => ({
   ContextWindowManager: class {
-    async compact(messages: unknown[]) {
+    async compact(messages: unknown[], options: Record<string, unknown>) {
+      compactCalls.push(options);
       return messages.length > 2 ? messages.slice(-2) : messages;
     }
   },
@@ -102,5 +105,43 @@ describe('AgentRunControlPlane', () => {
     const text = projected.map((m) => String(m.content || '')).join('\n');
     expect(text).toContain('agent_run_cancelled');
     expect(text.toLowerCase()).not.toContain('loading');
+  });
+
+  it('forwards round assembly options to the context window manager', async () => {
+    const plane = new AgentRunControlPlane('run-opts', 'conv-opts', 'msg-opts');
+    await plane.start();
+    const controller = new AbortController();
+    await plane.assembleRoundMessages(
+      {
+        prefixMessages: [],
+        baseHistory: [{ role: 'user', content: 'u1' }],
+        renderMode: 'text_wrapper',
+        provider: 'openai',
+        model: 'gpt-4',
+      },
+      { signal: controller.signal, autoCompact: false, compactThreshold: 65, forceCompact: true },
+    );
+    const last = compactCalls.at(-1);
+    expect(last?.signal).toBe(controller.signal);
+    expect(last?.autoCompact).toBe(false);
+    expect(last?.compactThreshold).toBe(65);
+    expect(last?.forceCompact).toBe(true);
+  });
+
+  it('keeps the single-parameter call shape working without options', async () => {
+    const plane = new AgentRunControlPlane('run-opts2', 'conv-opts2', 'msg-opts2');
+    await plane.start();
+    await plane.assembleRoundMessages({
+      prefixMessages: [],
+      baseHistory: [{ role: 'user', content: 'u1' }],
+      renderMode: 'text_wrapper',
+      provider: 'openai',
+      model: 'gpt-4',
+    });
+    const last = compactCalls.at(-1);
+    expect(last?.signal).toBeUndefined();
+    expect(last?.autoCompact).toBeUndefined();
+    expect(last?.compactThreshold).toBeUndefined();
+    expect(last?.forceCompact).toBeUndefined();
   });
 });

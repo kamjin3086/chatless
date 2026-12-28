@@ -12,6 +12,7 @@ import { readContextWindow } from '@/lib/llm/modelWindow';
 import { dumpLlmRequest, isLlmDebugEnabled, reportTurnBoundary } from '../debugLog';
 import { toWireOptions } from '../wireOptions';
 import { IncompleteResponseError } from './incompleteResponse';
+import { StreamTruncatedError } from './streamTruncated';
 import {
   DEFAULT_PROVIDER_CONFIG,
   mapProviderFields,
@@ -313,6 +314,10 @@ export class OpenAICompatibleProvider extends BaseProvider {
         arguments: string;
       }> = new Map();
       let reasoningContent = '';
+      // True once any content/reasoning was delivered: tells "the connection
+      // dropped mid-answer" apart from "the endpoint closed an empty stream",
+      // which stays a completion (the runner owns empty-answer semantics).
+      let modelOutputReceived = false;
       
       const processDelta = (json: any) => {
         if (!json || terminal.settled) return;
@@ -356,6 +361,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
 
         const token = this.toThinkingToken(delta, json);
         if (token) {
+          modelOutputReceived = true;
           const result = this.thinkingStrategy.processToken(token);
           this.handleTurnBoundary(result, model);
           parsedOkCount++;
@@ -399,11 +405,21 @@ export class OpenAICompatibleProvider extends BaseProvider {
           const last = buffer.trim();
           if (last) {
             const payload = last.startsWith('data:') ? last.slice(5).trim() : last;
-            try { processDelta(JSON.parse(payload)); } catch { /* ignore */ }
+            try { processDelta(JSON.parse(payload)); } catch (err) {
+              if (err instanceof SyntaxError) { /* a malformed trailing line is not a stream failure */ }
+              else throw err;
+            }
+          }
+          // A transport close without a completion marker is a dropped
+          // connection, not an answer: fail so the runner can retry the step
+          // instead of committing a partial draft. Client-side stops
+          // (cancel, turn-boundary cut) are deliberate and settle normally.
+          if (!terminal.settled && !this.aborted && !this.turnBoundaryReported) {
+            if (toolCallState.size > 0) throw new StreamTruncatedError('tool response');
+            if (modelOutputReceived) throw new StreamTruncatedError('response content');
           }
           const result = this.thinkingStrategy.processToken({ done: true });
           this.dispatchEvents(result.events || [], cb, true);
-          if (!terminal.settled && toolCallState.size > 0) throw new Error('Tool response ended before a completion marker');
           terminal.complete();
           break;
         }
@@ -431,7 +447,13 @@ export class OpenAICompatibleProvider extends BaseProvider {
           if (lastPayloadSamples.length < 6) {
             lastPayloadSamples.push(payload.slice(0, 200));
           }
-          try { processDelta(JSON.parse(payload)); } catch { /* ignore parse error */ }
+          try { processDelta(JSON.parse(payload)); } catch (err) {
+            // Only a malformed line is skipped. An error raised inside delta
+            // processing is a real stream failure and must reach the caller,
+            // not be swallowed into a silent completion.
+            if (err instanceof SyntaxError) continue;
+            throw err;
+          }
         }
       }
     } catch (error: any) {
@@ -525,6 +547,8 @@ export class OpenAICompatibleProvider extends BaseProvider {
     // SSE 工具调用增量状态（LM Studio/OpenAI compat streaming：delta.tool_calls 分块发送，需要累积）
     const toolCallState: Map<number, { id: string; name: string; arguments: string }> = new Map();
     let reasoningContent = '';
+    // True once any content/reasoning was delivered (see the NDJSON path).
+    let modelOutputReceived = false;
     const terminal = createStreamTerminal(cb);
     
     const reader = resp.body?.getReader();
@@ -597,6 +621,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
 
         const token = this.toThinkingToken(delta, json);
         if (token) {
+          modelOutputReceived = true;
           const result = this.thinkingStrategy.processToken(token);
           this.handleTurnBoundary(result, model);
           this.dispatchEvents(result.events || [], cb);
@@ -608,8 +633,12 @@ export class OpenAICompatibleProvider extends BaseProvider {
           this.dispatchEvents(result.events || [], cb, true);
           terminal.complete();
         }
-      } catch {
-        // JSON 解析失败，忽略
+      } catch (err) {
+        // A malformed line is skipped, as before. Anything raised while
+        // processing a parsed frame is a real failure and must reach the
+        // caller instead of turning a broken stream into a silent success.
+        if (err instanceof SyntaxError) return;
+        throw err;
       }
     };
     
@@ -622,8 +651,11 @@ export class OpenAICompatibleProvider extends BaseProvider {
           if (buffer.trim()) {
             processLine(buffer);
           }
-          if (!terminal.settled && toolCallState.size > 0) {
-            throw new Error('Tool response ended before a completion marker');
+          // Same rule as the NDJSON path: a transport close without a
+          // completion marker is a dropped connection, not an answer.
+          if (!terminal.settled && !this.aborted && !this.turnBoundaryReported) {
+            if (toolCallState.size > 0) throw new StreamTruncatedError('tool response');
+            if (modelOutputReceived) throw new StreamTruncatedError('response content');
           }
           const result = this.thinkingStrategy.processToken({ done: true });
           this.dispatchEvents(result.events || [], cb, true);
@@ -743,7 +775,13 @@ export class OpenAICompatibleProvider extends BaseProvider {
                 this.sseClient.stopConnection();
               }
             } catch (err) {
-              console.warn('[OpenAICompatibleProvider] JSON parse error', err);
+              // A malformed line is skipped, as before; a real processing
+              // failure must settle the stream, not be logged and forgotten.
+              if (err instanceof SyntaxError) {
+                console.warn('[OpenAICompatibleProvider] JSON parse error', err);
+                return;
+              }
+              terminal.fail(err instanceof Error ? err : new Error(String(err)));
             }
           },
           onClose: () => {
@@ -751,7 +789,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
             // Only meaningful when nothing else settled this request: a server
             // error already delivered to the caller must not be replaced by
             // this vaguer transport message.
-            terminal.fail(new Error('SSE transport ended before a completion marker'));
+            terminal.fail(new StreamTruncatedError('SSE transport'));
           }
         }
       );

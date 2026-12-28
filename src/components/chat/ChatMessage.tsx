@@ -10,7 +10,9 @@ import { useLocaleStore } from '@/store/localeStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { UserMessageBlock } from './UserMessageBlock';
 import { useAndroidChatNavigation } from './androidChatNavigation';
+import { AgentRunNotice } from './AgentRunNotice';
 import { AIMessageBlock } from './AIMessageBlock';
+import type { TurnRunOutcome } from '@/lib/chat/turnProcessFold';
 import {
   ThinkingLevelFacts,
   hasThinkingEvidence,
@@ -121,12 +123,8 @@ function ChatMessageComponent({
   const t = useTranslation();
   
   // 🔑 检测当前消息是否处于 AgentLoop 运行状态
-  const isAgentLoopRunning = useChatStore((s) => {
-    const runs = s.agentRuns || {};
-    const run = runs[id];
-    return run?.running === true;
-  });
-  
+  const agentRun = useChatStore((s) => s.agentRuns?.[id]);
+  const isAgentLoopRunning = agentRun?.running === true;
   // 🔑 修复界面跳动：追踪消息是否已完成过首次入场动画
   // 一旦消息已经"入场"过（有过内容），后续的追问流程不应再触发入场动画
   const hasEnteredRef = React.useRef(false);
@@ -172,6 +170,17 @@ function ChatMessageComponent({
   );
 
   const isSettled = !isStreaming && status !== 'sending' && status !== 'pending';
+  // Outcome for the fold row, from the two sources the UI owns: the in-memory
+  // agentRuns running flag (waiting_approval runs report as running; a paused
+  // run ends with the persisted 'aborted' message status) and the durable
+  // message status, which survives reload.
+  const runOutcome: TurnRunOutcome = isAgentLoopRunning || !isSettled
+    ? 'active'
+    : status === 'error'
+      ? 'error'
+      : status === 'aborted'
+        ? 'aborted'
+        : 'success';
   const shouldShowTimestamp = isSettled && !hasRunningToolCall && !isAgentLoopRunning;
   
   // 思考中已经有自己的活动指示（思考栏的 spinner + 计时），不要再叠一个"处理中..."。
@@ -218,8 +227,9 @@ function ChatMessageComponent({
               onSaveThinkingDuration(id, duration);
             }
           }}
+          runOutcome={runOutcome}
         />;
-  }, [isUser, id, content, documentReference?.fileName, contextData, knowledgeBaseReference?.id, citations, images?.length, onEdit, onCopy, isStreaming, thinking_duration, thinking_start_time, onSaveThinkingDuration, segments, viewModel]);
+  }, [isUser, id, content, documentReference?.fileName, contextData, knowledgeBaseReference?.id, citations, images?.length, onEdit, onCopy, isStreaming, thinking_duration, thinking_start_time, onSaveThinkingDuration, segments, viewModel, runOutcome]);
 
   // ⚠️ 【Fallback机制】：优先使用 segments，仅在 segments 为空时使用 content
   // 
@@ -314,6 +324,7 @@ function ChatMessageComponent({
                 </div>
               )}
               {messageContent}
+              {!isUser && <AgentRunNotice id={id} onContinue={status === 'aborted' ? onRetry : undefined} />}
             </div>
           </motion.div>
         </ContextMenu>

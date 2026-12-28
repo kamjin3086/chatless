@@ -1008,6 +1008,12 @@ export const useChatStore = create<ChatState & ChatActions>()(
         };
         
         return (messageId: string, action: any) => {
+          if (action?.type === 'DISCARD_DRAFT_QUEUE') {
+            queues.delete(messageId);
+            pendingIds.delete(messageId);
+            scheduled.delete(messageId);
+            return;
+          }
           const list = queues.get(messageId) || [];
           // ✅ 关键优化：合并同类 append，避免产生大量 FSM reduce/action 堆积，导致 UI “追赶式逐字输出”
           // - TOKEN_APPEND/THINK_APPEND 高频出现，合并后每一轮 flush 只处理更少 action
@@ -1108,6 +1114,8 @@ export const useChatStore = create<ChatState & ChatActions>()(
           const RETRY_DELAY = 100;
           
           const dbUpdates: Record<string, any> = { ...finalUpdates };
+          // Restore the derived view atomically with segments, not in SQLite.
+          delete dbUpdates.segments_vm;
           // 持久化 segments 为 JSON 字符串
           if ('segments' in dbUpdates) {
             dbUpdates.segments = dbUpdates.segments ? JSON.stringify(dbUpdates.segments) : null;

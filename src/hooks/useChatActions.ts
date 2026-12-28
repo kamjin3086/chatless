@@ -746,6 +746,9 @@ export const useChatActions = (
             planOnly: options?.planOnly,
             explicitSkillIds: options?.explicitSkillIds,
             runtimeHooks: {
+              onStreamStart: () => {
+                lastActivityTimeRef.current = Date.now();
+              },
               onAgentStart: () => {
                 lastActivityTimeRef.current = Date.now();
                 setTokenCount(0);
@@ -1231,6 +1234,9 @@ export const useChatActions = (
           regenerationParentRunId: !continueStoppedRun ? target.id : undefined,
           options: composed,
           runtimeHooks: {
+            onStreamStart: () => {
+              lastActivityTimeRef.current = Date.now();
+            },
             onAgentStart: () => {
               lastActivityTimeRef.current = Date.now();
               setTokenCount(0);

@@ -62,6 +62,11 @@ vi.mock('@/lib/chat/stream/StreamOrchestrator', () => ({ StreamOrchestrator: cla
   }
 } }));
 
+import { DEFAULT_RUN_SETTINGS, getRunSettings } from '../runSettings';
+import { useRunProgress, requestCompact } from '../runProgress';
+vi.mock('../runSettings', async importOriginal => ({
+  ...await importOriginal<typeof import('../runSettings')>(), getRunSettings: vi.fn(),
+}));
 const params = {
   assistantMessageId: 'run', conversationId: 'conversation', provider: 'test', model: 'model',
   historyForLlm: [{ role: 'user', content: 'write' }] as Message[], originalUserContent: 'write',
@@ -77,6 +82,7 @@ beforeEach(() => {
   // Reset queued one-shot implementations as well as call history. A test
   // may fail at a durable boundary before consuming its prepared transport.
   vi.resetAllMocks();
+  vi.mocked(getRunSettings).mockResolvedValue({ ...DEFAULT_RUN_SETTINGS, retryDelayMs: 0, retryEnabled: false });
   mocks.store.conversations = [];
   mocks.capability.mockReturnValue({ track: 'native', useNativeTools: true, renderMode: 'tool_role' });
   mocks.append.mockResolvedValue(undefined);
@@ -89,6 +95,87 @@ beforeEach(() => {
 });
 
 describe('AgentLoopRunner execution boundaries', () => {
+  function configure(maxToolRounds = 50, retryDelayMs = 0) {
+    vi.mocked(getRunSettings).mockResolvedValue({ ...DEFAULT_RUN_SETTINGS, maxToolRounds, retryDelayMs });
+  }
+  it('allows fifty default batches and still accepts the closing answer', async () => {
+    vi.mocked(getRunSettings).mockResolvedValue(DEFAULT_RUN_SETTINGS);
+    let count = 0;
+    mocks.stream.mockImplementation(async (_p, _m, _history, cb) => {
+      if (++count <= 50) tool(cb, 'round-' + count);
+      else cb.onEvent({ type: 'content_token', content: 'done' });
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledTimes(50);
+    expect(mocks.stream).toHaveBeenCalledTimes(51);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+  });
+  it('counts batches, permits final text and never executes an over-budget request', async () => {
+    configure(1);
+    mocks.stream.mockImplementation(async (_p, _m, _history, cb) => {
+      tool(cb, 'a'); tool(cb, 'b'); finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledTimes(2);
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(mocks.stream.mock.calls[1][4].toolChoice).toBe('none');
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'paused');
+    expect(useRunProgress.getState().entries.run).toEqual({ kind: 'paused', reason: 'rounds' });
+    expect(mocks.append.mock.calls.filter(([p]) => p.event.type === 'tool_call_requested')).toHaveLength(2);
+  });
+  it('recovers only the failed model step after tools, ignoring late callbacks and draft calls', async () => {
+    configure(1);
+    const onStreamError = vi.fn();
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => { tool(cb, 'a'); finish(cb); });
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => {
+      tool(cb, 'draft'); cb.onError(new Error('connection lost')); finish(cb);
+    });
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => {
+      cb.onEvent({ type: 'content_token', content: 'done' }); finish(cb);
+    });
+    await AgentLoopRunner.run({ ...params, runtimeHooks: { onStreamError } });
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.stream.mock.calls[2][2]).toEqual(mocks.stream.mock.calls[1][2]);
+    expect(onStreamError).not.toHaveBeenCalled();
+  });
+  it.each([['connection lost', 5], ['HTTP 401', 1]] as const)('bounds retries for %s', async (reason, count) => {
+    configure();
+    mocks.stream.mockImplementation(async (_p, _m, _history, cb) => cb.onError(new Error(reason)));
+    await AgentLoopRunner.run(params);
+    expect(mocks.stream).toHaveBeenCalledTimes(count);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'failed');
+  });
+  it('offers continuation rather than an empty-answer error when the final pass cannot answer', async () => {
+    configure(1);
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => { tool(cb, 'a'); finish(cb); });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'paused');
+    expect(useRunProgress.getState().entries.run).toEqual({ kind: 'paused', reason: 'rounds' });
+  });
+  it('retries an empty final step only once', async () => {
+    configure();
+    await AgentLoopRunner.run(params);
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'failed');
+  });
+  it('aborts the delay without making another request', async () => {
+    configure(50, 30000);
+    mocks.stream.mockImplementation(async (_p, _m, _history, cb) => cb.onError(new Error('connection lost')));
+    const running = AgentLoopRunner.run(params);
+    await vi.waitFor(() => expect(useRunProgress.getState().entries.run?.kind).toBe('retry'));
+    AgentLoopRunner.cancel({ assistantMessageId: 'run' });
+    await running;
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'cancelled');
+  });
+  it('consumes manual compaction at a safe step boundary', async () => {
+    requestCompact('conversation');
+    await AgentLoopRunner.run(params);
+    expect(useRunProgress.getState().pending.conversation).toBeUndefined();
+  });
   it('waits for complete callbacks even when the transport start returns early', async () => {
     let callbacks!: StreamCallbacks;
     mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => { callbacks = cb; tool(cb, 'a'); });

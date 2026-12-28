@@ -10,6 +10,8 @@ import { filterToolCallContent } from '@/lib/chat/segments';
 import {
   TURN_PROCESS_FOLD_SETTLE_MS,
   turnProcessFoldAction,
+  turnProcessInitialOpen,
+  type TurnRunOutcome,
 } from '@/lib/chat/turnProcessFold';
 // 采用成熟图片查看组件：yet-another-react-lightbox（需安装依赖）
 // pnpm add yet-another-react-lightbox yet-another-react-lightbox/plugins/zoom yet-another-react-lightbox/plugins/fullscreen yet-another-react-lightbox/plugins/rotate yet-another-react-lightbox/plugins/download
@@ -44,6 +46,12 @@ interface AIMessageBlockProps {
     | { kind: 'toolCard'; id: string; server: string; tool: string; args?: Record<string, unknown>; status: 'running' | 'success' | 'error' | 'pending_auth' | 'stopped'; resultPreview?: string; errorMessage?: string; schemaHint?: string; messageId: string }
   >;
   citations?: import('@/lib/rag/evidenceTypes').Citation[];
+  /**
+   * Outcome of the run behind this message. Drives the turn-process fold:
+   * only a confirmed success folds; error/aborted/waiting stay open, on
+   * reload too. Defaults to active-while-streaming, success-otherwise.
+   */
+  runOutcome?: TurnRunOutcome;
   // 只读视图模型（优先级最高）
   viewModel?: {
     items: Array<any>;
@@ -60,7 +68,8 @@ export function AIMessageBlock({
   id,
   segments,
   citations,
-  viewModel
+  viewModel,
+  runOutcome
 }: AIMessageBlockProps) {
   const t = useTranslation();
   const [streamedState, _setStreamedState] = useState<null | {
@@ -343,20 +352,27 @@ export function AIMessageBlock({
   // control of it. The settle window is what stops the row from jumping between
   // the two states: a fold that fires the instant the stream ends snaps shut
   // mid-read, and any late resume opens it again.
-  const [turnProcessOpen, setTurnProcessOpen] = useState(isStreaming);
+  // The fold row is outcome-driven, not just stream-driven: a run that ended
+  // in error, was aborted or is parked waiting keeps its process row open so
+  // the reader sees what happened. Only a confirmed success folds.
+  const outcome: TurnRunOutcome = runOutcome ?? (isStreaming ? 'active' : 'success');
+  const runActive = isStreaming || outcome === 'active' || outcome === 'waiting';
+  const [turnProcessOpen, setTurnProcessOpen] = useState(() =>
+    turnProcessInitialOpen(isStreaming, outcome),
+  );
   const [turnProcessManual, setTurnProcessManual] = useState(false);
-  const wasStreamingRef = useRef(isStreaming);
+  const wasActiveRef = useRef(runActive);
   const foldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const was = wasStreamingRef.current;
-    wasStreamingRef.current = isStreaming;
+    const was = wasActiveRef.current;
+    wasActiveRef.current = runActive;
     // Any transition cancels a pending fold: a resume, a manual toggle or a
     // re-run all mean the row's state is now decided by something else.
     if (foldTimerRef.current !== null) {
       clearTimeout(foldTimerRef.current);
       foldTimerRef.current = null;
     }
-    const action = turnProcessFoldAction(was, isStreaming, turnProcessManual);
+    const action = turnProcessFoldAction(was, runActive, turnProcessManual, outcome);
     if (action === 'fold-soon') {
       foldTimerRef.current = setTimeout(() => {
         foldTimerRef.current = null;
@@ -365,7 +381,7 @@ export function AIMessageBlock({
     } else if (action === 'open') {
       setTurnProcessOpen(true);
     }
-  }, [isStreaming, turnProcessManual]);
+  }, [runActive, outcome, turnProcessManual]);
   useEffect(
     () => () => {
       if (foldTimerRef.current !== null) clearTimeout(foldTimerRef.current);

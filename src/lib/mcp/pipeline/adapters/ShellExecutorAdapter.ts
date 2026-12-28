@@ -1,5 +1,8 @@
 import { getProcessSandbox, type ProcessSandbox } from '@/lib/skills/sandbox';
-import { SHELL_EXECUTOR_SERVER_NAME } from '@/lib/mcp/nativeTools/shellExecutor';
+import {
+  SHELL_EXECUTOR_SERVER_NAME,
+  SHELL_EXECUTE_TOOL,
+} from '@/lib/mcp/nativeTools/shellExecutor';
 import {
   buildWindowsNodeInstallHint,
   getAgentExperienceConfig,
@@ -8,6 +11,7 @@ import { useFilesystemAllowlistStore } from '@/store/filesystemAllowlistStore';
 import { planCommand } from '@/lib/shell/commandPlan';
 import { hostPlatform } from '@/lib/shell/hostPlatform';
 import { buildFatalErrorHints } from '@/lib/mcp/pipeline/toolResultDiagnostics';
+import { resolveToolTimeoutMs } from '../toolDeadline';
 import type { ToolAdapter } from '../ToolAdapter';
 import type { ToolInvocation } from '../ToolInvocation';
 
@@ -37,6 +41,21 @@ export class ShellExecutorAdapter implements ToolAdapter {
     return invocation.server === SHELL_EXECUTOR_SERVER_NAME;
   }
 
+  /**
+   * The blocking `run` tool hands its deadline to the backend, which kills the
+   * process tree there; the pipeline's outer guard waits past this so the
+   * known timeout result lands before an unknown-effect report. The other
+   * shell tools have no native deadline.
+   */
+  async executionDeadlineMs(
+    invocation: ToolInvocation,
+  ): Promise<number | undefined> {
+    if (String(invocation.tool || '').toLowerCase() !== SHELL_EXECUTE_TOOL.name)
+      return undefined;
+    const args = (invocation.args || {}) as Record<string, unknown>;
+    return resolveToolTimeoutMs(args.timeout);
+  }
+
   async execute(invocation: ToolInvocation): Promise<unknown> {
     const args = (invocation.args || {}) as Record<string, unknown>;
     const toolName = String(invocation.tool || '').toLowerCase();
@@ -55,8 +74,9 @@ export class ShellExecutorAdapter implements ToolAdapter {
       typeof args.command === 'string' ? String(args.command) : '';
     if (!command.trim())
       return failure('INVALID_ARGUMENTS', 'command is required');
-    const timeoutMs =
-      typeof args.timeout === 'number' ? Number(args.timeout) : 30000;
+    // An explicit positive timeout always wins; otherwise the run-settings
+    // tool timeout applies, with the 30 minute design fallback (design B).
+    const timeoutMs = await resolveToolTimeoutMs(args.timeout);
 
     // The platform is asked of the runtime, not inferred from a user agent: this is the
     // call that spawns a process, so a wrong guess costs the model its whole attempt.

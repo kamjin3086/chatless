@@ -173,6 +173,7 @@ beforeEach(() => {
   mocks.store.updateMessage.mockResolvedValue(undefined);
   mocks.store.conversations = [];
   mocks.stream.mockImplementation(async (_p, _m, _history, cb) => {
+    cb.onEvent({ type: 'content_token', content: 'done' });
     cb.onComplete?.();
   });
 });

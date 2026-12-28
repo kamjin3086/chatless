@@ -30,6 +30,25 @@ function register(chatStream: (callbacks: any) => Promise<void>) {
 }
 
 describe('a failed request is not an empty answer', () => {
+  it('cancels a pending internal summary without requiring a terminal callback', async () => {
+    const controller = new AbortController();
+    const interpreter = register(async () => {
+      controller.abort();
+    });
+    const cancel = vi.spyOn(interpreter, 'cancelStream');
+    const result = interpreter.chat(
+      'fixture',
+      'model',
+      [{ role: 'user', content: 'hi' }],
+      {
+        __signal: controller.signal,
+        __requestId: 'summary',
+      } as any,
+    );
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancel).toHaveBeenCalledWith('summary');
+  }, 1000);
+
   it('rejects with the error the provider reported', async () => {
     const interpreter = register(async (callbacks) => {
       callbacks.onError?.(

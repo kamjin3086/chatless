@@ -8,5 +8,14 @@ export interface ToolAdapter {
   readonly server: string;
   canHandle(invocation: ToolInvocation): boolean;
   execute(invocation: ToolInvocation): Promise<unknown>;
+  /**
+   * Optional: this adapter's own native execution deadline (ms) for the call,
+   * when the backend enforces one (the shell hands its timeout to the sandbox,
+   * which kills the process tree there). The pipeline's outer guard waits this
+   * long plus a grace margin so the native kill lands before the guard would
+   * report an unknown effect. Omitted, or a non-positive value, means "no
+   * native deadline": the run-settings tool timeout applies instead.
+   */
+  executionDeadlineMs?(invocation: ToolInvocation): number | Promise<number | undefined>;
 }
 

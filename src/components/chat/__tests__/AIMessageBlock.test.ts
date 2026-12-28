@@ -176,3 +176,46 @@ describe('AIMessageBlock keeps visible text after tool cards', () => {
     expect(html.split(answer).length - 1).toBe(1);
   });
 });
+
+describe('AIMessageBlock fold follows the authoritative run outcome', () => {
+  const card = (id: string) =>
+    ({
+      kind: 'toolCard',
+      id,
+      server: 'android_document',
+      tool: 'search',
+      args: { query: 'answer' },
+      status: 'success',
+      messageId: 'msg-1',
+    }) as const;
+  const segments = [card('card-1'), { kind: 'text' as const, text: '答案' }];
+
+  it('keeps the process row open on mount for error, aborted, waiting and active runs', () => {
+    // Remount after reload: the persisted outcome re-opens the row so the
+    // failure or pause stays visible instead of hiding behind the summary.
+    for (const runOutcome of [
+      'error',
+      'aborted',
+      'waiting',
+      'active',
+    ] as const) {
+      const html = renderBlock('zh', { segments, runOutcome });
+      expect(html).toContain('data-tool-group="1"');
+    }
+  });
+
+  it('folds a confirmed success that is no longer streaming', () => {
+    const html = renderBlock('zh', { segments, runOutcome: 'success' });
+    expect(html).not.toContain('data-tool-group=');
+    expect(html).toContain('1 次工具调用');
+  });
+
+  it('keeps streaming open even when the outcome says success', () => {
+    const html = renderBlock('zh', {
+      segments,
+      isStreaming: true,
+      runOutcome: 'success',
+    });
+    expect(html).toContain('data-tool-group="1"');
+  });
+});

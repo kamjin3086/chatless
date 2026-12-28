@@ -17,9 +17,14 @@ vi.mock('@/store/chatStore', () => ({
     }) => unknown,
   ) => select({ agentRuns: { message: { running: view.running } } }),
 }));
+const blockProps = vi.hoisted(() => ({
+  current: {} as Record<string, unknown>,
+}));
 vi.mock('../AIMessageBlock', () => ({
-  AIMessageBlock: ({ content }: { content: string }) =>
-    createElement('p', {}, content),
+  AIMessageBlock: (props: Record<string, unknown>) => {
+    blockProps.current = props;
+    return createElement('p', {}, String(props.content ?? ''));
+  },
 }));
 vi.mock('../UserMessageBlock', () => ({ UserMessageBlock: () => null }));
 
@@ -85,6 +90,43 @@ describe('ChatMessage retry presentation', () => {
       expect(legacy).toContain('[用户停止了生成]');
     },
   );
+});
+
+describe('ChatMessage run outcome wiring', () => {
+  it('reports an active outcome while the agent run flag is set', () => {
+    // waiting_approval runs report as running; a paused run ends with the
+    // persisted 'aborted' message status, covered by the fallback below.
+    for (const status of ['pending', 'sending'] as const) {
+      renderMessage('en', { status });
+      expect(blockProps.current.runOutcome).toBe('active');
+    }
+    renderMessage('en', { status: 'loading' }, true);
+    expect(blockProps.current.runOutcome).toBe('active');
+  });
+
+  it('derives the outcome from the persisted message status when no run is active', () => {
+    // Reload path: agentRuns is empty, the durable status decides.
+    renderMessage('en', { status: 'error' });
+    expect(blockProps.current.runOutcome).toBe('error');
+
+    renderMessage('en', { status: 'aborted' });
+    expect(blockProps.current.runOutcome).toBe('aborted');
+
+    renderMessage('en', { status: 'sent' });
+    expect(blockProps.current.runOutcome).toBe('success');
+
+    renderMessage('en', { status: 'loading' });
+    expect(blockProps.current.runOutcome).toBe('active');
+  });
+
+  it('keeps Continue available for aborted runs', () => {
+    // The existing explicit continuation entry must survive the outcome wiring.
+    const html = renderMessage('en', {
+      status: 'aborted',
+      content: 'Partial answer',
+    });
+    expect(html).toContain('title="Continue" aria-label="Continue task"');
+  });
 });
 
 describe('ChatMessage chatMessage localization', () => {
