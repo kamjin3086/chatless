@@ -348,8 +348,8 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
             toast:
               "relative rounded-xl border px-3.5 py-2.5 backdrop-blur-lg glass-overlay " +
               "shadow-[0_8px_28px_rgba(0,0,0,0.08)] ring-1 ring-black/5 " +
-              "bg-white/90 text-slate-800 border-white/60 " +
-              "dark:bg-slate-900/80 dark:text-slate-100 dark:border-white/10 dark:ring-white/10 " +
+              "opaque-surface text-slate-800 border-white/60 " +
+              "dark:text-slate-100 dark:border-white/10 dark:ring-white/10 " +
               "[&]:cursor-text select-text " +
               // 允许 toast 随内容增长，最多到视口的 65% 高度；超出时滚动
               "max-h-[65vh] overflow-y-auto",
@@ -395,15 +395,13 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
         .toaster [data-sonner-toast][data-type='info'],
         .toaster [data-sonner-toast][data-type='message'] { border-left-color: #0ea5e9; }
 
-        /* 悬停时略微提升阴影与背景透明度，保持轻盈质感 */
+        /* 悬停时略微提升阴影；背景保持实色，半透明会让叠在会话上的内容读不清 */
         .toaster [data-sonner-toast]:hover {
           box-shadow: 0 10px 30px rgba(0,0,0,0.10);
-          background: color-mix(in srgb, rgba(255,255,255,0.86) 100%, transparent);
         }
         @media (prefers-color-scheme: dark) {
           .toaster [data-sonner-toast]:hover {
             box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-            background: color-mix(in srgb, rgba(15,23,42,0.86) 100%, transparent);
           }
         }
       `}</style>

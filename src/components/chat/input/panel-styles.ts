@@ -12,8 +12,8 @@ export const panelContainerClass = [
   // Solid fill in every theme: the glass sheet strips translucent tokens
   // (bg-white/100 & friends) and, under simple-ui, plain .bg-white to
   // transparent, which left this panel see-through over the conversation
-  // behind it. `composer-panel-surface` (globals.css) is in no strip list.
-  "composer-panel-surface",
+  // behind it. `opaque-surface` (globals.css) is in no strip list.
+  "opaque-surface",
   // 边框和阴影
   "border-slate-200 dark:border-slate-700",
   "shadow-xl shadow-slate-200/50 dark:shadow-black/30",
