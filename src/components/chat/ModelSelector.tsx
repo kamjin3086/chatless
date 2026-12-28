@@ -328,11 +328,14 @@ export function ModelSelector({
   /**
    * A dropdown entry asking for the enablement panel (#282). The one value shuts
    * the dropdown with it, and the search query goes with the dropdown so the next
-   * open shows the whole list again.
+   * open shows the whole list again. An entry that names no tab still lands on the
+   * provider the chat is using now, instead of the first tab offered.
    */
   const handleOpenPanel = (providerName: string | null) => {
     setSearchQuery('');
-    setChooserView(modelPanelView(providerName));
+    setChooserView(
+      modelPanelView(providerName ?? currentProvider?.name ?? null),
+    );
   };
 
   // const getCurrentModelDisplayText = () => {

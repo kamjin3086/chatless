@@ -327,8 +327,8 @@ describe('opening the enablement panel from the chooser (#282)', () => {
     expect(source).toContain("open={chooserView.kind === 'dropdown'}");
     expect(source).toContain("open={chooserView.kind === 'panel'}");
     // Only the view factory asks for the panel, so no entry can shut the popper
-    // by hand and miss it.
-    expect(source).toContain('setChooserView(modelPanelView(');
+    // by hand and miss it. The call may wrap; the factory is still the one gate.
+    expect(source).toMatch(/setChooserView\(\s*modelPanelView\(/);
   });
 });
 

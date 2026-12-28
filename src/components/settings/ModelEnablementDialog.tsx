@@ -156,6 +156,10 @@ export function ModelEnablementDialog({
     panelOpenRef.current = open;
   }, [open]);
 
+  // The provider strip scrolls sideways; hold a handle on it so the active tab
+  // can be brought into view whenever the open tab changes.
+  const tabsListRef = useRef<HTMLDivElement>(null);
+
   const view = modelEnablementPanelView({
     providers,
     providerName: pickedTab ?? providerName,
@@ -164,6 +168,16 @@ export function ModelEnablementDialog({
     ticks: written,
     retiredModelIds: mergedRetiredModelIds(retiredModelIds, pendingRemovals),
   });
+
+  // With more providers than fit, the open tab can wait off-screen: an entry's
+  // default or a write that switches the tab should not leave it hidden. block
+  // stays "nearest" so the dialog itself never jumps.
+  useEffect(() => {
+    if (!open) return;
+    tabsListRef.current
+      ?.querySelector<HTMLElement>('[data-state="active"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [open, view.activeProvider]);
 
   /**
    * The open tab's rows in the settings order the list shows them in, before
@@ -406,12 +420,21 @@ export function ModelEnablementDialog({
             onValueChange={setPickedTab}
             className="flex min-h-0 flex-1 flex-col gap-2"
           >
-            <TabsList className="max-w-full flex-wrap justify-start">
+            {/*
+              One row, scrolled sideways when there are more providers than fit:
+              wrapping used to stack a second row of tabs over the filter line.
+              The active tab is scrolled into view on open and on every switch,
+              so an entry's default never waits off-screen.
+            */}
+            <TabsList
+              ref={tabsListRef}
+              className="custom-scrollbar max-w-full flex-nowrap justify-start overflow-x-auto"
+            >
               {view.tabs.map((tab) => (
                 <TabsTrigger
                   key={tab.name}
                   value={tab.name}
-                  className="px-2.5 py-1 text-xs"
+                  className="shrink-0 px-2.5 py-1 text-xs"
                 >
                   {tab.display}
                 </TabsTrigger>
