@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Octokit } from "@octokit/rest";
 
 const UPDATE_JSON_FILE = "update.json";
@@ -86,6 +87,53 @@ function rewriteDownloadUrl(originalUrl, targetRepo, tagName) {
   return `https://github.com/${targetRepo.owner}/${targetRepo.repo}/releases/download/${tagName}/${fileName}`;
 }
 
+/**
+ * Detect the architecture encoded in a Linux asset name. Matches
+ * aarch64/arm64 first, then x86_64/amd64, and only then i686/x86, so that
+ * "x86_64" is never mistaken for x86.
+ */
+function detectLinuxArch(lower) {
+  if (lower.includes("aarch64") || lower.includes("arm64")) return "aarch64";
+  if (lower.includes("x86_64") || lower.includes("amd64")) return "x86_64";
+  if (lower.includes("i386") || lower.includes("i686") || (lower.includes("x86") && !lower.includes("x86_64"))) return "i686";
+  return "x86_64";
+}
+
+/**
+ * Decide which manifest platform keys a Linux asset feeds (pure function, so
+ * tests can assert the routing directly).
+ *
+ * Only .deb feeds an installable key. The manifest's `linux-<arch>` entry
+ * serves the .deb: tauri-plugin-updater installs it via `dpkg -i` on a dpkg
+ * system — the supported in-app update path for deb installations.
+ *
+ * Nothing else gets a key, on purpose:
+ * - .rpm — the plugin has no RPM install path; its AppImage path only yields
+ *   EACCES for an RPM install (root-owned binary under /usr).
+ * - .AppImage / .AppImage.tar.gz — the plugin's AppImage path writes the
+ *   downloaded bytes over the AppImage file, and the manifest serves .deb, so
+ *   an AppImage install must never reach downloadAndInstall. AppImage
+ *   auto-update is deliberately not pursued for now; if it ever is, serve
+ *   .AppImage.tar.gz under the arch key and flip AppImage's capability in
+ *   src-tauri's update_install module.
+ *
+ * The frontend gates both cases to manual-update guidance
+ * (get_update_install_info).
+ *
+ * Returns { urlKeys, sigKeys }: a .sig asset fills sigKeys only, the .deb
+ * fills urlKeys only; every other asset returns null.
+ */
+export function planLinuxAssignment(name) {
+  const lower = String(name).toLowerCase();
+  const isSig = lower.endsWith(".sig");
+  const base = isSig ? lower.slice(0, -".sig".length) : lower;
+  if (!base.endsWith(".deb")) return null;
+
+  const arch = detectLinuxArch(lower);
+  const archKeys = arch === "i686" ? ["linux-i686", "linux-x86"] : [`linux-${arch}`];
+  return isSig ? { urlKeys: [], sigKeys: archKeys } : { urlKeys: archKeys, sigKeys: [] };
+}
+
 async function fetchAllTags(octokit, owner, repo) {
   const perPage = 100;
   let page = 1;
@@ -111,25 +159,16 @@ async function processRelease(octokit, options, tag, isAlpha, targetRepo) {
       assetMap.set(asset.name, asset);
     }
 
-    // 收集 Linux 资产候选，便于在收集完成后按优先级选择（.deb > .rpm > AppImage/tarball）
-    const linuxCandidates = {};
-    const ensureArch = (arch) => {
-      if (!linuxCandidates[arch]) linuxCandidates[arch] = { deb: {}, rpm: {}, app: {}, tar: {} };
-      return linuxCandidates[arch];
-    };
-    const detectLinuxArch = (lower) => {
-      if (lower.includes("aarch64") || lower.includes("arm64")) return "aarch64";
-      if (lower.includes("x86_64") || lower.includes("amd64")) return "x86_64";
-      if (lower.includes("i386") || lower.includes("i686") || (lower.includes("x86") && !lower.includes("x86_64"))) return "i686";
-      return "x86_64";
-    };
-
     // 辅助函数：通过 GitHub API 获取签名文件内容（支持需要认证的仓库）
+    // Contract: returns "" on any failure (missing asset, invalid content, fetch
+    // error) so the incomplete-entry drop treats the platform as unsigned —
+    // incomplete releases then fail at check time instead of after download
+    // with an opaque signature error.
     const getSignatureFromAsset = async (sigFileName) => {
       const sigAsset = assetMap.get(sigFileName);
       if (!sigAsset) {
         console.warn(`Signature asset not found: ${sigFileName}`);
-        return "Not Found";
+        return "";
       }
       return await getSignatureViaApi(octokit, options, sigAsset.id);
     };
@@ -220,160 +259,45 @@ async function processRelease(octokit, options, tag, isAlpha, targetRepo) {
         updateData.platforms["darwin-x86_64"].signature = sig;
       }
 
-      // Linux (common patterns) —— 先匹配 aarch64/arm64，其次 x86_64/amd64，最后再考虑 i686/x86，避免 "x86_64" 误被识别为 x86
-      if (name.endsWith(".AppImage.tar.gz") || name.endsWith("linux-x86_64.tar.gz") || name.endsWith("linux-aarch64.tar.gz")) {
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        if (lower.includes("aarch64") || lower.includes("arm64")) {
-          updateData.platforms["linux-aarch64"].url = browser_download_url;
-        } else if (lower.includes("x86_64") || lower.includes("amd64")) {
-          updateData.platforms["linux-x86_64"].url = browser_download_url;
-        } else if (lower.includes("i686") || (lower.includes("x86") && !lower.includes("x86_64"))) {
-          updateData.platforms["linux-i686"].url = browser_download_url;
-          updateData.platforms["linux-x86"].url = browser_download_url;
+      // Linux: planLinuxAssignment decides which platform keys this asset
+      // feeds (see its doc comment). Only .deb gets the linux-<arch> key;
+      // .rpm and AppImage feed nothing and are gated to manual update by the
+      // frontend.
+      const plan = planLinuxAssignment(name);
+      if (plan) {
+        const isSig = name.toLowerCase().endsWith(".sig");
+        if (isSig) {
+          const sig = await getSignatureFromAsset(name);
+          for (const key of plan.sigKeys) {
+            updateData.platforms[key].signature = updateData.platforms[key].signature || sig;
+          }
         } else {
-          updateData.platforms["linux-x86_64"].url = browser_download_url;
+          for (const key of plan.urlKeys) {
+            updateData.platforms[key].url = updateData.platforms[key].url || browser_download_url;
+          }
         }
-        updateData.platforms.linux.url = updateData.platforms.linux.url || browser_download_url;
-        // 记录候选（作为 app/tarball 类）
-        ensureArch(arch).app.url = ensureArch(arch).app.url || browser_download_url;
-      }
-      if (name.endsWith(".AppImage.tar.gz.sig") || name.endsWith("linux-x86_64.tar.gz.sig") || name.endsWith("linux-aarch64.tar.gz.sig")) {
-        const sig = await getSignatureFromAsset(name);
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        if (lower.includes("aarch64") || lower.includes("arm64")) {
-          updateData.platforms["linux-aarch64"].signature = sig;
-        } else if (lower.includes("x86_64") || lower.includes("amd64")) {
-          updateData.platforms["linux-x86_64"].signature = sig;
-        } else if (lower.includes("i686") || (lower.includes("x86") && !lower.includes("x86_64"))) {
-          updateData.platforms["linux-i686"].signature = sig;
-          updateData.platforms["linux-x86"].signature = sig;
-        } else {
-          updateData.platforms["linux-x86_64"].signature = sig;
-        }
-        updateData.platforms.linux.signature = updateData.platforms.linux.signature || sig;
-        // 记录候选签名
-        ensureArch(arch).app.signature = ensureArch(arch).app.signature || sig;
-      }
-
-      // Linux .deb（仅在对应平台尚未设置 url/signature 时填充，避免覆盖 AppImage/tarball）
-      if (name.endsWith(".deb")) {
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        // 记录 deb 候选
-        ensureArch(arch).deb.url = browser_download_url;
-        if (arch === "aarch64" && !updateData.platforms["linux-aarch64"].url) {
-          updateData.platforms["linux-aarch64"].url = browser_download_url;
-        } else if (arch === "x86_64" && !updateData.platforms["linux-x86_64"].url) {
-          updateData.platforms["linux-x86_64"].url = browser_download_url;
-        } else if (arch === "i686" && !updateData.platforms["linux-i686"].url) {
-          updateData.platforms["linux-i686"].url = browser_download_url;
-          updateData.platforms["linux-x86"].url = browser_download_url;
-        }
-        updateData.platforms.linux.url = updateData.platforms.linux.url || browser_download_url;
-      }
-      if (name.endsWith(".deb.sig")) {
-        const sig = await getSignatureFromAsset(name);
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        // 记录 deb 签名
-        ensureArch(arch).deb.signature = sig;
-        if (arch === "aarch64" && !updateData.platforms["linux-aarch64"].signature) {
-          updateData.platforms["linux-aarch64"].signature = sig;
-        } else if (arch === "x86_64" && !updateData.platforms["linux-x86_64"].signature) {
-          updateData.platforms["linux-x86_64"].signature = sig;
-        } else if (arch === "i686" && !updateData.platforms["linux-i686"].signature) {
-          updateData.platforms["linux-i686"].signature = sig;
-          updateData.platforms["linux-x86"].signature = sig;
-        }
-        updateData.platforms.linux.signature = updateData.platforms.linux.signature || sig;
-      }
-
-      // Linux .rpm（同样仅在未设置时填充）
-      if (name.endsWith(".rpm")) {
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        // 记录 rpm 候选
-        ensureArch(arch).rpm.url = browser_download_url;
-        if (arch === "aarch64" && !updateData.platforms["linux-aarch64"].url) {
-          updateData.platforms["linux-aarch64"].url = browser_download_url;
-        } else if (arch === "x86_64" && !updateData.platforms["linux-x86_64"].url) {
-          updateData.platforms["linux-x86_64"].url = browser_download_url;
-        } else if (arch === "i686" && !updateData.platforms["linux-i686"].url) {
-          updateData.platforms["linux-i686"].url = browser_download_url;
-          updateData.platforms["linux-x86"].url = browser_download_url;
-        }
-        updateData.platforms.linux.url = updateData.platforms.linux.url || browser_download_url;
-      }
-      if (name.endsWith(".rpm.sig")) {
-        const sig = await getSignatureFromAsset(name);
-        const lower = name.toLowerCase();
-        const arch = detectLinuxArch(lower);
-        // 记录 rpm 签名
-        ensureArch(arch).rpm.signature = sig;
-        if (arch === "aarch64" && !updateData.platforms["linux-aarch64"].signature) {
-          updateData.platforms["linux-aarch64"].signature = sig;
-        } else if (arch === "x86_64" && !updateData.platforms["linux-x86_64"].signature) {
-          updateData.platforms["linux-x86_64"].signature = sig;
-        } else if (arch === "i686" && !updateData.platforms["linux-i686"].signature) {
-          updateData.platforms["linux-i686"].signature = sig;
-          updateData.platforms["linux-x86"].signature = sig;
-        }
-        updateData.platforms.linux.signature = updateData.platforms.linux.signature || sig;
       }
     });
 
     await Promise.allSettled(fillTasks);
 
-    // 清理未解析的平台
+    // Drop unresolved platform entries. An entry missing its url or its
+    // signature is unusable for the updater (a missing signature only fails
+    // after the download, wasting bandwidth with an opaque error), so both
+    // cases are removed: incomplete releases fail at check time, and
+    // updater-verify reports them because no valid entry remains.
     Object.entries(updateData.platforms).forEach(([key, value]) => {
-      if (!value.url) delete updateData.platforms[key];
+      if (!value.url || !value.signature) delete updateData.platforms[key];
     });
 
     // 可选：严格模式下剔除非标准别名键，避免冗余（默认不启用以保持兼容）
     if (process.env.UPDATER_STRICT_KEYS === "1" || process.env.UPDATER_STRICT_KEYS === "true") {
-      ["win64", "darwin", "darwin-intel", "linux"].forEach((alias) => {
+      ["win64", "darwin", "darwin-intel"].forEach((alias) => {
         if (updateData.platforms[alias]) delete updateData.platforms[alias];
       });
     }
 
-    // Linux 平台选择优先级：.deb > .rpm > AppImage/tarball（按架构独立决策，不覆盖已确定值）
-    const prefer = (archKey, candidateKind) => {
-      const platKey = archKey === "aarch64" ? "linux-aarch64" : archKey === "i686" ? "linux-i686" : "linux-x86_64";
-      if (!updateData.platforms[platKey]) return;
-      const current = updateData.platforms[platKey];
-      const cands = linuxCandidates[archKey] || {};
-      const pick = (k) => (cands[k] && cands[k].url && cands[k].signature ? cands[k] : undefined);
-      const pickUrl = (k) => (cands[k] && cands[k].url ? cands[k] : undefined);
-      // 若当前条目缺失或来自 app/tarball/rpm，且存在更高优先级的 deb，则用 deb；否则若缺失且有 rpm，用 rpm；否则保留已有
-      const isWeak = !current.url || (!current.signature);
-      if (candidateKind === "deb") {
-        const d = pick("deb") || pickUrl("deb");
-        if (d && (isWeak || current.url.endsWith(".rpm"))) {
-          updateData.platforms[platKey].url = d.url;
-          if (d.signature) updateData.platforms[platKey].signature = d.signature;
-        }
-      } else if (candidateKind === "rpm") {
-        if (!updateData.platforms[platKey].url || !updateData.platforms[platKey].signature) {
-          const r = pick("rpm") || pickUrl("rpm");
-          if (r) {
-            updateData.platforms[platKey].url = updateData.platforms[platKey].url || r.url;
-            if (!updateData.platforms[platKey].signature && r.signature) updateData.platforms[platKey].signature = r.signature;
-          }
-        }
-      }
-    };
-
-    // 应用优先级：先尝试用 deb 替换/补全，再尝试 rpm 补全
-    ["x86_64", "aarch64", "i686"].forEach((arch) => {
-      prefer(arch, "deb");
-    });
-    ["x86_64", "aarch64", "i686"].forEach((arch) => {
-      prefer(arch, "rpm");
-    });
-
-    // 在应用优先级之后再生成代理数据，确保两者一致
+    // Generate the proxy manifest after URL assignment so both stay consistent
     const updateDataProxy = makeProxyData(updateData);
 
     // 选择目标 release（稳定：当前版本；预发布：updater-alpha 固定通道）
@@ -433,7 +357,6 @@ function createEmptyUpdate(tagName, releaseBody) {
     pub_date: new Date().toISOString(),
     platforms: {
       win64: { signature: "", url: "" },
-      linux: { signature: "", url: "" },
       darwin: { signature: "", url: "" },
       "darwin-aarch64": { signature: "", url: "" },
       "darwin-intel": { signature: "", url: "" },
@@ -525,18 +448,23 @@ async function getSignatureViaApi(octokit, options, assetId) {
     // 验证签名内容是否有效
     if (!text || text.includes("<html") || text.includes("<!DOCTYPE") || text.includes("Not Found")) {
       console.warn(`Invalid signature content for asset ${assetId}`);
-      return "Not Found";
+      return "";
     }
     
     return text.trim();
   } catch (error) {
     console.warn(`Error fetching signature via API (asset ${assetId}):`, error.message);
-    return "Not Found";
+    return "";
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(import.meta.filename)
+) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
 

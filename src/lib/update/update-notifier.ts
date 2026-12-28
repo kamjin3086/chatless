@@ -16,6 +16,31 @@ export interface UpdateAvailability {
   body?: string;
 }
 
+export interface UpdateInstallInfo {
+  kind: 'system' | 'appimage' | 'deb' | 'rpm' | 'other';
+  canInstallInApp: boolean;
+}
+
+// How the running app was installed decides whether downloadAndInstall can
+// work: the update manifest's Linux entries serve .deb, which the updater
+// plugin installs only on a dpkg system. RPM installs (the plugin has no RPM
+// path) and AppImage installs (.deb bytes would overwrite the AppImage file)
+// cannot be updated in-app; callers guide users to the release page or their
+// package manager instead. Outside a Tauri runtime (browser dev, tests)
+// default to allowing so nothing is blocked on a missing backend.
+export async function getUpdateInstallInfo(): Promise<UpdateInstallInfo> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const info = await invoke<UpdateInstallInfo>('get_update_install_info');
+    return {
+      kind: info.kind ?? 'system',
+      canInstallInApp: info.canInstallInApp ?? true,
+    };
+  } catch {
+    return { kind: 'system', canInstallInApp: true };
+  }
+}
+
 // 单航班锁：避免在启动阶段或设置页并发触发多次插件检查
 let inFlightCheck: Promise<UpdateAvailability> | null = null;
 

@@ -1,10 +1,14 @@
 import { check, Update } from '@tauri-apps/plugin-updater';
+import { invoke } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   checkForUpdatesSilently,
   getUpdateAvailability,
+  getUpdateInstallInfo,
   UPDATE_AVAILABILITY_EVENT,
 } from '../update-notifier';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 vi.mock('@tauri-apps/plugin-updater', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tauri-apps/plugin-updater')>()),
@@ -53,4 +57,32 @@ it('does not dispatch availability when there is no update', async () => {
   expect(await getUpdateAvailability()).toEqual({ available: false });
   expect(await checkForUpdatesSilently()).toEqual({ available: false });
   expect(listener).not.toHaveBeenCalled();
+});
+
+it('maps the Rust install info to the frontend shape', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({
+    kind: 'rpm',
+    canInstallInApp: false,
+  });
+  expect(await getUpdateInstallInfo()).toEqual({
+    kind: 'rpm',
+    canInstallInApp: false,
+  });
+  vi.mocked(invoke).mockResolvedValueOnce({
+    kind: 'appimage',
+    canInstallInApp: true,
+  });
+  expect(await getUpdateInstallInfo()).toEqual({
+    kind: 'appimage',
+    canInstallInApp: true,
+  });
+  expect(invoke).toHaveBeenCalledWith('get_update_install_info');
+});
+
+it('falls back to allowing in-app updates when the backend is unavailable', async () => {
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('no tauri runtime'));
+  expect(await getUpdateInstallInfo()).toEqual({
+    kind: 'system',
+    canInstallInApp: true,
+  });
 });

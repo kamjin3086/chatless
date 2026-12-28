@@ -786,6 +786,9 @@ const enUS: TranslationDict = {
   'update.outdatedVersion': 'An update is available ({0})',
   'update.newBadge': 'New',
   'update.checkFailed': 'Could not check for or install updates',
+  'update.manualInstall': 'In-app update is not available for this installation',
+  'update.manualInstallHint':
+    'Download the matching package from the release page, or update with your system package manager (RPM example: sudo dnf install ./Chatless-*.rpm).',
   'about.linkRetry': 'Could not open the link. Try again later.',
   'about.linkFailed': 'Could not open the link',
   'knowledge.tab.resources': 'Resources',

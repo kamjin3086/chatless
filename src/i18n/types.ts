@@ -733,6 +733,8 @@ export type TranslationKey =
   | 'update.outdatedVersion'
   | 'update.newBadge'
   | 'update.checkFailed'
+  | 'update.manualInstall'
+  | 'update.manualInstallHint'
   | 'about.linkRetry'
   | 'about.linkFailed'
   | 'knowledge.tab.resources'
