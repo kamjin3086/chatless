@@ -19,6 +19,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { ModelList } from '../ModelList';
 import type { ModelEnablementCounts } from '@/components/modelEnablementCounts';
 import { ModelSelectItem } from '../ModelSelectItem';
+import { DefaultStarButton } from '../DefaultStarButton';
 import { ModelSelectContent } from '../ModelSelectContent';
 import { ModelSelector } from '../ModelSelector';
 import { ModelEnablementDialog } from '@/components/settings/ModelEnablementDialog';
@@ -404,6 +405,16 @@ describe('setting the default model from the dropdown (#287)', () => {
           throw new Error('the default action cannot be clicked');
         return (event) => nodeProps.onClick?.(event);
       }
+      // The star lives inside a function component, so expand that one by name
+      // rather than every function component: the Radix wrappers around the row
+      // would throw outside their provider.
+      if (node.type === DefaultStarButton) {
+        queue.push(
+          DefaultStarButton(
+            nodeProps as unknown as ComponentProps<typeof DefaultStarButton>,
+          ),
+        );
+      }
       const children = Array.isArray(nodeProps.children)
         ? nodeProps.children
         : [nodeProps.children];
@@ -692,13 +703,18 @@ describe('the default-model button inside a select row', () => {
     // The Radix select item selects on the item's own pointerup, which bubbles
     // from a nested button and unmounts the row before the button's click can
     // fire - a dead press. The button stops the pointerup; the guard keeps it.
+    const star = readFileSync(
+      path.resolve(__dirname, '../DefaultStarButton.tsx'),
+      'utf8',
+    );
+    expect(star).toMatch(/stopPropagation/);
+    // The marker is a star, filled while the row is the default: a text label is
+    // what this row used to carry and the star is the ask it was replaced with.
+    expect(star).toMatch(/<Star/);
     const source = readFileSync(
       path.resolve(__dirname, '../ModelSelectItem.tsx'),
       'utf8',
     );
-    expect(source).toMatch(/onPointerUp=\{\(e\) => e\.stopPropagation\(\)\}/);
-    // The marker is a star, filled while the row is the default: a text label is
-    // what this row used to carry and the star is the ask it was replaced with.
-    expect(source).toMatch(/<Star/);
+    expect(source).toMatch(/<DefaultStarButton/);
   });
 });

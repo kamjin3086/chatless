@@ -18,6 +18,13 @@ const harness = vi.hoisted(() => ({
   conversationSelected: null as null | { provider: string; modelId: string },
   lastPair: null as null | { provider: string; modelId: string },
   defaultPair: null as null | { provider: string; modelId: string },
+  chatState: {
+    currentConversationId: 'chat-1' as string | null,
+    conversations: [{ id: 'chat-1', model_provider: 'Local', model_id: 'off' }],
+    lastUsedModelPerChat: {} as Record<string, string>,
+    setLastUsedModelForChat: vi.fn(),
+    updateConversation: vi.fn(),
+  },
 }));
 
 vi.mock('react', () => {
@@ -94,13 +101,7 @@ vi.mock('@/store/providerStore', () => {
 });
 
 vi.mock('@/store/chatStore', () => {
-  const state = {
-    currentConversationId: 'chat-1',
-    conversations: [{ id: 'chat-1', model_provider: 'Local', model_id: 'off' }],
-    lastUsedModelPerChat: {} as Record<string, string>,
-    setLastUsedModelForChat: vi.fn(),
-    updateConversation: vi.fn(),
-  };
+  const state = harness.chatState;
   return {
     useChatStore: Object.assign(
       (selector: (value: typeof state) => unknown) => selector(state),
@@ -138,6 +139,8 @@ beforeEach(() => {
   harness.conversationSelected = null;
   harness.lastPair = null;
   harness.defaultPair = null;
+  harness.chatState.currentConversationId = 'chat-1';
+  harness.chatState.lastUsedModelPerChat = {};
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -236,6 +239,46 @@ it('opens a conversation with no saved choice on the explicit default model', as
   harness.defaultPair = { provider: 'Local', modelId: 'second' };
   const { flush } = setup();
 
+  expect((await flush()).selectedModelId).toBe('second');
+});
+
+it('opens a new conversation on the explicit default even when a last pair exists', async () => {
+  // A real profile always has a last pair - every pick writes one - so this is
+  // the state 设为默认 has to win in, not the pair-less one above.
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [enabled('first'), enabled('second')],
+    },
+  ];
+  harness.lastPair = { provider: 'Local', modelId: 'first' };
+  harness.defaultPair = { provider: 'Local', modelId: 'second' };
+  const { flush } = setup();
+
+  expect((await flush()).selectedModelId).toBe('second');
+});
+
+it('re-evaluates the ladder when the conversation changes', async () => {
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [enabled('first'), enabled('second')],
+    },
+  ];
+  harness.defaultPair = { provider: 'Local', modelId: 'second' };
+  const { flush, render } = setup();
+  expect((await flush()).selectedModelId).toBe('second');
+
+  // A pick inside this conversation must survive: the guard exists for exactly
+  // this, and must not be what a conversation switch leans on.
+  await flush();
+  (await flush()).handleModelChange('Local::first');
+  expect((await flush()).selectedModelId).toBe('first');
+
+  harness.chatState.currentConversationId = 'chat-2';
+  render();
   expect((await flush()).selectedModelId).toBe('second');
 });
 

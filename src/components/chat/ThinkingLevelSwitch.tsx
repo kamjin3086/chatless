@@ -9,7 +9,7 @@
  * whichever store owns the scope. The repo has no component test harness, so anything
  * logic-shaped here would be untested by construction.
  */
-import { Brain, Star } from 'lucide-react';
+import { Brain } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Popover,
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/popover';
 import { ModelParametersService } from '@/lib/model-parameters';
 import { specializedStorage } from '@/lib/storage';
+import { DefaultStarButton } from './DefaultStarButton';
 import {
   type ThinkingChoice,
   type ThinkingMigration,
@@ -225,19 +226,12 @@ export function ThinkingLevelSwitch({
    * while it is the default, hollow until hovered or focused.
    */
   const defaultStar = (level: ThinkingLevel) => (
-    <button
-      type="button"
-      title={t(
-        defaultLevel === level
-          ? 'thinkingSwitch.clearDefault'
-          : 'thinkingSwitch.setDefault',
-      )}
-      aria-label={t(
-        defaultLevel === level
-          ? 'thinkingSwitch.clearDefault'
-          : 'thinkingSwitch.setDefault',
-      )}
-      onClick={() => {
+    <DefaultStarButton
+      isDefault={defaultLevel === level}
+      setLabel={t('thinkingSwitch.setDefault')}
+      clearLabel={t('thinkingSwitch.clearDefault')}
+      hoverClass="group-hover/item:opacity-100"
+      onToggle={() => {
         void (async () => {
           if (defaultLevel === level) {
             await specializedStorage.models.removeDefaultThinkingLevel();
@@ -248,23 +242,7 @@ export function ThinkingLevelSwitch({
           }
         })();
       }}
-      className={cn(
-        'shrink-0 rounded p-1 transition-opacity focus-visible:opacity-100',
-        defaultLevel === level
-          ? 'opacity-100'
-          : 'opacity-0 group-hover/item:opacity-100',
-      )}
-    >
-      <Star
-        aria-hidden="true"
-        className={cn(
-          'h-3.5 w-3.5',
-          defaultLevel === level
-            ? 'fill-yellow-400 text-yellow-500 dark:text-yellow-400'
-            : 'fill-transparent text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300',
-        )}
-      />
-    </button>
+    />
   );
 
   if (!modelId) return null;

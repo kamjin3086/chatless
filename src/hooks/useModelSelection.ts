@@ -125,12 +125,21 @@ export const useModelSelection = () => {
     checkInitialization();
   }, []); // 只在组件首次挂载时执行
 
+  // The conversation the ladder last decided for. A switch re-decides even when the
+  // current pick is still valid: validity is about the catalog, not about this
+  // conversation, and leaning on it would pin every new conversation to whatever
+  // the previous one happened to leave selected.
+  const [evaluatedConversationId, setEvaluatedConversationId] =
+    useState<string | null>(null);
+
   // Select initial model (防止重复切换)
   useEffect(() => {
     if (!llmInitialized || allMetadata.length === 0) return;
 
-    // 如果当前已选择且仍然有效，直接返回，避免重复触发
-    if (selectedModelId && isModelValid(selectedModelId, allMetadata)) return;
+    const forced = evaluatedConversationId !== currentConversationId;
+    if (forced) setEvaluatedConversationId(currentConversationId);
+    // 同一会话内，有效的选择就是用户的选择，不重评；换会话则必须重评。
+    if (!forced && selectedModelId && isModelValid(selectedModelId, allMetadata)) return;
 
     const selectInitialModel = async () => {
       let targetModelId: string | null = null;
@@ -138,34 +147,44 @@ export const useModelSelection = () => {
       let modelSource = 'None';
       const currentChatId = currentConversationId;
 
-      // 1) 会话级持久化选择
-      if (currentChatId) {
-        try {
-          const { specializedStorage } = await import('@/lib/storage');
-          const convSel = await specializedStorage.models.getConversationSelectedModel(currentChatId);
-          if (convSel?.modelId && isModelValid(convSel.modelId, allMetadata, convSel.provider)) {
-            targetModelId = convSel.modelId;
-            targetProviderName = convSel.provider || null;
-            modelSource = 'Conversation Selected';
-          }
-        } catch (_) {}
+      // 1-3) 会话级选择、显式默认、全局最近选择，一次读齐：三读各自 await 一串
+      // 微任务会让评估慢出调用方等待的预算，合成一次 import + Promise.all。
+      let convSel: { provider: string; modelId: string } | null = null;
+      let def: { provider: string; modelId: string } | null = null;
+      let pair: { provider: string; modelId: string } | null = null;
+      try {
+        const { specializedStorage } = await import('@/lib/storage');
+        [convSel, def, pair] = await Promise.all([
+          currentChatId
+            ? specializedStorage.models.getConversationSelectedModel(currentChatId)
+            : Promise.resolve(null),
+          specializedStorage.models.getDefaultModelPair(),
+          specializedStorage.models.getLastSelectedModelPair(),
+        ]);
+      } catch (_) {}
+
+      if (convSel?.modelId && isModelValid(convSel.modelId, allMetadata, convSel.provider)) {
+        targetModelId = convSel.modelId;
+        targetProviderName = convSel.provider || null;
+        modelSource = 'Conversation Selected';
       }
 
-      // 2) 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
+      // 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
       // 设的，挂载时的快照会让新会话停在一个过期的模型上。
-      if (!targetModelId) {
-        try {
-          const { specializedStorage } = await import('@/lib/storage');
-          const def = await specializedStorage.models.getDefaultModelPair();
-          if (def?.modelId && isModelValid(def.modelId, allMetadata, def.provider)) {
-            targetModelId = def.modelId;
-            targetProviderName = def.provider || null;
-            modelSource = 'Default Model';
-          }
-        } catch (_) {}
+      if (!targetModelId && def?.modelId && isModelValid(def.modelId, allMetadata, def.provider)) {
+        targetModelId = def.modelId;
+        targetProviderName = def.provider || null;
+        modelSource = 'Default Model';
       }
 
-      // 3) 会话最近使用
+      // 全局最近选择（pair）：设为默认 在它上面，它在新会话默认之下。
+      if (!targetModelId && pair?.modelId && isModelValid(pair.modelId, allMetadata, pair.provider)) {
+        targetModelId = pair.modelId;
+        modelSource = 'Global Last Pair';
+        if (pair.provider) targetProviderName = pair.provider;
+      }
+
+      // 4) 会话最近使用
       if (!targetModelId && currentChatId && lastUsedModel && isModelValid(lastUsedModel, allMetadata, currentConversationProvider)) {
         targetModelId = lastUsedModel;
         targetProviderName = currentConversationProvider;
@@ -175,7 +194,7 @@ export const useModelSelection = () => {
         setLastUsedModelForChat(currentChatId, '');
       }
 
-      // 4) 默认第一个可用模型
+      // 5) 默认第一个可用模型
       if (!targetModelId) {
         // A provider that is visible with nothing enabled holds no model to fall back
         // on, so the ladder takes the first enabled row anywhere in the list.
@@ -203,7 +222,7 @@ export const useModelSelection = () => {
     };
 
     selectInitialModel();
-  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId]);
+  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId, evaluatedConversationId]);
 
   // 当仅变更 selectedModelId 而 provider 未显式设置时，尽量保持现有 provider
   useEffect(() => {
@@ -241,7 +260,9 @@ export const useModelSelection = () => {
 
         const pair = await specializedStorage.models.getLastSelectedModelPair();
         if (pair && pair.modelId) {
-          setSelectedModelId(pair.modelId);
+          // The selection itself is the ladder's call, not this read's: seeding it
+          // here would put the last pick above 设为默认 and above the conversation's
+          // own saved choice, behind a validity guard the ladder can never pass.
           setPersistentLastPair(pair);
         }
       } catch (_) {}

@@ -1,11 +1,11 @@
 /**
  * Where the thinking level in force came from.
  *
- * Three scopes can express an opinion - the model's saved default, this conversation, and
- * this single message - and the whole point of the control is that the user can see which
- * one is answering, because that is what tells them where to go to change it. The priority
- * is message > conversation > model; `auto` and "inherit" both send nothing and differ only
- * in who is staying quiet.
+ * Four scopes can express an opinion - this single message, this conversation, the global
+ * level the quick switch remembers, and the model's saved default - and the whole point of
+ * the control is that the user can see which one is answering, because that is what tells
+ * them where to go to change it. The priority is message > conversation > default > model;
+ * `auto` and "inherit" both send nothing and differ only in who is staying quiet.
  *
  * Kept as pure functions over plain parameter bags, so the rules are testable instead of
  * being implied by widget state (the mistake #96 already paid for once).

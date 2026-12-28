@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { Star } from "lucide-react";
+import { DefaultStarButton } from "./DefaultStarButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ProviderMetadata, ModelMetadata } from "@/lib/metadata/types";
 import { ProviderGlyph } from "./ProviderGlyph";
@@ -48,39 +48,17 @@ export function ModelSelectItem({
           </span>
           {/*
             The default model is decided from the row itself, on the path that
-            already saves it: the star makes this model the default, and the
-            filled star on the default clicks back to no default. It is a button
-            inside the row, so it stops the row from selecting the model - see
-            `handleSetDefault`. The stop is on pointerup too: the Radix select
-            item selects on the item's own pointerup, which bubbles from this
-            button and would unmount the row before the click ever fired, leaving
-            the press dead. The star stays hidden until the row is hovered, except
-            when the filled star has to say which model is the default.
+            already saves it: see `handleSetDefault`. The star stops the row's
+            pointerup for the reason the component documents - the Radix select
+            item would otherwise select and unmount before the click fires.
           */}
-          <button
-            type="button"
-            data-default-state={isDefault ? 'default' : 'unset'}
-            title={isDefault ? clearDefaultLabel : setDefaultLabel}
-            aria-label={isDefault ? clearDefaultLabel : setDefaultLabel}
-            onPointerUp={(e) => e.stopPropagation()}
-            onClick={(e) => onSetDefault(e, provider.name, model.name)}
-            className={cn(
-              'shrink-0 rounded p-0.5 transition-opacity focus-visible:opacity-100',
-              isDefault
-                ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100',
-            )}
-          >
-            <Star
-              aria-hidden="true"
-              className={cn(
-                'h-3.5 w-3.5',
-                isDefault
-                  ? 'fill-yellow-400 text-yellow-500 dark:text-yellow-400'
-                  : 'fill-transparent text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300',
-              )}
-            />
-          </button>
+          <DefaultStarButton
+            isDefault={isDefault}
+            setLabel={setDefaultLabel}
+            clearLabel={clearDefaultLabel}
+            stopPointerUp
+            onToggle={(e) => onSetDefault(e, provider.name, model.name)}
+          />
         </div>
       </TooltipTrigger>
       <TooltipContent side="right" sideOffset={8} className="max-w-[420px] text-xs">
