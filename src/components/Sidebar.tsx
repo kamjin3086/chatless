@@ -106,7 +106,7 @@ export function AppPageSwitcher() {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label={`${t('nav.switchPage')} · ${active.label}`}
-            className="flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-sm font-medium text-slate-800 hover:bg-slate-500/10 focus-visible:outline-2 focus-visible:outline-sky-600 data-[state=open]:bg-slate-500/10 dark:text-slate-100 dark:focus-visible:outline-sky-400">
+            className="flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 text-sm font-medium text-slate-800 hover:bg-slate-500/10 focus-visible:bg-slate-500/10 focus-visible:outline-none data-[state=open]:bg-slate-500/10 dark:text-slate-100">
             <ActiveIcon aria-hidden="true" className="size-4 shrink-0" />
             <span className="truncate">{active.label}</span>
             <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-slate-600 dark:text-slate-300" />
