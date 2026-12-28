@@ -27,6 +27,8 @@ import { RecentModelsList } from '../RecentModelsList';
 const mocks = vi.hoisted(() => ({
   locale: 'zh' as Locale,
   setLastSelectedModelPair: vi.fn(),
+  setDefaultModelPair: vi.fn(),
+  removeDefaultModelPair: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -43,7 +45,12 @@ vi.mock('@/store/localeStore', () => {
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/storage', () => ({
   specializedStorage: {
-    models: { setLastSelectedModelPair: mocks.setLastSelectedModelPair },
+    models: {
+      setLastSelectedModelPair: mocks.setLastSelectedModelPair,
+      getDefaultModelPair: async () => null,
+      setDefaultModelPair: mocks.setDefaultModelPair,
+      removeDefaultModelPair: mocks.removeDefaultModelPair,
+    },
   },
 }));
 vi.mock('@/components/ui/sonner', () => ({ toast: mocks.toast }));
@@ -535,7 +542,7 @@ describe('chat model chooser locale', () => {
       preventDefault: vi.fn(),
     } as unknown as MouseEvent;
     await onSetDefault(event, provider.name, model.name);
-    expect(mocks.setLastSelectedModelPair).toHaveBeenCalledWith(
+    expect(mocks.setDefaultModelPair).toHaveBeenCalledWith(
       provider.name,
       model.name,
     );

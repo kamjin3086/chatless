@@ -78,7 +78,9 @@ export function ModelSelector({
 
   useEffect(() => {
     (async () => {
-      const pair = await specializedStorage.models.getLastSelectedModelPair();
+      // The marker shows the explicit default, the same value the new-conversation
+      // ladder reads - not the last-selected pair, which moves on every pick.
+      const pair = await specializedStorage.models.getDefaultModelPair();
       setGlobalDefaultModel(pair ? `${pair.provider}/${pair.modelId}` : null);
     })();
   }, []);
@@ -313,11 +315,11 @@ export function ModelSelector({
     e.preventDefault();
     const newDefaultIdentifier = `${providerName}/${modelName}`;
     if (globalDefaultModel === newDefaultIdentifier) {
-      await specializedStorage.models.removeLastSelectedModelPair?.();
+      await specializedStorage.models.removeDefaultModelPair?.();
       setGlobalDefaultModel(null);
       toast.info(translate(useLocaleStore.getState().locale, 'modelChooser.defaultCleared'));
     } else {
-      await specializedStorage.models.setLastSelectedModelPair(providerName, modelName);
+      await specializedStorage.models.setDefaultModelPair(providerName, modelName);
       setGlobalDefaultModel(newDefaultIdentifier);
       toast.success(
         translate(useLocaleStore.getState().locale, 'modelChooser.defaultSet').replace('{0}', () => modelName),

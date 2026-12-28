@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
   metaList: [] as unknown[],
   conversationSelected: null as null | { provider: string; modelId: string },
   lastPair: null as null | { provider: string; modelId: string },
+  defaultPair: null as null | { provider: string; modelId: string },
 }));
 
 vi.mock('react', () => {
@@ -120,6 +121,7 @@ vi.mock('@/lib/storage', () => ({
       getRecentModels: async () => [],
       setRecentModels: vi.fn(),
       getLastSelectedModelPair: async () => harness.lastPair,
+      getDefaultModelPair: async () => harness.defaultPair,
       setLastSelectedModelPair: vi.fn(),
       getConversationSelectedModel: async () => harness.conversationSelected,
       setConversationSelectedModel: vi.fn(),
@@ -135,6 +137,7 @@ beforeEach(() => {
   harness.metaList = [];
   harness.conversationSelected = null;
   harness.lastPair = null;
+  harness.defaultPair = null;
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -218,6 +221,22 @@ it('falls back to the first enabled model when the first provider has none', asy
   const { flush } = setup();
 
   expect((await flush()).selectedModelId).toBe('cloud-on');
+});
+
+it('opens a conversation with no saved choice on the explicit default model', async () => {
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [enabled('first'), enabled('second')],
+    },
+  ];
+  // 设为默认 writes the explicit pair; a new conversation must open on it,
+  // not on the first enabled row.
+  harness.defaultPair = { provider: 'Local', modelId: 'second' };
+  const { flush } = setup();
+
+  expect((await flush()).selectedModelId).toBe('second');
 });
 
 it('leaves no model selected when every provider has nothing enabled', async () => {

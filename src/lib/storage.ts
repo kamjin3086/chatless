@@ -406,6 +406,15 @@ export const specializedStorage = {
     removeLastSelectedModelPair: () =>
       StorageUtil.removeItem('lastSelectedModelPair', 'model-usage.json'),
 
+    // 显式默认模型：新会话开局用它（模型选择下拉的「设为默认」设置/清除）。
+    // 与 lastSelectedModelPair 分开：后者跟着每一次选择走，撑不起「默认」。
+    setDefaultModelPair: (provider: string, modelId: string) =>
+      StorageUtil.setItem('defaultModelPair', { provider, modelId }, 'model-usage.json'),
+    getDefaultModelPair: () =>
+      StorageUtil.getItem<{ provider: string; modelId: string }>('defaultModelPair', null, 'model-usage.json'),
+    removeDefaultModelPair: () =>
+      StorageUtil.removeItem('defaultModelPair', 'model-usage.json'),
+
     // 每个会话固定选择（不改动数据库 schema 的前提下）
     setConversationSelectedModel: (conversationId: string, provider: string, modelId: string) =>
       StorageUtil.setItem(`conv_${conversationId}_selected_model`, { provider, modelId }, 'model-usage.json'),

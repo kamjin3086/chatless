@@ -25,7 +25,6 @@ const isModelValid = (
 export const useModelSelection = () => {
   const [llmInitialized, setLlmInitialized] = useState(false);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
-  const [persistentLastModel, setPersistentLastModel] = useState<string | null>(null);
   const [persistentLastPair, setPersistentLastPair] = useState<{provider: string; modelId: string} | null>(null);
   const [currentProviderName, setCurrentProviderName] = useState<string>('');
   // 标记是否已完成从存储读取的初始化，避免在初始化阶段把 provider 覆盖成“第一个匹配项”
@@ -152,11 +151,18 @@ export const useModelSelection = () => {
         } catch (_) {}
       }
 
-      // 2) 全局最近选择（pair）
-      if (!targetModelId && persistentLastModel && isModelValid(persistentLastModel, allMetadata, persistentLastPair?.provider)) {
-        targetModelId = persistentLastModel;
-        modelSource = 'Global Last Pair';
-        if (persistentLastPair?.provider) targetProviderName = persistentLastPair.provider;
+      // 2) 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
+      // 设的，挂载时的快照会让新会话停在一个过期的模型上。
+      if (!targetModelId) {
+        try {
+          const { specializedStorage } = await import('@/lib/storage');
+          const def = await specializedStorage.models.getDefaultModelPair();
+          if (def?.modelId && isModelValid(def.modelId, allMetadata, def.provider)) {
+            targetModelId = def.modelId;
+            targetProviderName = def.provider || null;
+            modelSource = 'Default Model';
+          }
+        } catch (_) {}
       }
 
       // 3) 会话最近使用
@@ -197,7 +203,7 @@ export const useModelSelection = () => {
     };
 
     selectInitialModel();
-  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId, persistentLastModel]);
+  }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId]);
 
   // 当仅变更 selectedModelId 而 provider 未显式设置时，尽量保持现有 provider
   useEffect(() => {
@@ -236,7 +242,6 @@ export const useModelSelection = () => {
         const pair = await specializedStorage.models.getLastSelectedModelPair();
         if (pair && pair.modelId) {
           setSelectedModelId(pair.modelId);
-          setPersistentLastModel(pair.modelId);
           setPersistentLastPair(pair);
         }
       } catch (_) {}
@@ -282,7 +287,6 @@ export const useModelSelection = () => {
             return { provider: providerName, modelId: selectedModelId };
           });
         }
-        setPersistentLastModel(selectedModelId);
       } catch (_) {}
     })();
   }, [selectedModelId, allMetadata, currentProviderName, storageInitialized]);
@@ -300,7 +304,6 @@ export const useModelSelection = () => {
     }
 
     setSelectedModelId(newModelId);
-    setPersistentLastModel(newModelId);
     if (providerName) setCurrentProviderName(providerName);
 
     // 精确定位 provider：优先使用传入的 providerName
