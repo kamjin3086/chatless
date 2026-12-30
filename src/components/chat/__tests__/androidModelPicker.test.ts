@@ -9,6 +9,8 @@ import React, {
   type ComponentProps,
   type PropsWithChildren,
 } from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   afterAll,
@@ -93,6 +95,11 @@ const onModel: ProviderMetadata['models'][number] = {
   label: 'GPT X',
   aliases: [],
 };
+const otherModel: ProviderMetadata['models'][number] = {
+  name: 'gpt-y',
+  label: 'GPT Y',
+  aliases: [],
+};
 const offModel: ProviderMetadata['models'][number] = {
   name: 'gpt-off',
   label: 'GPT Off',
@@ -123,6 +130,8 @@ function renderPicker(
       onSelect: vi.fn(),
       onSettings: vi.fn(),
       onOpenPanel: vi.fn(),
+      defaultIdentifier: null,
+      onSetDefault: vi.fn(),
       ...props,
     }),
   );
@@ -161,6 +170,58 @@ describe("the phone's model chooser", () => {
     });
     expect(html).toContain(countLine(1, 2));
     expect(html).toContain('GPT X');
+  });
+});
+
+describe('the default-model star in the phone chooser', () => {
+  const onProvider: ProviderMetadata = {
+    ...offProvider,
+    name: 'On',
+    models: [onModel, otherModel],
+  };
+
+  it('fills the star on the default row and leaves the rest hollow', () => {
+    const html = renderPicker({
+      models: [onProvider],
+      defaultIdentifier: 'On/gpt-x',
+    });
+    expect(html).toContain('data-default-state="default"');
+    expect(html.match(/data-default-state="unset"/g)).toHaveLength(1);
+    expect(html).toContain(`aria-label="${zh('modelChooser.clearDefault')}"`);
+    expect(html).toContain(`aria-label="${zh('modelChooser.setDefault')}"`);
+    // The star rides its row, between this row's label and the next one's.
+    const first = html.indexOf('GPT X');
+    const star = html.indexOf('data-default-state="default"');
+    const second = html.indexOf('GPT Y');
+    expect(star).toBeGreaterThan(first);
+    expect(star).toBeLessThan(second);
+  });
+
+  it('shows the star always visible, as a sibling the row cannot swallow', () => {
+    const source = readFileSync(
+      path.resolve(__dirname, '../AndroidModelPicker.tsx'),
+      'utf8',
+    );
+    expect(source).toMatch(/<DefaultStarButton/);
+    // No hover reveal on the phone: the hollow star is a touch target too.
+    expect(source).toMatch(/alwaysVisible/);
+    // The star's toggle names nothing but onSetDefault: no selection, no
+    // dialog close, and no shared star internals re-implemented here.
+    const start = source.indexOf('<DefaultStarButton');
+    const starJsx = source.slice(start, source.indexOf('/>', start));
+    expect(starJsx).toContain('onSetDefault');
+    expect(starJsx).not.toContain('onSelect');
+    expect(starJsx).not.toContain('changeOpen');
+  });
+
+  it('hands the shared default toggle and the current default into the picker', () => {
+    const source = readFileSync(
+      path.resolve(__dirname, '../ModelSelector.tsx'),
+      'utf8',
+    );
+    expect(source).toMatch(
+      /<AndroidModelPicker[\s\S]*?defaultIdentifier=\{globalDefaultModel\}[\s\S]*?onSetDefault=\{handleSetDefault\}/,
+    );
   });
 });
 

@@ -105,7 +105,7 @@ interface ChatActions {
   loadConversations: () => Promise<void>;
   /** 确保指定会话的消息已加载（惰性加载） */
   ensureMessagesLoaded: (conversationId: string) => Promise<void>;
-  createConversation: (title: string, modelId: string, providerName?: string, directory?: string | null) => Promise<string>;
+  createConversation: (title: string, modelId: string, providerName?: string, directory?: string | null, draft?: import('@/types/model-params').ModelParameterPatch) => Promise<string>;
   deleteConversation: (conversationId: string) => Promise<void>;
   setCurrentConversation: (conversationId: string) => void;
   selectWorkspaceForNewConversation: (directory: string) => void;
@@ -175,6 +175,13 @@ const parseImagesField = (imagesData: any): string[] | undefined => {
   
   return undefined;
 };
+
+async function matchesNewChatSession(id: string, params: import('@/types/model-params').ModelParameterPatch) {
+  const { ModelParametersService } = await import('@/lib/model-parameters');
+  const saved = (await ModelParametersService.getSessionParameters(id)) ?? {};
+  const keys = new Set([...Object.keys(saved), ...Object.keys(params)]);
+  return [...keys].every((key) => JSON.stringify(saved[key as keyof typeof saved]) === JSON.stringify(params[key as keyof typeof params]));
+}
 
 export const useChatStore = create<ChatState & ChatActions>()(
   persist(
@@ -453,7 +460,7 @@ export const useChatStore = create<ChatState & ChatActions>()(
         }
       },
 
-      createConversation: async (title, modelId, providerName, directory) => {
+      createConversation: async (title, requestedModel, requestedProvider, directory, draft) => {
         const { useConversationAttachmentStore } = await import('@/store/conversationAttachmentStore');
         const attachments = useConversationAttachmentStore.getState();
         const { currentConversationId: previousId, pendingWorkspace } = get();
@@ -465,6 +472,8 @@ export const useChatStore = create<ChatState & ChatActions>()(
         }
         // Global creation falls back to Default rather than creating a hidden chat.
         const target = archived ? null : requestedPath;
+        const { newChatDefaults } = await import('@/lib/chat/conversationDefaults');
+        const { modelId, providerName, params } = await newChatDefaults(requestedModel, requestedProvider, draft);
         // Reuse empty chats only within the requested workspace.
         const conversationIds = get().conversations.filter((chat) => !attachments.archivedConversations[chat.id] && workspacePath(attachments.getMountedDir(chat.id)) === target).map((chat) => chat.id);
         try {
@@ -473,7 +482,11 @@ export const useChatStore = create<ChatState & ChatActions>()(
             withoutMessages: await listConversationIdsWithoutMessages(conversationIds),
             drafts: get().inputDrafts,
           });
-          if (plan.reuse) {
+          const candidate = plan.reuse && get().conversations.find(c => c.id === plan.reuse);
+          // Never overwrite an empty chat's own choices just to recycle its id.
+          const matchesModel = candidate && (!providerName ||
+            (candidate.model_id === modelId && candidate.model_provider === providerName));
+          if (plan.reuse && matchesModel && await matchesNewChatSession(plan.reuse, params)) {
             // Reuse does not implicitly delete other conversations.
             set({ currentConversationId: plan.reuse });
             if (get().pendingWorkspace === pendingWorkspace) set({ pendingWorkspace: null });
@@ -501,6 +514,11 @@ export const useChatStore = create<ChatState & ChatActions>()(
           is_favorite: false,
         };
 
+        // Publish only after the first render can read the same session as the first send.
+        if (Object.keys(params).length) {
+          const { ModelParametersService } = await import('@/lib/model-parameters');
+          await ModelParametersService.setSessionParameters(newConversation.id, params);
+        }
         if (target) attachments.setMountedDir(newConversation.id, target);
         set((state) => {
           state.conversations.unshift(newConversation);
@@ -956,9 +974,11 @@ export const useChatStore = create<ChatState & ChatActions>()(
               // 运行还在活跃时不把消息落终态：工具卡片落地后、下一轮首 token 到达前，
               // fsm 已离开 TOOL_RUNNING，这个翻转会提前把在飞的运行判成「已结束」，
               // 折叠行提前收起、UI 像停了。终态由 AgentLoopRunner 在循环结束时显式写。
+              // 单个工具失败不标整条消息为 error：卡片自己保留错误态，折叠行保留失败
+              // 计数，回复正文照常 settle；只有运行级显式失败（runner 写入）才是 error。
               const runActive = !!state.agentRuns?.[nextMsg.id]?.running;
               if (nextMsg.status === 'loading' && streamEnded && model.fsm !== 'TOOL_RUNNING' && !runActive) {
-                nextMsg.status = (model.fsm === 'TOOL_ERROR') ? 'error' : 'sent';
+                nextMsg.status = 'sent';
               }
 
               

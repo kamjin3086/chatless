@@ -4,6 +4,7 @@ import React from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
 import { useTranslation } from "@/i18n/useTranslation";
+import { cn } from "@/lib/utils";
 import { formatProviderModelStrategyUpdate, translateProviderModelNotification } from "./providerModelPresentation";
 
 type Strategy = 'openai' | 'openai-responses' | 'openai-compatible' | 'anthropic' | 'gemini' | 'deepseek' | '__auto__';
@@ -21,10 +22,12 @@ export function ProviderStrategySelector({
   providerName,
   value,
   onChange,
+  compact = false,
 }: {
   providerName: string;
   value: Strategy;
   onChange: (v: Strategy) => void;
+  compact?: boolean;
 }) {
   const t = useTranslation();
   return (
@@ -61,7 +64,7 @@ export function ProviderStrategySelector({
             }
           }}
         >
-          <SelectTrigger className="w-80 h-8 text-xs">
+          <SelectTrigger className={cn("h-8 text-xs", compact ? "h-11 w-full text-sm rounded-xl" : "w-80")}>
             <SelectValue placeholder={t('provider.models.chooseDefaultStrategy')} />
           </SelectTrigger>
           <SelectContent>

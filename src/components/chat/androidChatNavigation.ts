@@ -6,10 +6,16 @@ type ChatSurface = 'conversations' | 'chat';
 
 /**
  * What the settings surface shows. `models` is the provider and model list that used to own the
- * whole screen; `skills` is what the model reads as its own instructions; `logs` is how a log
- * gets off a phone that is not plugged into a computer.
+ * whole screen; `skills` is what the model reads as its own instructions; `agentRun` is the
+ * run settings (execution, retries, timeouts, compaction and logs) shared with the desktop
+ * settings; `webSearch` holds search-provider configuration; `about` holds app/update info.
  */
-export type AndroidSettingsSection = 'models' | 'skills' | 'logs';
+export type AndroidSettingsSection =
+  | 'models'
+  | 'webSearch'
+  | 'skills'
+  | 'agentRun'
+  | 'about';
 
 export type AndroidChatView =
   | { surface: ChatSurface }

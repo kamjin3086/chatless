@@ -26,13 +26,14 @@ interface McpMentionPanelProps {
   onBrowse: () => void;
   onClose: () => void;
   filterQuery?: string;
+  showMcp?: boolean;
 }
 
 type MentionItem =
   | { kind: 'server'; name: string; allowed: boolean; connected: boolean }
   | { kind: 'entry'; entry: FsEntry };
 
-export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSelectFile, onBrowse, onClose, filterQuery = '' }: McpMentionPanelProps) {
+export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSelectFile, onBrowse, onClose, filterQuery = '', showMcp = true }: McpMentionPanelProps) {
   const t = useTranslation();
   const [servers, setServers] = useState<Extract<MentionItem, { kind: 'server' }>[]>([]);
   const [folders, setFolders] = useState<FsEntry[]>([]);
@@ -45,13 +46,17 @@ export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSel
   useEffect(() => {
     let stale = false;
     setPos(calcPanelPosition(anchorRef.current));
+    if (!showMcp) {
+      setServers([]);
+      return () => { stale = true; };
+    }
     Promise.all([getEnabledConfiguredServers(), getConnectedServers(), getGlobalEnabledServers()])
       .then(([configured, connected, enabled]) => {
         if (!stale) setServers(configured.map((name) => ({ kind: 'server', name, connected: connected.includes(name), allowed: enabled.includes(name) })));
       })
       .catch(() => { if (!stale) setServers([]); });
     return () => { stale = true; };
-  }, [anchorRef]);
+  }, [anchorRef, showMcp]);
 
   useEffect(() => {
     if (!workspaceDirectory || !path) return;
@@ -72,13 +77,13 @@ export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSel
     const q = filterQuery.toLowerCase();
     const matches = (name: string) => name.toLowerCase().includes(q);
     return [
-      ...servers.filter(({ name }) => matches(name)),
+      ...(showMcp ? servers.filter(({ name }) => matches(name)) : []),
       ...(visibleListing?.entries ?? [])
         .filter(({ name }) => matches(name))
         .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
         .map((entry) => ({ kind: 'entry' as const, entry })),
     ];
-  }, [servers, visibleListing, filterQuery]);
+  }, [servers, visibleListing, filterQuery, showMcp]);
   const isSelectable = (item: MentionItem) => item.kind === 'entry' || item.allowed;
   useEffect(() => {
     const firstFile = currentFolder ? items.findIndex((item) => item.kind === 'entry') : -1;
@@ -168,14 +173,20 @@ export function McpMentionPanel({ anchorRef, workspaceDirectory, onSelect, onSel
     <div style={{ position: 'fixed', ...pos, zIndex: 9999 }} className={panelContainerClass} aria-label={t('chatComposer.mentions')}>
       <div className={panelHeaderClass}>
         <span className="text-xs font-medium text-foreground">@ {t('chatComposer.mentions')}</span>
-        <button type="button" aria-label={t('chatComposer.manageMcp')} className="rounded p-1 hover:bg-muted" onMouseDown={(e) => e.preventDefault()} onClick={() => window.location.assign('/settings?tab=mcpServers')}>
-          <Settings className="size-3.5" />
-        </button>
+        {showMcp && (
+          <button type="button" aria-label={t('chatComposer.manageMcp')} className="rounded p-1 hover:bg-muted" onMouseDown={(e) => e.preventDefault()} onClick={() => window.location.assign('/settings?tab=mcpServers')}>
+            <Settings className="size-3.5" />
+          </button>
+        )}
       </div>
       <div className={panelListClass}>
-        <div className={sectionLabel}>MCP</div>
-        {serverRows.length ? <ul>{serverRows}</ul> : <div className={message}>{t('chatComposer.noMcp')}</div>}
-        <div className={cn(sectionLabel, 'mt-1 flex items-center gap-1 border-t border-border')}>
+        {showMcp && (
+          <>
+            <div className={sectionLabel}>MCP</div>
+            {serverRows.length ? <ul>{serverRows}</ul> : <div className={message}>{t('chatComposer.noMcp')}</div>}
+          </>
+        )}
+        <div className={cn(sectionLabel, 'flex items-center gap-1', showMcp && 'mt-1 border-t border-border')}>
           {currentFolder && (
             <button type="button" aria-label={t('chatComposer.parentFolder')} className="rounded p-0.5 hover:bg-muted" onMouseDown={(e) => e.preventDefault()} onClick={() => { setFolders((previous) => previous.slice(0, -1)); onBrowse(); }}>
               <ArrowLeft className="size-3.5" />

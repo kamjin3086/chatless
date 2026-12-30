@@ -29,6 +29,7 @@ describe('formatSendError', () => {
         description,
         isNetwork: true,
         openProviderSettings: true,
+        recognized: true,
       });
     },
   );
@@ -113,6 +114,7 @@ describe('formatSendError', () => {
         description: reason,
         isNetwork: false,
         openProviderSettings: false,
+        recognized: true,
       });
     },
   );

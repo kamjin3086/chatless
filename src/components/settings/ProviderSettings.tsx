@@ -288,7 +288,7 @@ function ProviderSettingsImpl({
 
   return (
     <>
-      <div className={cn("provider-detail h-full min-h-0 flex flex-col", compact ? "overflow-y-auto" : "overflow-hidden")}>
+      <div className={cn("provider-detail h-full min-h-0 flex flex-col", compact ? "h-auto gap-2 overflow-visible px-4 pb-5" : "overflow-hidden")}>
         <ProviderHeader
           provider={provider}
           compact={compact}
@@ -302,8 +302,8 @@ function ProviderSettingsImpl({
           onResetUrl={handleResetUrl}
         />
 
-        <div className={cn("flex flex-col", compact ? "flex-none" : "flex-1 min-h-0 overflow-hidden")}>
-          <div className={cn("px-5 pt-3 pb-2 shrink-0", compact && "px-4")}>
+        <div className={cn("flex flex-col", compact ? "flex-none gap-3" : "flex-1 min-h-0 overflow-hidden")}>
+          <div className={cn("px-5 pt-3 pb-2 shrink-0", compact && "p-0")}>
             <ProviderConnectionSection
               provider={provider}
               compact={compact}
@@ -321,10 +321,10 @@ function ProviderSettingsImpl({
             />
           </div>
 
-          <div className={cn("px-5 pb-5 flex-1 flex flex-col overflow-hidden", compact ? "min-h-0 px-4 pb-4" : "min-h-0")}>
-            <div className="border-t border-slate-100 dark:border-slate-800 pt-4 flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className={cn("px-5 pb-5 flex-1 flex flex-col overflow-hidden", compact && "flex-none p-0 overflow-visible")}>
+            <div className={cn("border-t border-slate-100 dark:border-slate-800 pt-4 flex-1 min-h-0 flex flex-col overflow-hidden", compact && "border-t-0 p-0 flex-none overflow-visible")}>
               {isMultiStrategyProvider && (
-                <ProviderStrategySelector providerName={provider.name} value={defaultStrategy as any} onChange={(v)=>setDefaultStrategy(v)} />
+                <ProviderStrategySelector compact={compact} providerName={provider.name} value={defaultStrategy as any} onChange={(v)=>setDefaultStrategy(v)} />
               )}
               {/*
                 The count line the chooser's groups show, and this card's way into
@@ -334,7 +334,10 @@ function ProviderSettingsImpl({
               <button
                 type="button"
                 data-enablement-provider={provider.name}
-                className="self-start rounded-md px-2 py-1 text-xs tabular-nums text-slate-500 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:bg-white/5"
+                className={cn(
+                  "self-start rounded-md px-2 py-1 text-xs tabular-nums text-slate-500 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:bg-white/5",
+                  compact && "mb-1 flex min-h-11 w-full items-center rounded-xl bg-sky-50 px-3.5 py-2 text-[13px] font-medium text-sky-800 active:bg-sky-100 dark:bg-sky-400/10 dark:text-sky-200 dark:active:bg-sky-400/15",
+                )}
                 onClick={() => setEnablementOpen(true)}
               >
                 {formatModelEnablementCount(
@@ -345,6 +348,7 @@ function ProviderSettingsImpl({
               </button>
               <ProviderModelList
                 provider={provider}
+                onChooseModels={() => setEnablementOpen(true)}
                 compact={compact}
                 modelsForDisplay={modelsForDisplay}
                 modelSearch={modelSearch}

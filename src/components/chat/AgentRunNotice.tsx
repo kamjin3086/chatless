@@ -1,14 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Layers } from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
-import {
-  requestCompact,
-  retryNow,
-  useRunProgress,
-} from '@/lib/mcp/agentLoop/runProgress';
-import { useChatStore } from '@/store/chatStore';
+import { retryNow, useRunProgress } from '@/lib/mcp/agentLoop/runProgress';
 
 const action =
   'rounded px-1.5 py-1 text-xs text-blue-600 hover:underline dark:text-blue-400';
@@ -94,35 +88,15 @@ export function AgentRunNotice({
   id,
   onContinue,
 }: { id: string; onContinue?: () => void }) {
-  const t = useTranslation();
   const progress = useRunProgress((s) => s.entries[id]);
-  const conversationId = useChatStore((s) => {
-    const run = s.agentRuns?.[id];
-    return run?.running ? run.conversationId : undefined;
-  });
-  const pending = useRunProgress(
-    (s) => conversationId && s.pending[conversationId],
-  );
-  if (!progress && !conversationId) return null;
+  if (!progress || (progress.kind !== 'retry' && progress.kind !== 'paused'))
+    return null;
   return (
-    <div className="ml-1 mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-      {progress && (
-        <RunNoticeContent id={id} progress={progress} onContinue={onContinue} />
-      )}
-      {conversationId &&
-        !progress &&
-        (pending ? (
-          <span role="status">{t('agentProgress.queued')}</span>
-        ) : (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 py-1 hover:underline"
-            onClick={() => requestCompact(conversationId)}
-          >
-            <Layers className="size-3" />
-            {t('agentProgress.compact')}
-          </button>
-        ))}
+    <div
+      data-run-notice
+      className="ml-1 mt-1 flex min-w-0 flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400"
+    >
+      <RunNoticeContent id={id} progress={progress} onContinue={onContinue} />
     </div>
   );
 }

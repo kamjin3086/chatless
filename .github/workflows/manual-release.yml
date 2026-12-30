@@ -49,6 +49,12 @@ jobs:
           VERSION: ${{ github.event.inputs.version }}
           LEGACY_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
         run: node scripts/extract-changelog.mjs --format manual > release_notes.md
+      - name: Verify latest Android download link
+        run: |
+          node scripts/android-release.mjs --check
+          url=$(awk -F= '$1 == "url" {print $2}' public/android-latest.txt)
+          test -n "$url"
+          curl --fail --silent --show-error --location --head --retry 2 --max-time 30 "$url" --output /dev/null
       - name: Save validated release body
         uses: actions/upload-artifact@v4
         with:

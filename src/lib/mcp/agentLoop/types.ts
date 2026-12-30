@@ -26,6 +26,12 @@ export type AgentLoopRunParams = {
   model: string;
   /** 不包含本次 assistant 消息的历史（通常截止到本次 user 输入） */
   historyForLlm: LlmMessage[];
+  /**
+   * Per-history-message tool-file sidecar, index-aligned with the user/assistant
+   * history entries of `historyForLlm` (excluding the current user input).
+   * Consumed only by compaction; the manager takes the covered prefix.
+   */
+  historyFiles?: readonly (readonly string[])[];
   originalUserContent: string;
   /** Durable representation of the user turn. Falls back to originalUserContent for older callers. */
   input?: RunInput;

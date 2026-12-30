@@ -59,6 +59,12 @@ work lands.
 
 ## Frozen snapshots
 
+- [Compaction comparison](research/notes/chatless-compaction-comparison.md) — pre-ledger research: [pi](research/notes/pi-compaction.md), [DeepSeek Harness](research/notes/deepseek-harness-compaction.md), [Anthropic](research/notes/anthropic-compaction.md), [other agents](research/notes/oss-agent-condensers.md) and [drift evidence](research/notes/compaction-drift-evidence.md). See the [subsystem guide](agents/subsystems.md) for current behavior.
+
+- [Long-run ledger and tool-result recovery audit](acceptance/ledger-and-recovery-audit.md) — paired local probes and attachment continuity checks, December 2026.
+
+- [Compaction task ledger implementation plan](superpowers/plans/2026-12-30-task-ledger.md) and [opt-in local fidelity evaluation](acceptance/ledger-fidelity.audit.test.ts) — December 2026.
+
 - [Agent reliability design](superpowers/specs/2026-12-28-agent-reliability-design.md) and [implementation plan](superpowers/plans/2026-12-28-agent-reliability.md) — December 2026.
 
 - [`architecture/`](architecture/) - the 2026-10-24 map and two review passes. Start at

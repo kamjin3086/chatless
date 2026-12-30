@@ -223,7 +223,7 @@ export const MobileProviderRow = React.memo(function MobileProviderRow({
       />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-medium text-foreground">
+          <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
             {provider.displayName || provider.name}
           </span>
           {inUse && (
@@ -523,7 +523,7 @@ export function AiModelSettings({ startWithProviderPicker = false, compact = fal
                 {t('provider.list.backToProviders')}
               </button>
             </div>
-            <div className="min-h-0 flex-1">{renderProviderDetail(openProvider)}</div>
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">{renderProviderDetail(openProvider)}</div>
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto p-4">

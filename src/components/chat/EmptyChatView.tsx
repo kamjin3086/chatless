@@ -21,6 +21,8 @@ interface EmptyChatViewProps {
   modelsLoading?: boolean;
   onSendMessage: ComponentProps<typeof ChatInput>['onSendMessage'];
   providerName?: string;
+  sessionParameters?: ComponentProps<typeof ChatHeader>['sessionParameters'];
+  onDraftChange?: ComponentProps<typeof ChatHeader>['onDraftChange'];
   androidPhotoHandoff?: ComponentProps<typeof ChatInput>['androidPhotoHandoff'];
   onStopGeneration: () => void;
   tokenCount?: number;
@@ -39,6 +41,8 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
   modelsLoading = false,
   onSendMessage,
   providerName,
+  sessionParameters,
+  onDraftChange,
   androidPhotoHandoff,
   onStopGeneration,
   selectedKnowledgeBaseId,
@@ -57,6 +61,9 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
         allMetadata={allMetadata}
         catalogMetadata={catalogMetadata}
         currentModelId={selectedModelId}
+        currentProviderName={providerName}
+        sessionParameters={sessionParameters}
+        onDraftChange={onDraftChange}
         onModelChange={onModelChange}
         isModelSelectorDisabled={isLoading || !llmInitialized}
         hideModelSelector={!canSend}

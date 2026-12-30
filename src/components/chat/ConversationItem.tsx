@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ContextMenu, createConversationMenuItems } from "@/components/ui/context-menu";
 import { Ellipsis, Star } from 'lucide-react';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { IconButton } from '@/components/ui/icon-button';
 import { useLocaleStore } from '@/store/localeStore';
 import { formatDistanceToNow } from 'date-fns';
@@ -69,6 +69,9 @@ function ConversationItemImpl({
   
   const compactTime = useMemo(() => {
     if (!Number.isFinite(updatedAtTimestamp)) return '';
+    if (touch) return new Date(updatedAtTimestamp).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en-US', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
     const formattedTime = formatDistanceToNow(new Date(updatedAtTimestamp), {
       addSuffix: true,
       locale: locale === 'zh' ? zhCN : enUS,
@@ -76,7 +79,7 @@ function ConversationItemImpl({
     return locale === 'zh'
       ? translate(locale, 'conversation.approxPrefix') + formattedTime.replace(/^大约\s*/, '')
       : formattedTime;
-  }, [updatedAtTimestamp, locale]);
+  }, [updatedAtTimestamp, locale, touch]);
 
   const actions = createConversationMenuItems(
     locale,
@@ -93,7 +96,7 @@ function ConversationItemImpl({
       <li
         className={cn(
           "group relative flex min-w-0 items-center rounded-md px-2 py-1.5 transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400 motion-reduce:transition-none",
-          touch ? "min-h-12" : "min-h-9",
+          touch ? "min-h-12 pl-1.5 pr-0 py-0" : "min-h-9",
           isCurrent
             ? "bg-sky-600/10 text-slate-950 dark:bg-sky-400/12 dark:text-slate-50"
             : "text-slate-800 hover:bg-slate-500/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.07]"
@@ -137,15 +140,15 @@ function ConversationItemImpl({
                 </div>
               )}
               <div
-                className={cn('min-w-0 flex-1 truncate text-sm leading-5', isCurrent ? 'font-semibold' : 'font-medium')}
+                className={cn('min-w-0 flex-1 text-sm leading-5', touch ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate', isCurrent ? 'font-semibold' : 'font-medium')}
                 title={[displayTitle, conversation.model_full_id || conversation.model_id].filter(Boolean).join('\n')}
                 onClick={(e) => onTitleClick(e, conversation)}
                 onDoubleClick={touch ? undefined : (e) => onRenameStart(e, conversation)}
               >
                 {displayTitle}
               </div>
-              {compactTime && (
-                <span className={cn("pointer-events-none max-w-[50%] shrink-0 truncate text-xs leading-5 text-slate-600 dark:text-slate-300", !touch && "hidden group-hover:block group-focus-visible:block")}>
+              {!touch && compactTime && (
+                <span className="pointer-events-none hidden max-w-[50%] shrink-0 truncate text-xs leading-5 text-slate-600 group-hover:block group-focus-visible:block dark:text-slate-300">
                   {compactTime}
                 </span>
               )}
@@ -157,7 +160,12 @@ function ConversationItemImpl({
             <DropdownMenuTrigger asChild>
               <IconButton icon={Ellipsis} title={translate(locale, 'androidChat.conversationActions')} className="size-12 shrink-0" onClick={(event) => event.stopPropagation()} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+            <DropdownMenuContent align="end" className="max-w-[min(18rem,90vw)]" onClick={(event) => event.stopPropagation()}>
+              <DropdownMenuLabel className="whitespace-normal [overflow-wrap:anywhere]">
+                {displayTitle}
+                {compactTime && <span className="mt-1 block text-xs font-normal text-muted-foreground">{compactTime}</span>}
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
               {actions.filter(({ id }) => id !== 'export' && id !== 'separator-1b').map((action) => (
                 action.separator ? <DropdownMenuSeparator key={action.id} /> : (
                   <DropdownMenuItem key={action.id} className="min-h-12" disabled={action.enabled === false}

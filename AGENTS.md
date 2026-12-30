@@ -15,6 +15,14 @@ admission, capability layers, harness evolution, Coding Pack boundaries, quality
 budgets). A change that cannot be placed in one of the capability layers is not
 approved yet.
 
+## Cross-platform fixes
+
+When a bug or UX issue is reported on desktop or Android, check the equivalent flow
+on the other platform. Fix the same issue on both where it occurs. Share behavior
+and interaction logic where practical, but adapt layout and controls to each
+platform's screen size and input methods. Verify each affected platform and note
+any gaps in testing.
+
 ## Working here
 
 ```bash

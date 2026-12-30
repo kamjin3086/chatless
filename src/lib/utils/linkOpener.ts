@@ -1,5 +1,12 @@
 import { detectTauriEnvironment } from './environment';
 
+// App-defined command (src-tauri/src/mobile.rs, android build): routes through
+// app.opener().open_url, which on Android reaches the OpenerPlugin
+// ACTION_VIEW intent. The plugin's own `plugin:opener|open_url` IPC command
+// calls the desktop-only `open::that_detached` free function and must not be
+// used for web URLs on Android. App commands need no capability entry.
+const ANDROID_WEB_URL_COMMAND = 'open_android_web_url';
+
 /**
  * 链接打开服务
  * 提供跨平台的链接打开功能，优先使用Tauri的opener插件，失败时回退到浏览器window.open
@@ -34,7 +41,7 @@ export class LinkOpenerService {
   ): Promise<boolean> {
     const { fallbackToBrowser = true, showError = true } = options;
     
-    console.log('[LinkOpener] 开始打开链接:', url);
+    console.log('[LinkOpener] 开始打开链接');
     
     try {
       // 检测是否在Tauri环境中
@@ -42,6 +49,17 @@ export class LinkOpenerService {
       console.log('[LinkOpener] 环境检测:', { isTauri });
       
       if (isTauri) {
+        // Android 上 opener 插件的 IPC 命令走桌面实现，web 链接改用原生命令；
+        // 非法 URL 在进入任何打开路径前拒绝
+        if (await this.isAndroidPlatform()) {
+          if (!this.isValidUrl(url)) {
+            console.error('[LinkOpener] 无效的URL格式');
+            return false;
+          }
+          if (this.isWebUrl(url)) {
+            return await this.openWithAndroidWebUrl(url);
+          }
+        }
         // 在Tauri环境中，使用opener插件
         console.log('[LinkOpener] 使用Tauri opener插件');
         return await this.openWithTauri(url);
@@ -61,9 +79,49 @@ export class LinkOpenerService {
       }
       
       if (showError) {
-        console.error('[LinkOpener] 无法打开链接:', url);
+        console.error('[LinkOpener] 无法打开链接');
       }
       
+      return false;
+    }
+  }
+
+  /**
+   * 通过 plugin-os 判断是否运行在 Android（os:default 已在两端 capability 中授予）
+   */
+  private async isAndroidPlatform(): Promise<boolean> {
+    try {
+      const { platform } = await import('@tauri-apps/plugin-os');
+      return platform() === 'android';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 仅允许 http(s) web 链接进入原生 Android 打开路径
+   */
+  private isWebUrl(url: string): boolean {
+    try {
+      const protocol = new URL(url).protocol;
+      return protocol === 'http:' || protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 使用 Android 原生命令在系统浏览器中打开 web 链接
+   */
+  private async openWithAndroidWebUrl(url: string): Promise<boolean> {
+    try {
+      console.log('[LinkOpener] 使用Android原生打开命令');
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke(ANDROID_WEB_URL_COMMAND, { url });
+      console.log('[LinkOpener] 链接已通过系统浏览器打开');
+      return true;
+    } catch (error) {
+      console.error('[LinkOpener] Android原生打开失败:', error);
       return false;
     }
   }
@@ -97,7 +155,7 @@ export class LinkOpenerService {
       
       // 验证URL格式
       if (!this.isValidUrl(url)) {
-        console.error('[LinkOpener] 无效的URL格式:', url);
+        console.error('[LinkOpener] 无效的URL格式');
         return false;
       }
       

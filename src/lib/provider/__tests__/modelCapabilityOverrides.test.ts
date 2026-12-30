@@ -38,40 +38,28 @@ describe('model capability overrides', () => {
     store.values.clear();
   });
 
-  it('follows the name heuristic until an override exists', async () => {
+  it('assumes vision support for every configured model', async () => {
     expect(
       (await resolveModelCapabilities('本机8101', 'Qwen3.8-Flash-Next'))
         .supportsVision,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       (await resolveModelCapabilities('OpenAI', 'gpt-4o')).supportsVision,
     ).toBe(true);
   });
 
-  it('lets a manual switch win in both directions', async () => {
+  it('ignores legacy manual overrides in both directions', async () => {
     await setModelCapabilityOverride(
       '本机8101',
       'Qwen3.8-Flash-Next',
       'vision',
-      true,
+      false,
     );
     expect(
       (await resolveModelCapabilities('本机8101', 'Qwen3.8-Flash-Next'))
         .supportsVision,
     ).toBe(true);
-
-    await setModelCapabilityOverride('OpenAI', 'gpt-4o', 'vision', false);
-    expect(
-      (await resolveModelCapabilities('OpenAI', 'gpt-4o')).supportsVision,
-    ).toBe(false);
-  });
-
-  it('clearing a switch hands the decision back to the heuristic', async () => {
-    await setModelCapabilityOverride('OpenAI', 'gpt-4o', 'vision', false);
-    expect(
-      (await resolveModelCapabilities('OpenAI', 'gpt-4o')).supportsVision,
-    ).toBe(false);
-    await setModelCapabilityOverride('OpenAI', 'gpt-4o', 'vision', null);
+    await setModelCapabilityOverride('OpenAI', 'gpt-4o', 'vision', true);
     expect(
       (await resolveModelCapabilities('OpenAI', 'gpt-4o')).supportsVision,
     ).toBe(true);

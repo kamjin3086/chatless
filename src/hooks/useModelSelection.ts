@@ -77,11 +77,12 @@ export const useModelSelection = () => {
   }, []); // 移除providerStoreInit依赖，避免重复执行
   
   const currentConversationId = useChatStore((state) => state.currentConversationId);
-  const currentConversationProvider = useChatStore((state) => {
+  const selectionConversation = useChatStore((state) => {
     const id = state.currentConversationId;
     const conv = id ? state.conversations.find((c:any)=>c.id===id) : null;
-    return conv?.model_provider || null;
+    return conv;
   });
+  const currentConversationProvider = selectionConversation?.model_provider || null;
   const lastUsedModel = useChatStore((state) => 
     currentConversationId ? state.lastUsedModelPerChat[currentConversationId] : null
   );
@@ -152,6 +153,7 @@ export const useModelSelection = () => {
       return;
     }
 
+    let cancelled = false;
     const selectInitialModel = async () => {
       let targetModelId: string | null = null;
       let targetProviderName: string | null = null;
@@ -177,11 +179,20 @@ export const useModelSelection = () => {
         ]);
       } catch (_) {}
 
+      if (cancelled) return;
       // 1) 会话级持久化选择
       if (convSel?.modelId && isModelValid(convSel.modelId, allMetadata, convSel.provider)) {
         targetModelId = convSel.modelId;
         targetProviderName = convSel.provider || null;
         modelSource = 'Conversation Selected';
+      }
+
+      // A stored conversation predates the per-chat picker key on some installs.
+      const saved = selectionConversation?.model_id;
+      if (!targetModelId && saved && isModelValid(saved, allMetadata, currentConversationProvider)) {
+        targetModelId = saved;
+        targetProviderName = currentConversationProvider;
+        modelSource = 'Conversation Model';
       }
 
       // 2) 显式默认模型（下拉里的「设为默认」）。现读存储：默认是在别的组件里
@@ -240,6 +251,7 @@ export const useModelSelection = () => {
     };
 
     selectInitialModel();
+    return () => { cancelled = true; };
   }, [llmInitialized, allMetadata, currentConversationId, lastUsedModel, setLastUsedModelForChat, selectedModelId, selectionOwner]);
 
   // 当仅变更 selectedModelId 而 provider 未显式设置时，尽量保持现有 provider

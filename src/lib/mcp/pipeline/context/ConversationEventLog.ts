@@ -1,3 +1,9 @@
+import {
+  resultForModel,
+  RESULT_INLINE_LIMIT,
+  MIN_RESULT_BUDGET,
+} from './resultEnvelope';
+import type { TaskLedger } from './taskLedger';
 import type { Message as LlmMessage } from '@/lib/llm/types';
 import type { ToolCallRequest } from '@/lib/llm/types/tool-schema';
 
@@ -10,6 +16,8 @@ export type ContextChangeKind =
 export type ConversationEvent =
   | {
       type: 'user_message';
+      /** Bounded, event-only provenance for explicit continuation. Never rendered as user text. */
+      continuedTask?: TaskLedger;
       content: string;
       inputId?: string;
       images?: string[];
@@ -50,6 +58,8 @@ export type ConversationEvent =
       args?: Record<string, unknown>;
       output: unknown;
       isError?: boolean;
+      /** Set by the runner only after a successful attachment write. */
+      resultAttachmentId?: string;
     }
   | { type: 'context_change'; kind: ContextChangeKind; content: string };
 
@@ -110,7 +120,22 @@ export class ConversationEventLog {
     });
   }
 
-  renderForModel(mode: RenderMode = 'text_wrapper'): LlmMessage[] {
+  renderForModel(
+    mode: RenderMode = 'text_wrapper',
+    resultBudget = RESULT_INLINE_LIMIT,
+  ): LlmMessage[] {
+    let pendingResults = 0;
+    let perResult = resultBudget;
+    const observeRequest = (event: ConversationEvent) => {
+      if (event.type === 'tool_call_requested') {
+        pendingResults++;
+        perResult = Math.max(
+          MIN_RESULT_BUDGET,
+          Math.floor(resultBudget / pendingResults),
+        );
+      } else if (event.type === 'tool_call_output')
+        pendingResults = Math.max(0, pendingResults - 1);
+    };
     const out: LlmMessage[] = [];
 
     if (mode === 'tool_role') {
@@ -126,6 +151,7 @@ export class ConversationEventLog {
       let didEmitAssistantForPending = false;
 
       for (const e of this.events) {
+        observeRequest(e);
         if (e.type === 'queued_user_input') continue;
         if (e.type === 'user_message') {
           out.push({
@@ -207,14 +233,16 @@ export class ConversationEventLog {
               '[Tool result]',
               `Tool: ${e.server}.${e.tool}`,
               `Arguments: ${safeJson(e.args || {})}`,
-              `Result: ${safeJson(e.output)}`,
+              `Result: ${safeJson(resultForModel(e, perResult))}`,
             ].join('\n');
             out.push({ role: 'user', content });
             continue;
           }
 
           const content =
-            typeof e.output === 'string' ? e.output : safeJson(e.output);
+            typeof e.output === 'string'
+              ? e.output
+              : safeJson(resultForModel(e, perResult));
           out.push({
             role: 'tool',
             content,
@@ -259,6 +287,7 @@ export class ConversationEventLog {
     const completedTextCalls = new Set<string>();
     const startedTextCalls = new Set<string>();
     for (const e of this.events) {
+      observeRequest(e);
       if (e.type === 'queued_user_input') continue;
       if (e.type === 'user_message') {
         out.push({
@@ -284,7 +313,7 @@ export class ConversationEventLog {
           '[Tool result]',
           `Tool: ${e.server}.${e.tool}`,
           `Arguments: ${safeJson(e.args || {})}`,
-          `Result: ${safeJson(e.output)}`,
+          `Result: ${safeJson(resultForModel(e, perResult))}`,
         ].join('\n');
         out.push({ role: 'user', content });
         continue;

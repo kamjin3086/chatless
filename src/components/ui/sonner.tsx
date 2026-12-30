@@ -341,6 +341,11 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
         // 使用更高对比度且更轻盈的样式，确保亮色/暗色模式的可读性
         position={props.position || "bottom-right"}
         expand
+        // 显式开启四个方向的滑动关闭（sonner 对 bottom-right 默认只允许 bottom/right，
+        // Android 上用户无法左滑关闭）；closeButton 提供可访问的关闭按钮，
+        // 否则长时长的错误 toast 在触摸端没有任何关闭途径。
+        swipeDirections={["top", "bottom", "left", "right"]}
+        closeButton
         containerAriaLabel={t('toast.notifications')}
         toastOptions={{
           classNames: {
@@ -364,7 +369,7 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
         {...props}
       />
 
-      {/* 全局覆写：1) 允许文本选择 2) 禁止拖动位移 3) 细化左右色条与主题色 */}
+      {/* 全局覆写：1) 允许文本选择 2) 触摸手势策略（横向滑动关闭、纵向滚动） 3) 细化左右色条与主题色 */}
       <style jsx global>{`
         /* 允许在通知内选择文本以便复制 */
         .toaster [data-sonner-toast] {
@@ -377,16 +382,11 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
           overflow-x: hidden;
         }
 
-        /* 禁止在拖拽/滑动状态下的平移，避免选中文本时卡片跟随鼠标移动 */
-        .toaster [data-sonner-toast][data-swiping],
-        .toaster [data-sonner-toast][data-dragging],
-        .toaster [data-sonner-toast][data-swipe] {
-          transform: none !important;
-          translate: 0 !important;
-        }
-
-        /* 触摸环境下也避免横向滑动导致位移 */
-        .toaster [data-sonner-toast] { touch-action: manipulation; }
+        /* touch-action 必须允许横向手势交给指针事件处理（sonner 的滑动关闭依赖
+           pointermove），同时保留纵向滚动：展开的错误详情和长文案需要能滚动。
+           不能用 none（禁掉纵向滚动），也不能用 manipulation（浏览器会抢走横向
+           滑动，Android 上表现为无法左/右滑关闭）。 */
+        .toaster [data-sonner-toast] { touch-action: pan-y; }
 
         /* 不同类型的轻量配色（左侧色条） */
         .toaster [data-sonner-toast][data-type='success'] { border-left-color: #10b981; }

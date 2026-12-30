@@ -154,12 +154,8 @@ export async function resolveAndroidPhotoRoute(
   modelId: string,
 ): Promise<AndroidPhotoRoute | null> {
   try {
-    const { resolveModelCapabilities } = await import(
-      '@/lib/provider/modelCapabilityOverrides'
-    );
-    // 名字推断只是默认值：用户可以在模型菜单里改「支持视觉」。
-    if (!(await resolveModelCapabilities(providerName, modelId)).supportsVision)
-      return null;
+    // The model is assumed to accept images. Only the request route is checked
+    // here; unsupported models return their provider error when sent.
     const [{ specializedStorage }, { ProviderRegistry }] = await Promise.all([
       import('@/lib/storage'),
       import('@/lib/llm/ProviderRegistry'),

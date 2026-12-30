@@ -2,13 +2,10 @@
 import React from "react";
 import type { ModelMetadata } from "@/lib/metadata/types";
 import type { ProviderWithStatus } from "@/hooks/useProviderManagement";
+import { EmptyModelRefresh } from './EmptyModelRefresh';
 import { ProviderAddModelDialog } from "./ProviderAddModelDialog";
-import { Brain, Workflow, Camera, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { Brain, Workflow, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { getModelCapabilities, getStaticModels } from "@/lib/provider/staticModels";
-import {
-  getModelCapabilityOverrides,
-  onModelCapabilitiesChanged,
-} from "@/lib/provider/modelCapabilityOverrides";
 import { ProviderModelItem } from "./ProviderModelItem";
 import { toast } from "@/components/ui/sonner";
 import { useTranslation } from "@/i18n/useTranslation";
@@ -38,6 +35,7 @@ interface ProviderModelListProps {
    * than hover tooltips - a phone has no hover - and the list is not given its own scroll box.
    */
   compact?: boolean;
+  onChooseModels?: () => void;
 }
 
 export function ProviderModelList(props: ProviderModelListProps) {
@@ -134,10 +132,10 @@ export function ProviderModelList(props: ProviderModelListProps) {
   const toolButton = (active: boolean) =>
     cn(
       'shrink-0 flex items-center justify-center rounded-lg transition-colors',
-      compact ? 'h-11 min-w-11 gap-1.5 px-3 text-[13px]' : 'h-8 w-8',
+      compact ? 'h-11 w-full min-w-0 gap-1 rounded-xl px-1 text-xs' : 'h-8 w-8',
       active
         ? 'bg-slate-200/70 text-slate-700 dark:bg-white/10 dark:text-slate-200'
-        : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10',
+        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10',
     );
 
   const renderItem = (model: ModelMetadata) => (
@@ -191,9 +189,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
 
   const [filterThinking, setFilterThinking] = React.useState(false);
   const [filterTools, setFilterTools] = React.useState(false);
-  const [filterVision, setFilterVision] = React.useState(false);
-  // 手动设过的视觉能力：筛选结果要和模型行上显示的一致。
-  const [visionOverrides, setVisionOverrides] = React.useState<Record<string, boolean>>({});
   const [searchOpen, setSearchOpen] = React.useState(false);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const listContentRef = React.useRef<HTMLDivElement | null>(null);
@@ -202,31 +197,6 @@ export function ProviderModelList(props: ProviderModelListProps) {
   React.useEffect(() => {
     if (searchVisible) searchRef.current?.focus();
   }, [searchVisible]);
-
-  React.useEffect(() => {
-    let alive = true;
-    const load = () => {
-      void Promise.all(
-        modelsForDisplay.map(async (m) => {
-          const overrides = await getModelCapabilityOverrides(provider.name, m.name);
-          return [m.name, overrides.vision] as const;
-        }),
-      ).then((entries) => {
-        if (!alive) return;
-        const next: Record<string, boolean> = {};
-        for (const [name, vision] of entries) if (vision !== undefined) next[name] = vision;
-        setVisionOverrides(next);
-      });
-    };
-    load();
-    const unsubscribe = onModelCapabilitiesChanged((detail) => {
-      if (detail.providerName === provider.name) load();
-    });
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, [provider.name, modelsForDisplay]);
 
   // —— 归类 ——
   const SERIES_ORDER = [
@@ -266,16 +236,15 @@ export function ProviderModelList(props: ProviderModelListProps) {
   const filtered = modelsForDisplay.filter((m) => {
     const textOk = (m.label || m.name || '').toLowerCase().includes(modelSearch.toLowerCase());
     if (!textOk) return false;
-    if (!filterThinking && !filterTools && !filterVision) return true;
+    if (!filterThinking && !filterTools) return true;
     const caps = getModelCapabilities(m.name);
     if (filterThinking && !caps.supportsThinking) return false;
     if (filterTools && !caps.supportsFunctionCalling) return false;
-    if (filterVision && !(visionOverrides[m.name] ?? caps.supportsVision)) return false;
     return true;
   }).sort(compareModels);
 
   const total = filtered.length;
-  const listPage = useModelListPage(filtered, `${provider.name}|${modelSearch}|${filterThinking}|${filterTools}|${filterVision}`, {
+  const listPage = useModelListPage(filtered, `${provider.name}|${modelSearch}|${filterThinking}|${filterTools}`, {
     rootRef,
     contentRef: listContentRef,
     rowHeight: 36,
@@ -297,14 +266,16 @@ export function ProviderModelList(props: ProviderModelListProps) {
       ref={rootRef}
       className={cn(
         'flex flex-col flex-1 min-h-0 h-full overflow-hidden gap-2',
-        compact && 'h-auto overflow-visible',
+        // One natural scroll on the phone: the list contributes no height of
+        // its own and no scroll box - the surface around it scrolls.
+        compact && 'flex-none h-auto overflow-visible',
       )}
     >
-      <div className={cn('flex items-center gap-2 shrink-0 min-h-8', compact && 'flex-wrap gap-y-2 min-h-0')}>
-        <h3 className={cn('text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400 shrink-0', compact && 'text-[13px]')}>{t('provider.models.title')}</h3>
+      <div className={cn('flex items-center gap-2 shrink-0 min-h-8', compact && 'flex-wrap items-center gap-2 min-h-0')}>
+        <h3 className={cn('text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400 shrink-0', compact && 'text-sm font-semibold text-slate-900 dark:text-slate-100')}>{t('provider.models.title')}</h3>
         {modelsForDisplay.length > 0 && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className={cn('flex items-center gap-0.5', compact && 'gap-1')}>
+          <div className={cn('flex items-center gap-1.5 shrink-0', compact && 'min-w-0 max-w-full flex-wrap')}>
+            {(!compact || listPage.totalPages > 1) && <div className={cn('flex items-center gap-0.5', compact && 'gap-1')}>
               <button
                 type="button"
                 className={cn(
@@ -332,7 +303,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </div>}
             <span className={cn('text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap', compact && 'text-[13px] text-slate-500 dark:text-slate-400')}>
               {formatProviderModelCount(t, total)}
             </span>
@@ -401,11 +372,14 @@ export function ProviderModelList(props: ProviderModelListProps) {
           data-model-tools
           className={cn(
             'ml-auto flex flex-wrap items-center justify-end gap-0.5',
-            compact && 'ml-0 basis-full justify-start gap-2',
+            compact && 'ml-0 w-full basis-full flex-col items-stretch gap-2',
           )}
         >
+          {compact && !modelsForDisplay.length && provider.api_base_url && provider.displayStatus !== 'NO_KEY' && (
+            <EmptyModelRefresh provider={provider.name} onChoose={props.onChooseModels} />
+          )}
           {modelsForDisplay.length > 0 && (
-            <>
+            <div className={cn('contents', compact && 'grid grid-cols-3 gap-1.5')}>
               <button
                 type="button"
                 onClick={() => {
@@ -436,21 +410,13 @@ export function ProviderModelList(props: ProviderModelListProps) {
                 <Workflow className="w-3.5 h-3.5" />
                 {compact && t('provider.models.toolsShort')}
               </button>
-              <button
-                type="button"
-                onClick={() => setFilterVision((v) => !v)}
-                className={toolButton(filterVision)}
-                title={t('provider.models.filterVision')}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                {compact && t('provider.models.visionShort')}
-              </button>
-            </>
+            </div>
           )}
+          <div className={cn('contents', compact && 'flex flex-wrap gap-2')}>
           {isMultiStrategyProvider && modelsForDisplay.length > 0 && (
             <Button
               variant="outline"
-              className={cn('h-8 px-2.5 text-xs rounded-lg', compact && 'h-11 px-4 text-[13px] rounded-xl')}
+              className={cn('h-8 px-2.5 text-xs rounded-lg', compact && 'h-11 flex-1 justify-center px-4 text-[13px] rounded-xl')}
               onClick={() => setBatchMode((v) => !v)}
             >
               {batchMode ? t('provider.models.exitBatch') : t('provider.models.batch')}
@@ -504,12 +470,13 @@ export function ProviderModelList(props: ProviderModelListProps) {
               </Button>
             </>
           )}
+          </div>
         </div>
       </div>
 
       <div
         ref={listPage.containerRef}
-        className={cn('flex-1 min-h-0 overflow-hidden pb-4', compact && 'overflow-visible')}
+        className={cn('flex-1 min-h-0 overflow-hidden pb-4', compact && 'flex-none h-auto overflow-visible pb-1')}
       >
         {modelsForDisplay && modelsForDisplay.length > 0 ? (
           total === 0 ? (
@@ -542,7 +509,7 @@ export function ProviderModelList(props: ProviderModelListProps) {
                         })()
                       ) : null}
                     </div>
-                    <div className="space-y-0.5">
+                    <div className={cn("space-y-0.5", compact && "space-y-0 divide-y divide-slate-200/70 dark:divide-white/10")}>
                       {[...list].sort(compareModels).map(renderItem)}
                     </div>
                   </div>

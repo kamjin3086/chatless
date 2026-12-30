@@ -17,6 +17,7 @@ import {
   formatModelEnablementCount,
   type ModelEnablementCounts,
 } from '@/components/modelEnablementCounts';
+import { DefaultStarButton } from './DefaultStarButton';
 import { ProviderGlyph } from './ProviderGlyph';
 
 interface AndroidModelPickerProps {
@@ -24,6 +25,9 @@ interface AndroidModelPickerProps {
   models: ProviderMetadata[];
   recent: { provider: ProviderMetadata; model: ModelMetadata }[];
   selection: string | null;
+  /** The explicit default as `provider/model`, the identifier the desktop star
+   *  reads and writes - the phone's star fills on the same pair. */
+  defaultIdentifier: string | null;
   query: string;
   /** The list is still being read: an empty body then reads "loading", not "nothing enabled". */
   loading: boolean;
@@ -32,6 +36,13 @@ interface AndroidModelPickerProps {
   onQueryChange: (query: string) => void;
   onOpenChange: (open: boolean) => void;
   onSelect: (selection: string) => void;
+  /** The shared default toggle: sets or clears the default without selecting
+   *  the row or closing the picker - the star is a sibling of the row. */
+  onSetDefault: (
+    e: React.MouseEvent,
+    providerName: string,
+    modelName: string,
+  ) => void;
   onSettings: () => void;
   /** The enablement panel, opened on this provider's tab by its count row. */
   onOpenPanel: (providerName: string) => void;
@@ -42,12 +53,14 @@ export function AndroidModelPicker({
   models,
   recent,
   selection,
+  defaultIdentifier,
   query,
   loading,
   enablementCounts,
   onQueryChange,
   onOpenChange,
   onSelect,
+  onSetDefault,
   onSettings,
   onOpenPanel,
 }: AndroidModelPickerProps) {
@@ -68,31 +81,46 @@ export function AndroidModelPicker({
   ) {
     const value = `${provider.name}::${model.name}`;
     const selected = value === selection;
+    const isDefault = defaultIdentifier === `${provider.name}/${model.name}`;
     return (
-      <button
-        type="button"
-        key={value}
-        className={cn(
-          'flex min-h-12 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm active:bg-muted',
-          selected && 'bg-muted',
-        )}
-        aria-pressed={selected}
-        onClick={() => {
-          onSelect(value);
-          changeOpen(false);
-        }}
-      >
-        {showProvider && <ProviderGlyph provider={provider} size={16} />}
-        <span className="min-w-0 flex-1 break-words">
-          <span className="block">{model.label || model.name}</span>
-          {showProvider && (
-            <span className="block text-xs text-muted-foreground">
-              {provider.displayName || provider.name}
-            </span>
+      <div key={value} className="flex items-center">
+        <button
+          type="button"
+          className={cn(
+            'flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm active:bg-muted',
+            selected && 'bg-muted',
           )}
-        </span>
-        {selected && <Check aria-hidden="true" className="size-4 shrink-0" />}
-      </button>
+          aria-pressed={selected}
+          onClick={() => {
+            onSelect(value);
+            changeOpen(false);
+          }}
+        >
+          {showProvider && <ProviderGlyph provider={provider} size={16} />}
+          <span className="min-w-0 flex-1 break-words">
+            <span className="block">{model.label || model.name}</span>
+            {showProvider && (
+              <span className="block text-xs text-muted-foreground">
+                {provider.displayName || provider.name}
+              </span>
+            )}
+          </span>
+          {selected && <Check aria-hidden="true" className="size-4 shrink-0" />}
+        </button>
+        {/*
+          The default star is the desktop marker read on the phone: same write
+          path (`handleSetDefault`), always visible - hollow until the row is the
+          default, then filled - and a sibling of the row button, so a star
+          press selects nothing and closes nothing.
+        */}
+        <DefaultStarButton
+          isDefault={isDefault}
+          setLabel={t('modelChooser.setDefault')}
+          clearLabel={t('modelChooser.clearDefault')}
+          alwaysVisible
+          onToggle={(e) => onSetDefault(e, provider.name, model.name)}
+        />
+      </div>
     );
   }
 

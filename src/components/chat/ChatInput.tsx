@@ -37,6 +37,7 @@ import { useLocaleStore } from '@/store/localeStore';
 import { ActiveCapabilitiesBar } from './input/ActiveCapabilitiesBar';
 import { WebSearchToggle } from './input/WebSearchToggle';
 import { McpQuickToggle } from './input/McpQuickToggle';
+import { ContextCompressionButton } from './input/ContextCompressionButton';
 import type { Skill } from '@/lib/skills/types';
 import { getSkillManager } from '@/lib/skills';
 import { takeSkillCommands } from './skillsSlash';
@@ -72,6 +73,10 @@ const MAX_DOCUMENT_ATTACHMENT_BYTES = 20 * 1024 * 1024; // Matches the native pa
  * the server render off the `useLayoutEffect does nothing on the server` path.
  */
 const useLayoutEffectOnClient = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+// One line box for native editing and the paint-only mirror. In particular, do
+// not freeze a computed font size across the sm breakpoint or an orientation change.
+const composerTextLayout = 'pl-8 sm:pl-10 pr-28 sm:pr-24 pt-2.5 pb-9 text-sm sm:text-base tabular-nums whitespace-pre-wrap [overflow-wrap:break-word] [font-variant-ligatures:none] [font-kerning:none]';
 
 interface EditingMessageData {
   content: string;
@@ -357,7 +362,7 @@ export function ChatInput({
     return () => clearTimeout(timer);
   }, [inputValue, conversationId, historyScope]);
 
-  const adjustTextareaHeight = () => {
+  const adjustTextareaHeight = useCallback(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     // The floor is a line count measured against the element's own metrics - two lines for
@@ -404,25 +409,26 @@ export function ChatInput({
     })
       ? 'auto'
       : 'hidden';
-  };
+  }, [manualHeight, maxInputHeight]);
 
   useLayoutEffectOnClient(() => {
     adjustTextareaHeight();
-  }, [inputValue, manualHeight, maxInputHeight]);
+  }, [inputValue, adjustTextareaHeight]);
 
   // The composer is what an input method types into, so it is what owns the composition state
   // that Enter and the undo shortcuts are checked against.
   useImeCompositionTarget(textareaRef);
+  const [composing, setComposing] = useState(false);
 
   // MCP预热：当用户输入@mention时自动预热相关服务器
   useEffect(() => {
-    if (inputValue && inputValue.includes('@')) {
+    if (!android && !composing && inputValue.includes('@')) {
       // 异步预热，不阻塞用户输入
       mcpPreheater.preheatFromInput(inputValue).catch(error => {
         console.debug('[ChatInput] MCP预热失败:', error);
       });
     }
-  }, [inputValue]);
+  }, [inputValue, composing, android]);
 
   // shell_executor 预热：提前初始化 sandbox，减少“第一条工具卡片要等几秒才真正开跑”的体感
   useEffect(() => {
@@ -479,11 +485,7 @@ export function ChatInput({
     return { leadingSpace, token, varPart: tail.trim(), postText: '', hasDelimiter: false, prefixRaw: tail, postRaw: '', delimiterRaw: '' };
   };
 
-  // 覆盖层与 textarea 使用一致字体度量，避免像素误差
-  const [overlayFont, setOverlayFont] = useState<string>('');
-  const [overlayFontSize, setOverlayFontSize] = useState<string>('');
-  const [overlayLineHeight, setOverlayLineHeight] = useState<string>('');
-  const composerQuery = !disabled && !isParsingDocument && composerSelection?.text === inputValue
+  const composerQuery = !composing && !disabled && !isParsingDocument && composerSelection?.text === inputValue
     ? findComposerQuery(inputValue, composerSelection.caret)
     : null;
   const closeComposerPanel = () => setComposerSelection(null);
@@ -493,8 +495,8 @@ export function ChatInput({
     if (!el) return;
     requestAnimationFrame(() => {
       if (!el.isConnected || el.value !== text) return;
-      el.setSelectionRange(caret, caret);
       el.focus();
+      el.setSelectionRange(caret, caret);
     });
   };
 
@@ -519,25 +521,16 @@ export function ChatInput({
     closeComposerPanel();
     setComposerText(next.text, next.caret);
   };
-  const [textareaScroll, setTextareaScroll] = useState<number>(0);
   const overlayRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const cs = getComputedStyle(el);
-    setOverlayFont(cs.fontFamily);
-    setOverlayFontSize(cs.fontSize);
-    setOverlayLineHeight(cs.lineHeight);
-
-    // 监听textarea滚动，同步到覆盖层
-    const handleScroll = () => {
-      setTextareaScroll(el.scrollTop);
-    };
-
-    el.addEventListener('scroll', handleScroll);
-    return () => el.removeEventListener('scroll', handleScroll);
-  }, [textareaRef.current]);
+  const alignOverlay = useCallback(() => {
+    const input = textareaRef.current;
+    const mirror = overlayRef.current;
+    if (!input || !mirror) return;
+    // A classic desktop scrollbar consumes space, Android's floating one does not.
+    // Keep fractional CSS widths instead of rounding the whole line to clientWidth.
+    mirror.style.marginRight = `${input.offsetWidth - input.clientWidth}px`;
+    mirror.style.transform = `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
+  }, []);
 
   // 拖拽过程事件（全局监听，释放时清理）
   useEffect(() => {
@@ -566,6 +559,28 @@ export function ChatInput({
     () => hasInlineReferences(inputValue),
     [inputValue]
   );
+
+  const showOverlay = !composing && Boolean(parsedPrompt || hasMentionOverlay || hasSkillMentionOverlay);
+  useLayoutEffectOnClient(() => {
+    if (showOverlay) alignOverlay();
+  }, [showOverlay, inputValue, manualHeight, maxInputHeight, alignOverlay]);
+
+  useLayoutEffectOnClient(() => {
+    const input = textareaRef.current;
+    if (!input || typeof ResizeObserver === 'undefined') return;
+    // Width-only changes (sidebar, rotation) can rewrap an unchanged draft.
+    // Ignore height notifications from our own measurement.
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      if (!width) return;
+      adjustTextareaHeight();
+      alignOverlay();
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [alignOverlay, adjustTextareaHeight]);
 
   // 当进入编辑模式时，预填充内容
   useEffect(() => {
@@ -1142,70 +1157,45 @@ export function ChatInput({
           anchorRef={textareaRef as any}
           queryText={composerQuery?.trigger === '#' ? `#${composerQuery.query}` : ''}
         />
-        {/* 高亮覆盖层：与 textarea 完全重叠，渲染 "#指令 + 变量 + (可选) | + 后续文本"。
-            为避免重影，textarea 在有 #指令 时使用 text-transparent，仅显示插入符。 */}
-        {(() => {
-          const parsed = parsedPrompt;
-          const overlayNeedsTailNewline = /\r?\n$/.test(inputValue);
-          if (!parsed && (hasMentionOverlay || hasSkillMentionOverlay)) {
-            // 无 # 指令时，仅做 @ 提示的淡绿色高亮（严格对齐：不添加任何额外字符/空格）
-            return (
-              <div ref={overlayRef} className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-                <div
-                  className={cn(
-                    "pl-8 sm:pl-10 pr-32 sm:pr-36 py-[10px] pb-10 whitespace-pre-wrap text-sm sm:text-base tabular-nums",
-                    // 关键：当文本以换行结尾时，pre-wrap 往往不渲染“最后的空行高度”，
-                    // 用伪元素仅在该场景补一个换行（不改原文、不影响复制/发送）
-                    overlayNeedsTailNewline ? "after:content-['\\A'] after:whitespace-pre" : ""
-                  )}
-                  style={{
-                    fontFamily: overlayFont || undefined,
-                    fontSize: overlayFontSize || undefined,
-                    lineHeight: overlayLineHeight || undefined,
-                    letterSpacing: 'normal',
-                    wordBreak: 'break-word',
-                    transform: `translateY(-${textareaScroll}px)`,
-                  }}
-                >
-                  {renderInlineReferencesForOverlay(inputValue)}
-                </div>
-              </div>
-            );
-          }
-          if (!parsed) return null;
-          const { leadingSpace, token, prefixRaw, hasDelimiter, postRaw, delimiterRaw } = parsed;
-          const prefixText = `#${token}${prefixRaw}${hasDelimiter ? delimiterRaw : ''}`;
-          return (
-            <div ref={overlayRef} className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-              <div
-                className={cn(
-                  "pl-8 sm:pl-10 pr-32 sm:pr-36 py-[10px] pb-10 whitespace-pre-wrap text-sm sm:text-base tabular-nums",
-                  overlayNeedsTailNewline ? "after:content-['\\A'] after:whitespace-pre" : ""
-                )}
-                style={{
-                  fontFamily: overlayFont || undefined,
-                  fontSize: overlayFontSize || undefined,
-                  lineHeight: overlayLineHeight || undefined,
-                  letterSpacing: 'normal',
-                  wordBreak: 'break-word',
-                  transform: `translateY(-${textareaScroll}px)`,
-                }}
-              >
-                {/* 保留前导空格 */}
-                {leadingSpace}
-                {/* 高亮整段 #token + 变量 + 可选" | "，保持与原文本完全一致，避免光标错位 */}
-                <span className="bg-amber-100/90 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200" style={{ fontFeatureSettings: '"liga" 0, "clig" 0', fontFamily: overlayFont || undefined, fontSize: overlayFontSize || undefined, lineHeight: overlayLineHeight || undefined, display: 'inline', boxShadow: '0 0 0 3px rgba(251, 191, 36, 0.2)', borderRadius: '2px' }}>{prefixText}</span>
-                {/* 竖线后的普通文本按原样展示（不高亮）*/}
-                {hasDelimiter && postRaw ? <>{renderInlineReferencesForOverlay(postRaw)}</> : null}
-              </div>
+        {showOverlay && (
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+            <div
+              data-composer-overlay
+              ref={overlayRef}
+              className={cn(
+                composerTextLayout,
+                /\r?\n$/.test(inputValue) &&
+                  "after:content-['\\A'] after:whitespace-pre",
+              )}
+            >
+              {parsedPrompt ? (
+                <>
+                  {parsedPrompt.leadingSpace}
+                  <span className="rounded-sm bg-amber-100/90 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200" style={{ boxShadow: '0 0 0 3px rgba(251, 191, 36, 0.2)' }}>
+                    {inputValue.slice(parsedPrompt.leadingSpace.length, inputValue.length - parsedPrompt.postRaw.length)}
+                  </span>
+                  {renderInlineReferencesForOverlay(parsedPrompt.postRaw)}
+                </>
+              ) : renderInlineReferencesForOverlay(inputValue)}
             </div>
-          );
-        })()}
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           value={inputValue}
+          data-highlighted={showOverlay || undefined}
+          onScroll={alignOverlay}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={(e) => {
+            setComposing(false);
+            setComposerSelection({ text: e.currentTarget.value, caret: e.currentTarget.selectionStart });
+          }}
+          onBlur={() => setComposing(false)}
           onChange={(e) => {
             const { value: text, selectionStart: caret } = e.currentTarget;
+            // A dismissed keyboard can omit compositionend. The next committed
+            // input must still restore highlighting and panel matching.
+            if (composing && (e.nativeEvent as InputEvent).isComposing === false) setComposing(false);
             setInputValue(text);
             setComposerSelection({ text, caret });
           }}
@@ -1218,8 +1208,9 @@ export function ChatInput({
           enterKeyHint={android ? "enter" : undefined}
           placeholder={t(disabled ? 'chatComposer.chooseModelFirst' : 'chatComposer.sendMessage')}
           className={cn(
-            "relative z-[1] w-full pl-8 sm:pl-10 pr-20 sm:pr-24 pt-2.5 pb-9 resize-none rounded-lg border-0 bg-transparent focus:outline-none transition-colors text-sm sm:text-base placeholder:text-[13px] placeholder:text-slate-400 dark:placeholder:text-slate-500",
-            (parsedPrompt || hasMentionOverlay || hasSkillMentionOverlay) ? "text-transparent caret-slate-900 dark:caret-slate-100 tabular-nums [&::selection]:bg-blue-200/30 dark:[&::selection]:bg-blue-800/30 [&::selection]:text-transparent" : "text-slate-900 dark:text-slate-100 tabular-nums"
+            composerTextLayout,
+            "relative z-[1] w-full resize-none rounded-lg border-0 bg-transparent focus:outline-none transition-colors duration-0 placeholder:text-[13px] placeholder:text-slate-400 dark:placeholder:text-slate-500",
+            showOverlay ? "text-transparent caret-slate-900 dark:caret-slate-100 [&::selection]:bg-blue-200/30 dark:[&::selection]:bg-blue-800/30 [&::selection]:text-transparent" : "text-slate-900 dark:text-slate-100"
           )}
           rows={1}
           disabled={disabled || isParsingDocument}
@@ -1227,6 +1218,7 @@ export function ChatInput({
         {composerQuery?.trigger === '@' && (
           <McpMentionPanel
             key={workspaceDirectory}
+            showMcp={!android}
             anchorRef={textareaRef}
             filterQuery={composerQuery.query}
             workspaceDirectory={workspaceDirectory}
@@ -1296,19 +1288,20 @@ export function ChatInput({
             disabled={disabled || effectiveLoading}
           />
 
-          {/* MCP 服务器 */}
-          <McpQuickToggle
-            onInsertMention={(name) => {
-              const el = textareaRef.current;
-              if (!el) return;
-              const start = el.selectionStart || 0;
-              const end = el.selectionEnd || 0;
-              const mention = `@${name} `;
-              const next = inputValue.slice(0, start) + mention + inputValue.slice(end);
-              setInputValue(next);
-              setTimeout(() => { el.selectionStart = el.selectionEnd = start + mention.length; el.focus(); }, 0);
-            }}
-          />
+          {/* MCP servers are not exposed on Android yet. */}
+          {!android && (
+            <McpQuickToggle
+              onInsertMention={(name) => {
+                const el = textareaRef.current;
+                if (!el) return;
+                const start = el.selectionStart || 0;
+                const end = el.selectionEnd || 0;
+                const mention = `@${name} `;
+                const next = inputValue.slice(0, start) + mention + inputValue.slice(end);
+                setComposerText(next, start + mention.length);
+              }}
+            />
+          )}
 
           {/* 输入框齿轮按钮已移除：会话参数入口迁移到右上角三点菜单 */}
 
@@ -1335,6 +1328,14 @@ export function ChatInput({
           )}
         </div>
         <div className={cn("absolute right-2 sm:right-3 z-[2] flex items-center gap-1.5 sm:gap-2", android ? "bottom-1" : "bottom-2.5")} data-composer-send>
+            {currentConvId && (
+              <ContextCompressionButton
+                conversationId={currentConvId}
+                providerName={providerName}
+                modelId={modelId}
+                disabled={disabled}
+              />
+            )}
             {tokenCount > 0 && (
               <span className="text-[10px] text-slate-400 dark:text-slate-500 mr-1 select-none font-mono tabular-nums hidden sm:inline">
                 T:{tokenCount}

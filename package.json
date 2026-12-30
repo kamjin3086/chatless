@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "next dev --turbopack",
+    "dev": "next dev --turbopack --port 3000",
     "build": "cross-env NODE_ENV=production NODE_OPTIONS=\"--max_old_space_size=8192 --max_semi_space_size=256\" next build",
     "start": "next start",
     "lint": "next lint --dir src --fix",
@@ -35,6 +35,7 @@
     "version:set": "node scripts/set-version.mjs",
     "tag:repush": "node scripts/repushtag.mjs",
     "release": "pnpm typecheck && node scripts/release.mjs",
+    "android:release": "node scripts/android-release.mjs",
     "check:pr-title": "node scripts/check-pr-title.mjs",
     "check:comments": "node scripts/comment-symbols.mjs",
     "check:docs-symbols": "node scripts/doc-symbols.mjs",

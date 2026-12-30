@@ -203,7 +203,7 @@ describe('tool execution deadline (design B)', () => {
     expect(hints).toMatch(/do not replay/i);
   });
 
-  it('retries a timed-out read within the maxToolRetries budget, then reports a known failure', async () => {
+  it('never replays a timed-out read: one dispatch, one failure receipt', async () => {
     mocks.maxToolRetries = 2;
     const execute = neverSettling();
     const pipeline = new ToolExecutionPipeline({
@@ -216,14 +216,16 @@ describe('tool execution deadline (design B)', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     const result = (await running) as any;
 
-    // 1 attempt + 2 retries from maxToolRetries; a read has no hidden
-    // side effect, so the exhausted outcome stays a known failure.
-    expect(execute).toHaveBeenCalledTimes(3);
+    // The framework no longer retries tool calls itself. A read that times
+    // out is dispatched once, reported once to the model as a known failure,
+    // and the model - not the runtime - decides whether to try again.
+    expect(execute).toHaveBeenCalledTimes(1);
     expect(result.resultStatus).toBe('failed');
-    expect(result.attempts).toBe(3);
+    expect(result.attempts).toBe(1);
+    expect(result.maxRetries).toBe(0);
   });
 
-  it('does not retry a timed-out read when maxToolRetries is 0', async () => {
+  it('ignores the retired maxToolRetries setting and still dispatches exactly once', async () => {
     mocks.maxToolRetries = 0;
     const execute = neverSettling();
     const pipeline = new ToolExecutionPipeline({

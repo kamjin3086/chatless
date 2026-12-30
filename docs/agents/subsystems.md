@@ -149,23 +149,100 @@ remembering:
   `src/lib/llm/outputBudget.ts`. The one protocol that requires the field is Anthropic:
   `AnthropicProvider` fills its own floor (window/8, clamped to 1024-8192, otherwise the
   manual default) and does not pretend that was a user setting.
-- **`contextWindowTokens` only decides whether history gets compacted.** An unknown window
-  means no compaction and no blocked send - `ContextWindowManager`
-  (`src/lib/mcp/pipeline/context/ContextWindowManager.ts`) returns the history as-is - and the
-  server decides whether the request fits. The window comes from the
-  provider's reported value or the user's manual entry, whichever is smaller.
+- **The context window controls local input budgeting**, not a provider output knob. The
+  effective window is the smaller of the reported and user-set limits when both are known.
+  Without a known window, history compaction is skipped; result envelopes still have a
+  size ceiling. Usage here is a local estimate, not provider billing data.
 
-Compaction itself, in order: `AgentRunControlPlane.assembleRoundMessages` estimates before
-each model round and compacts only when the window is known, the estimate passes 80 % of the
-budget, and a `user` boundary exists. The summary is a separate low-priority LLM call, written
-to a run checkpoint (`kind: context_summary`, `src/lib/mcp/agentLoop/AgentRunEventStore.ts`)
-and reused - within a round when the prefix fingerprint matches, across rounds from a
-per-conversation in-process cache that summarizes only the new stretch. Any failure keeps the
-original history and fails the round; a lost constraint is never quietly accepted.
+Before each round, `AgentRunControlPlane.assembleRoundMessages` in
+`src/lib/mcp/agentLoop/AgentRunControlPlane.ts` applies the window budget after safety margin,
+output reserve, prefix and tool schemas. Automatic summarization defaults to 80% of this
+budget; a manual request can force a cut. Keep complete units, including matched tool
+rounds, not just user boundaries. Disabling automatic summarization does not disable reuse
+of a validated checkpoint. Summary generation is a separate low-priority model call.
+Run checkpoints (`kind: context_summary`) are persisted via
+`src/lib/mcp/agentLoop/AgentRunEventStore.ts`; the conversation cache is process-local.
+A matching fingerprint protects the raw prefix from reprocessing, **not** the wording of
+the summary: an incremental update can rewrite the old summary. If a background rewrite
+fails and the intact projection fits, it can be deferred, including reuse of an old checkpoint
+without a new compaction callback. Over-budget history cannot use that fallback.
+
 `src/components/chat/ContextCompactionNotice.tsx` marks the rounds that used a summary
 (`chatUi.compaction.summary`); that notice lives in `src/store/contextCompactionStore.ts`, which
 holds at most 50 conversation ids (`MAX_NOTICES`) - older markers age out on their own, so an old
 round stops showing the notice without anything being deleted.
+
+## Lost tool results, incorrect success, or repeated attachment reads
+
+Start with the [pre-fix evidence and follow-up tests](../acceptance/ledger-and-recovery-audit.md).
+Inspect the assembled request in a synthetic fixture, not only the UI card or saved event.
+Desktop and Android share this path. A browser-only run bypasses Tauri offload.
+
+| Symptom | Trace and invariant |
+|---|---|
+| Failed tool looks successful | `src/lib/mcp/agentLoop/AgentLoopRunner.ts` determines execution failure before storage and records it alongside the stored result. `src/lib/mcp/toolResultAttachments.ts` returns `stored` for persistence and `resultStatus` for execution. A legacy attachment's `ok: true` proves neither execution nor task completion. Check both model projections and the separate regeneration digest; uncertainty is not permission to retry. |
+| ID gone after compaction | Follow the successful write and index insert → runner-issued `resultAttachmentId` → `src/lib/mcp/pipeline/context/taskLedger.ts` → `src/lib/mcp/pipeline/context/runTaskLedger.ts`. Only the newest four handles are retained, separately from the last twelve calls. No preview bodies, model-authored IDs or arbitrary tool payload IDs. Old events without provenance are not backfilled. |
+| ID visible but read denied | `src/lib/mcp/pipeline/adapters/ToolResultAdapter.ts` supplies the conversation and current run. The recursive query in `readToolResultAttachment` requires the same conversation and an attachment owned by this run or an ancestor. A handle is not a grant. Check lineage and deletion before investigating file cleanup; never broaden the query to the entire conversation. |
+| Reading a page creates another attachment or skips text | `src/lib/mcp/pipeline/context/resultEnvelope.ts` fits the serialized page to 16,000 UTF-16 code units **including** metadata and JSON escaping. Model projection fits the encoded message again. Follow the **displayed** `nextOffset`, not the requested limit or byte count. If shortened, the page is incomplete. Never split a surrogate pair. |
+| Preview still overflows | `resultWireBudget` in `src/lib/mcp/pipeline/context/ContextWindowManager.ts` targets 40% of variable input for a batch of result envelopes. `src/lib/mcp/pipeline/context/ConversationEventLog.ts` shares it among outstanding calls with a 512-character floor. This is not a guarantee for huge arguments, many calls or arbitrary inline results. Inspect both tool-role and text-wrapper requests. |
+
+The ledger is historical user-role data between the summary and intact tail, never system
+policy or part of the shared checkpoint. Only explicit continuation inherits its bounded
+facts. Queued input is not a correction until delivered. Model notes are advisory. The
+note fits the smallest of 1,536 estimated tokens, 12% of input budget and remaining space;
+handles can be dropped under pressure. Check a deferred rewrite as well as a fresh summary.
+Do not add a model call to reconstruct missing handles.
+
+**Offline regression check** (no live model needed):
+
+```sh
+pnpm exec vitest run docs/acceptance/attachment-continuity.audit.test.ts \
+  src/lib/mcp/__tests__/toolResultAttachments.test.ts \
+  src/lib/mcp/__tests__/toolResultRecovery.audit.test.ts \
+  src/lib/mcp/pipeline/context/__tests__/taskLedger.test.ts \
+  src/lib/mcp/agentLoop/__tests__/taskLedgerRoundTrip.test.ts \
+  src/lib/mcp/agentLoop/__tests__/AgentLoopRunner.test.ts \
+  src/lib/mcp/nativeTools/__tests__/mobileToolSet.test.ts
+```
+
+### Open performance follow-up: whole-file reads (P2)
+
+Each authorized page calls `readTextFile` before slicing. Only explicit attachment reads
+pay this cost, not every turn, offload or summary. The reader defaults to 8,000 UTF-16
+units and clamps requested lengths to 1,000–16,000 before envelope fitting. For a file
+of B bytes and k pages read, roughly k × B bytes are read and decoded across calls,
+not necessarily fetched from disk
+or resident simultaneously. A page limit bounds the response, not peak working memory.
+
+Before replacing the reader, compare first, middle and repeated pages of synthetic ASCII,
+CJK and emoji files on desktop and Android. Measure latency, bytes transferred and peak
+memory without logging content. Escalate on reproducible stalls, timeouts or memory kills.
+
+**Preferred path (B, not implemented): native range reads with a sparse position index.**
+Keep `tool_result__read` and its UTF-16 cursor contract. Seeking directly to that byte
+offset corrupts non-ASCII pages; scanning from zero repeats work, and caching whole files
+retains the very memory this change should save.
+
+1. **Index on write.** For large immutable attachments, record pairs of cumulative UTF-16
+   units and UTF-8 byte positions, starting at `(0, 0)`. Sample at character boundaries
+   roughly every 4,096 UTF-16 units (a starting point to benchmark, not a protocol constant).
+   Bind the versioned index to the attachment and its recorded content hash. Publish it
+   atomically; index failure must not invalidate a successfully stored result.
+2. **Read in Rust.** Retain the conversation and run-lineage check and app-data confinement.
+   Never accept a model-supplied filesystem path or widen permissions. Find the last indexed
+   position at or before the requested offset, seek there, decode forward to the correct
+   boundary and return only a bounded page. Handle UTF-8 sequences split across buffers,
+   surrogate pairs and EOF. Keep both envelope limits and derive `nextOffset` from the
+   text actually shown, not from bytes read ahead.
+3. **Migrate lazily.** For old files or missing, stale or malformed indexes, fall back to
+   the existing authorized reader and rebuild on demand. Do not rehash the full file on
+   every page. Retire indexes with their attachments, including interrupted writes and
+   deletion races. A missing or unauthorized attachment must never trigger a fallback read.
+4. **Accept against the old reader.** Compare random pages and complete reassembly on both
+   platforms, including escaped text, boundary emoji, legacy files and corrupt indexes.
+   Verify cross-run denial and deletion. For indexed reads near EOF, measure that bytes
+   decoded scale with the index interval plus page size, not total file size; check peak
+   memory and latency against the baseline before enabling the new path.
 
 ## Window and chrome
 

@@ -1,22 +1,15 @@
 'use client';
 
-/**
- * The phone's settings as one surface with a rail of icons on the left (#212 follow-up).
- *
- * A phone had one settings screen - the model list - reached from a gear that was really
- * "管理模型". Skills, and anything else that grows a surface of its own, cannot each take over
- * the whole screen with their own back button: the reader would be carrying a stack of screens
- * that are all "somewhere you go from the chat" and are not that.
- *
- * So one surface, one back, and a rail that says where you are. Icons carry it because two of
- * the three labels are two Chinese characters and a phone has the width for the icons more
- * reliably than for a text menu. The current entry carries the tonal pill behind its icon and the
- * sky ink on its label - the navigation-rail shape, and the same selection language the
- * conversation drawer uses - so it reads as a piece of the surface rather than a column of loose
- * icons next to a hairline.
- */
+// Navigation sits below the content on phones so long model IDs can use the full width.
 import React from 'react';
-import { ArrowLeft, Cpu, FileDown, Puzzle } from 'lucide-react';
+import {
+  ArrowLeft,
+  Cpu,
+  Globe,
+  Info,
+  Puzzle,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useTranslation } from '@/i18n/useTranslation';
 import type { TranslationKey } from '@/i18n/types';
 import { IconButton } from '@/components/ui/icon-button';
@@ -31,7 +24,9 @@ const AiModelSettings = dynamic(() =>
   ),
 );
 import { AndroidSkillsSection } from '@/components/settings/AndroidSkillsSection';
-import { AndroidLogsSection } from '@/components/settings/AndroidLogsSection';
+import { AndroidAboutSection } from '@/components/settings/AndroidAboutSection';
+import { AndroidRunSettingsSection } from '@/components/settings/AndroidRunSettingsSection';
+import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import type { AndroidSettingsSection } from '@/components/chat/androidChatNavigation';
 
 /**
@@ -47,8 +42,14 @@ export const ANDROID_SETTINGS_SECTIONS: readonly {
   labelKey: TranslationKey;
 }[] = [
   { id: 'models', icon: Cpu, labelKey: 'androidSettings.models' },
+  { id: 'webSearch', icon: Globe, labelKey: 'settings.nav.webSearch' },
   { id: 'skills', icon: Puzzle, labelKey: 'androidSettings.skills' },
-  { id: 'logs', icon: FileDown, labelKey: 'androidSettings.logs' },
+  {
+    id: 'agentRun',
+    icon: SlidersHorizontal,
+    labelKey: 'agentRunSettings.title',
+  },
+  { id: 'about', icon: Info, labelKey: 'androidSettings.about' },
 ];
 
 interface AndroidSettingsSurfaceProps {
@@ -57,6 +58,7 @@ interface AndroidSettingsSurfaceProps {
   onBack: () => void;
   /** The "add a provider" flow asked to land on the picker, not on the list. */
   addProvider: boolean;
+  onOpenConversation?: () => void;
 }
 
 export function AndroidSettingsSurface({
@@ -64,6 +66,7 @@ export function AndroidSettingsSurface({
   onSection,
   onBack,
   addProvider,
+  onOpenConversation,
 }: AndroidSettingsSurfaceProps) {
   const t = useTranslation();
   return (
@@ -79,10 +82,11 @@ export function AndroidSettingsSurface({
           {t('androidSettings.title')}
         </h1>
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <nav
+          data-settings-tabs
           aria-label={t('androidSettings.title')}
-          className="flex w-[4.5rem] shrink-0 flex-col gap-2 border-r border-slate-200/70 bg-slate-100/60 px-1.5 pt-3 dark:border-white/[0.06] dark:bg-white/[0.03]"
+          className="order-last flex shrink-0 items-stretch overflow-x-auto border-t border-slate-200/70 bg-slate-50 pb-[env(safe-area-inset-bottom)] dark:border-white/[0.06] dark:bg-slate-950"
         >
           {ANDROID_SETTINGS_SECTIONS.map((item) => {
             const active = item.id === section;
@@ -93,7 +97,7 @@ export function AndroidSettingsSurface({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onSection(item.id)}
                 className={cn(
-                  'group flex min-h-16 w-full flex-col items-center justify-center gap-1.5 rounded-2xl py-2 text-[11px] leading-tight transition-colors',
+                  'group flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-xs [overflow-wrap:anywhere] leading-tight transition-colors',
                   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400',
                   active
                     ? 'font-medium text-sky-700 dark:text-sky-200'
@@ -102,24 +106,36 @@ export function AndroidSettingsSurface({
               >
                 <span
                   className={cn(
-                    'flex size-11 items-center justify-center rounded-full transition-colors',
+                    'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
                     active
                       ? 'bg-sky-600/12 dark:bg-sky-400/15'
                       : 'group-hover:bg-slate-500/[0.07] group-active:bg-slate-500/[0.12] dark:group-hover:bg-white/[0.06] dark:group-active:bg-white/[0.1]',
                   )}
                 >
-                  <item.icon className="size-[22px]" aria-hidden />
+                  <item.icon className="size-5" aria-hidden />
                 </span>
                 <span>{t(item.labelKey)}</span>
               </button>
             );
           })}
         </nav>
-        <div className="min-h-0 flex-1 overflow-auto">
-          {section === 'skills' ? (
+        <div
+          key={section}
+          className={cn(
+            'min-h-0 min-w-0 flex-1 bg-slate-50/80 dark:bg-slate-950/40',
+            section === 'models' ? 'overflow-hidden' : 'overflow-y-auto',
+          )}
+        >
+          {section === 'webSearch' ? (
+            <WebSearchSettings compact />
+          ) : section === 'skills' ? (
             <AndroidSkillsSection />
-          ) : section === 'logs' ? (
-            <AndroidLogsSection />
+          ) : section === 'agentRun' ? (
+            <AndroidRunSettingsSection
+              onOpenConversation={onOpenConversation}
+            />
+          ) : section === 'about' ? (
+            <AndroidAboutSection />
           ) : (
             <AiModelSettings compact startWithProviderPicker={addProvider} />
           )}

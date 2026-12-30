@@ -25,6 +25,18 @@ vi.mock('sonner', async (importOriginal) => {
   };
 });
 
+it('enables four-direction swipe-to-dismiss and an accessible close button', () => {
+  renderToStaticMarkup(createElement(Toaster));
+
+  const props = renderSonner.mock.calls.at(-1)?.[0];
+  if (!props) throw new Error('Toaster was not rendered');
+
+  // Android 上左/右滑关闭是主诉修复；纵向手势保留以不回归现有交互。
+  expect(props.swipeDirections).toEqual(['top', 'bottom', 'left', 'right']);
+  // closeButton 未显式开启时 sonner 默认 false，长时长错误 toast 在触摸端无关闭途径。
+  expect(props.closeButton).toBe(true);
+});
+
 it.each([
   [
     'en',

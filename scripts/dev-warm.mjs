@@ -15,7 +15,11 @@ import { spawn } from 'node:child_process';
 const PORT = process.env.PORT || 3000;
 const WARM_ROUTES = ['/', '/chat'];
 
-const child = spawn('pnpm exec next dev --turbopack', [], { stdio: 'inherit', shell: true });
+// An explicit port prevents a second Next process from falling back to 3001
+// and overwriting the first server's chunks in the shared dist directory.
+const child = spawn('pnpm exec next dev --turbopack', [], {
+  stdio: 'inherit', shell: true, env: { ...process.env, PORT: String(PORT) },
+});
 child.on('exit', (code) => process.exit(code ?? 1));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => child.kill(signal));

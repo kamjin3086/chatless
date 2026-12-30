@@ -83,7 +83,8 @@ export function isRetryableDisconnect(error: unknown): boolean {
     )
   )
     return false;
-  return /\b50[234]\b|econn(reset|refused|aborted)|enotfound|etimedout|epipe|socket hang up|fetch failed|failed to fetch|network\s*error|network connection was lost|typeerror: terminated|connection (lost|reset|closed|refused|terminated|timeout)|(?:premature|unexpected) eof|stream (?:interrupted|disconnected|ended unexpectedly|ended before a completion marker)|error decoding response body|网络连接中断|连接重置/i.test(
+  // SSE_NETWORK_INTERRUPTED is emitted by src-tauri/src/lib/sse.rs; keep the aliases for older transports.
+  return /SSE_NETWORK_INTERRUPTED|SSE transport ended before the provider completed|\b50[234]\b|econn(reset|refused|aborted)|enotfound|etimedout|epipe|socket hang up|fetch failed|failed to fetch|network\s*error|network connection was lost|typeerror: terminated|connection (lost|reset|closed|refused|terminated|timeout)|(?:premature|unexpected) eof|stream (?:interrupted|disconnected|ended unexpectedly|ended before a completion marker)|error decoding response body|网络连接中断|连接重置/i.test(
     description,
   );
 }

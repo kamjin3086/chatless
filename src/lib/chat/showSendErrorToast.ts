@@ -8,10 +8,23 @@ export type SendErrorInfo = {
   description: string;
   isNetwork: boolean;
   openProviderSettings: boolean;
+  /**
+   * Whether the failure was placed in a bucket at all. Consumers that show this
+   * text somewhere else must be able to tell a recognised bucket from the last
+   * resort without comparing translated strings (a reworded translation must not
+   * silently change what counts as recognised).
+   */
+  recognized: boolean;
 };
 
+// Transport family: aligned with isRetryableDisconnect
+// (src/lib/mcp/agentLoop/runProgress.ts) so a dropped stream classifies here
+// exactly where the retry logic recognises it. SSE_NETWORK_INTERRUPTED is
+// emitted by src-tauri/src/lib/sse.rs; the turn-error card
+// (src/lib/chat/turnErrorText.ts) delegates to this classifier, so the toast
+// and the card cannot disagree about a transport failure.
 const NETWORK_RE =
-  /failed to fetch|networkerror|network error|enotfound|econnrefused|econnreset|etimedout|连接.*失败|连接被拒绝|无法连接|无法解析|网络|服务.*不可达|eventsource connection|sse error|os error 10060|10061|10054|bad gateway|service unavailable|gateway timeout/i;
+  /failed to fetch|fetch failed|networkerror|network error|network connection was lost|typeerror: terminated|enotfound|econnrefused|econnreset|econnaborted|etimedout|epipe|socket hang up|connection (?:lost|reset|closed|refused|terminated|timeout|interrupted)|(?:premature|unexpected)\s*eof|stream (?:interrupted|disconnected|ended unexpectedly|ended before a completion marker)|error decoding response body|SSE_NETWORK_INTERRUPTED|SSE transport ended before the provider completed|连接.*失败|连接被拒绝|无法连接|无法解析|网络|服务.*不可达|连接重置|eventsource connection|sse error|os error 10060|10061|10054|bad gateway|service unavailable|gateway timeout/i;
 
 function extractHttpStatus(text: string): number | null {
   const labeled = text.match(/\bHTTP\s+(\d{3})\b/i);
@@ -56,6 +69,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: t('chatSendError.noKey.description'),
       isNetwork: false,
       openProviderSettings: true,
+      recognized: true,
     };
   }
 
@@ -65,6 +79,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: t('chatSendError.unauthorized.description'),
       isNetwork: false,
       openProviderSettings: true,
+      recognized: true,
     };
   }
 
@@ -74,6 +89,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: t('chatSendError.endpoint.description'),
       isNetwork: false,
       openProviderSettings: true,
+      recognized: true,
     };
   }
 
@@ -83,6 +99,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: t('chatSendError.rateLimited.description'),
       isNetwork: false,
       openProviderSettings: false,
+      recognized: true,
     };
   }
 
@@ -92,6 +109,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: providerMessage || t('chatSendError.rejected.description'),
       isNetwork: false,
       openProviderSettings: false,
+      recognized: true,
     };
   }
 
@@ -101,6 +119,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
       description: t('chatSendError.unreachable.description'),
       isNetwork: true,
       openProviderSettings: true,
+      recognized: true,
     };
   }
 
@@ -109,6 +128,7 @@ export function formatSendError(error: unknown, locale: Locale): SendErrorInfo {
     description: t('chatSendError.generic.description'),
     isNetwork: false,
     openProviderSettings: true,
+    recognized: false,
   };
 }
 

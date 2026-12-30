@@ -140,10 +140,12 @@ const renderList = (
   modelsForDisplay: ModelMetadata[] = [model],
   modelSearch = '',
   currentProvider = provider,
+  compact = false,
 ) =>
   renderToStaticMarkup(
     createElement(ProviderModelList, {
       provider: currentProvider,
+      compact,
       modelsForDisplay,
       modelSearch,
       setModelSearch: noop,
@@ -164,12 +166,29 @@ beforeEach(() => {
 });
 
 describe('Provider model settings i18n', () => {
+  it('offers a direct refresh for an empty mobile gateway without requiring a key', () => {
+    const gateway: ProviderWithStatus = {
+      ...provider,
+      name: 'homelab',
+      api_base_url: 'http://10.126.126.2/v1',
+      requiresApiKey: false,
+      configStatus: undefined,
+      displayStatus: 'CONNECTED',
+    };
+    expect(renderList([], '', gateway, true)).toContain('立即更新');
+    expect(renderList([], '', gateway)).not.toContain('立即更新');
+    expect(renderList([], '', provider, true)).not.toContain('立即更新');
+    expect(renderList([model], 'unmatched', gateway, true)).not.toContain(
+      '立即更新',
+    );
+    state.locale = 'en';
+    expect(renderList([], '', gateway, true)).toContain('Refresh now');
+  });
   it.each([
     [
       'zh',
       '添加模型',
       '删除该行',
-      '仅显示支持视觉的模型',
       '未归类',
       '1 个模型',
       '重命名模型',
@@ -179,7 +198,6 @@ describe('Provider model settings i18n', () => {
       'en',
       'Add models',
       'Remove this row',
-      'Show only vision models',
       'Uncategorized',
       '1 model',
       'Rename model',
@@ -187,26 +205,10 @@ describe('Provider model settings i18n', () => {
     ],
   ] as const)(
     'renders manual add, list controls, and model actions in %s without translating IDs or exposing model API keys',
-    (
-      locale,
-      add,
-      removeRow,
-      vision,
-      uncategorized,
-      count,
-      rename,
-      deleteTitle,
-    ) => {
+    (locale, add, removeRow, uncategorized, count, rename, deleteTitle) => {
       state.locale = locale;
       const html = renderList();
-      for (const text of [
-        add,
-        vision,
-        uncategorized,
-        count,
-        rename,
-        deleteTitle,
-      ]) {
+      for (const text of [add, uncategorized, count, rename, deleteTitle]) {
         expect(html).toContain(text);
       }
       expect(html).toContain(`aria-label="${removeRow}"`);
@@ -350,27 +352,4 @@ describe('Provider model settings i18n', () => {
       '已为 2 个模型 设置策略，已跳过未匹配的 1 个模型',
     );
   });
-
-  it.each([
-    ['zh', '视觉能力', '跟随自动判断', '支持视觉（可发图片）', '不支持视觉'],
-    [
-      'en',
-      'Vision capability',
-      'Follow automatic detection',
-      'Supports vision (can send images)',
-      'No vision support',
-    ],
-  ] as const)(
-    'renders the vision capability override menu in %s',
-    (locale, capability, followAuto, canSendImages, noSupport) => {
-      state.locale = locale;
-      const html = renderList();
-      // The submenu trigger is an inlined text node; the three options are
-      // wrapped in the flex-1 span each DropdownMenuItem carries.
-      expect(html).toContain(capability);
-      expect(html).toContain(`>${followAuto}</span>`);
-      expect(html).toContain(`>${canSendImages}</span>`);
-      expect(html).toContain(`>${noSupport}</span>`);
-    },
-  );
 });

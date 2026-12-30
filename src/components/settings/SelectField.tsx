@@ -10,6 +10,7 @@ interface SelectFieldProps {
   description?: string;
   tooltip?: string;
   className?: string;
+  compact?: boolean;
 }
 
 /**
@@ -22,13 +23,14 @@ export function SelectField({
   onChange,
   tooltip,
   className,
+  compact = false,
 }: SelectFieldProps) {
   const id = useId();
   
   return (
-    <div className={cn("flex items-center justify-between gap-4", className)}>
+    <div className={cn("flex items-center justify-between gap-4", compact && "min-h-12 gap-3", className)}>
       <div className="flex items-center gap-1.5 min-w-0">
-        <label htmlFor={id} className="text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+        <label htmlFor={id} className={cn("text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap", compact && "text-sm")}>
           {label}
         </label>
         {tooltip && (
@@ -44,7 +46,7 @@ export function SelectField({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-7 px-2 text-xs border border-slate-200/60 dark:border-slate-700/40 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-slate-600 min-w-[120px]"
+        className={cn("h-7 px-2 text-xs border border-slate-200/60 dark:border-slate-700/40 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-slate-600 min-w-[120px]", compact && "h-11 min-w-0 max-w-[62%] px-3 text-base")}
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>

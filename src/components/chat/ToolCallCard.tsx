@@ -180,7 +180,9 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
         ? 'text-slate-400' 
         : status === 'success' 
           ? 'text-emerald-500' 
-          : 'text-red-500';
+          // Failures stay distinct by glyph, not by alarm color: muted gray keeps
+          // long tool lists readable on phones in both themes.
+          : 'text-slate-400 dark:text-slate-500';
 
   const statusLabel = t(STATUS_LABELS[status === 'running' ? status : isPendingAuth ? 'pending_auth' : status]);
 
@@ -203,6 +205,9 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
 
   // 是否有详情可展开
   const hasDetails = (args && Object.keys(args).length > 0) || resultPreview || errorMessage;
+  // Keyboard/AT reachability for the expand affordance; skipped when the row
+  // already carries real approval buttons (nested role=button is invalid).
+  const expandableByKeyboard = hasDetails && !isPendingAuth;
   const resultUnknown = String(errorMessage || '').includes('EXECUTION_UNKNOWN');
   const displayedError = React.useMemo(() => {
     if (errorMessage === USER_REJECTED_MESSAGE) return t('toolCall.userRejected');
@@ -227,6 +232,16 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
           "flex flex-wrap items-center gap-x-1.5 gap-y-1 py-0.5 rounded-md transition-colors",
           hasDetails && "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/30"
         )}
+        data-tool-preview
+        role={expandableByKeyboard ? 'button' : undefined}
+        tabIndex={expandableByKeyboard ? 0 : undefined}
+        aria-expanded={hasDetails ? expanded : undefined}
+        onKeyDown={expandableByKeyboard ? (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setExpanded((v) => !v);
+          }
+        } : undefined}
         onClick={() => hasDetails && setExpanded(!expanded)}
       >
         {/* 展开指示器 */}
@@ -247,16 +262,16 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
         </span>
 
         {/* 工具名称和摘要 */}
-        <div className="flex-1 min-w-[8rem] flex items-center gap-1 truncate">
+        <div data-tool-summary className={cn('flex-1 min-w-[8rem] flex items-center gap-1 truncate', status === 'error' && '!flex-nowrap')}>
           {(server === WEB_SEARCH_SERVER_NAME || server === 'web_search') && (
             <Globe className="w-3 h-3 text-blue-500 shrink-0" />
           )}
-          <span className="text-slate-600 dark:text-slate-300 shrink-0">
+          <span className="text-slate-600 dark:text-slate-300 max-w-[50%] truncate shrink-0" title={presentation.titleLine}>
             {presentation.titleLine}
           </span>
           {(presentation.detailLineShort || presentation.detailLineFull) && (
             <>
-              <span className="text-slate-500 dark:text-slate-400 truncate" title={presentation.detailLineFull}>
+              <span data-tool-detail className="text-slate-500 dark:text-slate-400 truncate" title={presentation.detailLineFull}>
                 {presentation.detailLineShort || presentation.detailLineFull}
               </span>
             </>
@@ -271,10 +286,10 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
             </span>
           )}
 
-          {/* 错误简要提示 */}
+          {/* 折叠行只显示一个本地化的简短状态；完整错误仅在展开后可见 */}
           {status === 'error' && !expanded && (
-            <span className="text-red-500 truncate ml-1">
-              {displayedError && displayedError.length > 30 ? displayedError.slice(0, 30) + '…' : displayedError}
+            <span data-tool-error aria-hidden className="ml-1 shrink-0 text-slate-500 dark:text-slate-400 truncate">
+              {t('toolCall.status.error')}
             </span>
           )}
         </div>
@@ -330,9 +345,10 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
 
       {/* 展开的详情区域 - 使用 CSS 过渡避免跳动 */}
       <div 
+        aria-hidden={!expanded}
         className={cn(
           "overflow-hidden transition-all duration-150 ease-out",
-          expanded && hasDetails ? "max-h-96 opacity-100" : "max-h-0 opacity-0"
+          expanded && hasDetails ? "max-h-96 overflow-y-auto opacity-100" : "max-h-0 opacity-0"
         )}
       >
         <div className="ml-6 mt-1 mb-1 pl-2 border-l border-slate-200/60 dark:border-slate-700/40 space-y-1 text-[11px]">
@@ -364,8 +380,8 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
                   {t('toolCall.resultUnknown')}
                 </div>
               )}
-              <div className="text-red-500/80 mb-0.5">{t('toolCall.error')}</div>
-              <div className="text-red-600 dark:text-red-400 bg-red-50/60 dark:bg-red-900/10 rounded-md p-1.5 whitespace-pre-wrap break-all text-[10px]">
+              <div className="text-slate-500 dark:text-slate-400 mb-0.5">{t('toolCall.error')}</div>
+              <div className="text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-white/5 rounded-md p-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs leading-relaxed">
                 {displayedError || t('toolCall.unknownError')}
               </div>
               {schemaHint && (

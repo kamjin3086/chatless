@@ -63,6 +63,7 @@ export function VersionedAssistantGroup({
         content={current.content}
         role={current.role}
         timestamp={new Date(current.created_at).toISOString()}
+        settledAt={current.updated_at}
         model={current.model}
         onEdit={() => onEditMessage(current.id, current.content)}
         onRetry={onRetryMessage ? (() => onRetryMessage(current.id)) : undefined}

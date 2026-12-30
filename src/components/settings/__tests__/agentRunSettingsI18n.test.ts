@@ -32,6 +32,7 @@ vi.mock('@/lib/mcp/agentLoop/runSettings', () => ({
     toolTimeoutMs: 1800000,
     autoCompact: true,
     compactThreshold: 80,
+    processFoldDelayMs: 1500,
   },
   getRunSettings: () =>
     Promise.resolve({
@@ -42,6 +43,7 @@ vi.mock('@/lib/mcp/agentLoop/runSettings', () => ({
       toolTimeoutMs: 1800000,
       autoCompact: true,
       compactThreshold: 80,
+      processFoldDelayMs: 1500,
     }),
   setRunSettings: vi.fn(),
   resetRunSettings: vi.fn(),
@@ -59,23 +61,31 @@ function render(locale: Locale) {
 it.each([
   {
     locale: 'zh' as Locale,
-    title: '智能体运行',
+    title: '运行设置',
     rounds: '工具轮次上限',
     reset: '恢复默认',
+    foldDelay: '自动折叠延迟',
   },
   {
     locale: 'en' as Locale,
-    title: 'Agent run',
+    title: 'Run settings',
     rounds: 'Max tool rounds',
     reset: 'Reset to defaults',
+    foldDelay: 'Auto-fold delay',
   },
 ])(
   '$locale renders the run settings section',
-  ({ locale, title, rounds, reset }) => {
+  ({ locale, title, rounds, reset, foldDelay }) => {
     const html = render(locale);
     expect(html).toContain(title);
     expect(html).toContain(rounds);
     expect(html).toContain(reset);
+    expect(html).toContain(foldDelay);
+    // The select renders with the default 1.5 s choice selected.
+    expect(html).toContain('value="1500"');
+    expect(html).toContain(
+      translate(locale, 'agentRunSettings.retryHint' as TranslationKey),
+    );
     expect(html).toContain('value="5"');
     expect(html).toContain('value="30"');
     // No unresolved key leaks into the rendered copy.
@@ -83,14 +93,19 @@ it.each([
   },
 );
 
-it('every agentRunSettings key resolves in both locales without placeholders', () => {
+it('every agentRunSettings key resolves in both locales without unresolved placeholders', () => {
   const keys = (Object.keys(dictionaries.zh) as TranslationKey[]).filter(
     (key) => key.startsWith('agentRunSettings.'),
   );
   expect(keys.length).toBeGreaterThan(0);
   for (const key of keys) {
-    expect(translate('zh', key)).not.toBe(key);
-    expect(translate('en', key)).not.toBe(key);
-    expect(translate('en', key)).not.toContain('{');
+    const zh = translate('zh', key);
+    const en = translate('en', key);
+    expect(zh).not.toBe(key);
+    expect(en).not.toBe(key);
+    // Parameterized keys (foldDelayOption's {seconds}) carry the placeholder
+    // in both locales on purpose; anything else must be final copy.
+    const parameterized = zh.includes('{') || en.includes('{');
+    if (!parameterized) expect(en).not.toContain('{');
   }
 });

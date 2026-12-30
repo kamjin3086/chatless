@@ -64,6 +64,7 @@ export const ThinkingBar = ({
       <div className="my-1">
         <button
           type="button"
+          data-reasoning-toggle
           onClick={() => hasContent && setIsExpanded(!isExpanded)}
           className={cn(
             "inline-flex items-center gap-1.5 max-w-full text-left text-xs text-blue-600/90 dark:text-blue-400/90",

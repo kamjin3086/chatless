@@ -20,7 +20,7 @@ import {
  * commits the parsed value on blur/Enter, and reverts the draft when the
  * value is unparseable or the save fails.
  */
-function RunSettingNumberField({
+export function RunSettingNumberField({
   id,
   label,
   value,
@@ -72,7 +72,51 @@ function RunSettingNumberField({
   );
 }
 
-export function AgentRunSettings() {
+/** The fold-delay choices shared by the PC and Android settings pages, so the two cannot drift. */
+export const FOLD_DELAY_OPTIONS_MS = [500, 1000, 1500, 2000, 2500, 3000];
+
+/**
+ * Select field for a run setting: mirrors RunSettingNumberField's row layout
+ * (label left, control right) and commits the chosen option immediately.
+ */
+export function RunSettingSelectField({
+  id,
+  label,
+  value,
+  options,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  options: { value: number; label: string }[];
+  onCommit: (next: number) => Promise<boolean>;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <label
+        htmlFor={id}
+        className="text-xs text-slate-700 dark:text-slate-300"
+      >
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => void onCommit(Number(e.target.value))}
+        className="h-7 w-28 px-2 text-xs border border-slate-200/60 dark:border-slate-700/40 rounded-md bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-300"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function useRunSettingsEditor() {
   const t = useTranslation();
   const [settings, setSettings] = useState<RunSettings>(DEFAULT_RUN_SETTINGS);
   const [saving, setSaving] = useState(false);
@@ -81,9 +125,7 @@ export function AgentRunSettings() {
     getRunSettings()
       .then(setSettings)
       .catch(() => toast.error(t('agentRunSettings.loadFailed')));
-    // Load once on mount; the runner reads its own settings at run start.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [t]);
 
   const commit = async (patch: Partial<RunSettings>): Promise<boolean> => {
     setSaving(true);
@@ -98,7 +140,7 @@ export function AgentRunSettings() {
     }
   };
 
-  const handleReset = async () => {
+  const reset = async () => {
     setSaving(true);
     try {
       await resetRunSettings();
@@ -110,6 +152,20 @@ export function AgentRunSettings() {
     }
   };
 
+  return { settings, saving, commit, reset };
+}
+
+export function AgentRunSettings({
+  showCompression = true,
+}: { showCompression?: boolean } = {}) {
+  const t = useTranslation();
+  const {
+    settings,
+    saving,
+    commit,
+    reset: handleReset,
+  } = useRunSettingsEditor();
+
   return (
     <SettingsCard>
       <SettingsSectionHeader
@@ -117,7 +173,11 @@ export function AgentRunSettings() {
         title={t('agentRunSettings.title')}
       />
       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        {t('agentRunSettings.description')}
+        {t(
+          showCompression
+            ? 'agentRunSettings.description'
+            : 'agentRunSettings.descriptionWithoutCompression',
+        )}
       </p>
       <div className="space-y-2 pt-1">
         <RunSettingNumberField
@@ -134,6 +194,9 @@ export function AgentRunSettings() {
           checked={settings.retryEnabled}
           onChange={(checked) => void commit({ retryEnabled: checked })}
         />
+        <p className="text-[10px] text-slate-400">
+          {t('agentRunSettings.retryHint')}
+        </p>
         <RunSettingNumberField
           id="agent-run-max-retries"
           label={t('agentRunSettings.maxRetries')}
@@ -154,19 +217,39 @@ export function AgentRunSettings() {
             commit({ toolTimeoutMs: Math.round(next * 60000) })
           }
         />
-        <ToggleSwitch
-          label={t('agentRunSettings.autoCompact')}
-          checked={settings.autoCompact}
-          onChange={(checked) => void commit({ autoCompact: checked })}
-        />
-        <RunSettingNumberField
-          id="agent-run-compact-threshold"
-          label={t('agentRunSettings.compactThreshold')}
-          value={settings.compactThreshold}
-          onCommit={(next) => commit({ compactThreshold: next })}
+        {showCompression && (
+          <>
+            <ToggleSwitch
+              label={t('agentRunSettings.autoCompact')}
+              checked={settings.autoCompact}
+              onChange={(checked) => void commit({ autoCompact: checked })}
+            />
+            <RunSettingNumberField
+              id="agent-run-compact-threshold"
+              label={t('agentRunSettings.compactThreshold')}
+              value={settings.compactThreshold}
+              onCommit={(next) => commit({ compactThreshold: next })}
+            />
+            <p className="text-[10px] text-slate-400">
+              {t('agentRunSettings.compactThresholdHint')}
+            </p>
+          </>
+        )}
+        <RunSettingSelectField
+          id="agent-run-fold-delay"
+          label={t('agentRunSettings.foldDelay')}
+          value={settings.processFoldDelayMs}
+          options={FOLD_DELAY_OPTIONS_MS.map((ms) => ({
+            value: ms,
+            label: t('agentRunSettings.foldDelayOption').replace(
+              '{seconds}',
+              String(ms / 1000),
+            ),
+          }))}
+          onCommit={(next) => commit({ processFoldDelayMs: next })}
         />
         <p className="text-[10px] text-slate-400">
-          {t('agentRunSettings.compactThresholdHint')}
+          {t('agentRunSettings.foldDelayHint')}
         </p>
         <div className="pt-1">
           <button

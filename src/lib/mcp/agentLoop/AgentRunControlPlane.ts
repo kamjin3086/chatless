@@ -4,7 +4,8 @@ import {
   type ConversationEvent,
   type RenderMode,
 } from '@/lib/mcp/pipeline/context/ConversationEventLog';
-import { ContextWindowManager, type ContextCheckpoint } from '@/lib/mcp/pipeline/context/ContextWindowManager';
+import { RunTaskLedger } from '@/lib/mcp/pipeline/context/runTaskLedger';
+import { ContextWindowManager, estimateTokens, resultWireBudget, type ContextCheckpoint } from '@/lib/mcp/pipeline/context/ContextWindowManager';
 import { setCompactionProgress } from './runProgress';
 import { AgentRunEventStore, type AgentRunStatus } from './AgentRunEventStore';
 import { enforceSingleLeadingSystem } from '@/lib/mcp/prompt/systemPlacement';
@@ -21,6 +22,24 @@ const contextWindowManager = new ContextWindowManager();
  */
 const conversationCheckpoints = new Map<string, ContextCheckpoint>();
 
+/**
+ * 会话级检查点的读写入口，供运行之外手动压缩（compactConversationNow）使用：
+ * 手动压缩没有自己的 runId，只能落在会话缓存上。与缓存本身同为进程内生命周期，
+ * 持久化需要按 run 之外的键改表结构，暂不做。
+ */
+export function loadConversationCheckpoint(
+  conversationId: string,
+): ContextCheckpoint | undefined {
+  return conversationCheckpoints.get(conversationId);
+}
+
+export function saveConversationCheckpoint(
+  conversationId: string,
+  checkpoint: ContextCheckpoint,
+): void {
+  conversationCheckpoints.set(conversationId, checkpoint);
+}
+
 /** Per-round overrides wired from run settings and manual controls. */
 export type AssembleRoundOptions = {
   /** Run cancellation: a stopped run must not start or continue a summary. */
@@ -35,7 +54,9 @@ export type AssembleRoundOptions = {
 
 export class AgentRunControlPlane {
   readonly eventLog = new ConversationEventLog();
+  private readonly ledger = new RunTaskLedger();
   private seq = 0;
+  private summaryDeferred = false;
   private cancelled = false;
   private writes: Promise<void> = Promise.resolve();
   private checkpoint: ContextCheckpoint | undefined = undefined;
@@ -119,8 +140,8 @@ export class AgentRunControlPlane {
     });
   }
 
-  buildLlmMessages(baseHistory: LlmMessage[], renderMode: RenderMode = 'text_wrapper'): LlmMessage[] {
-    const projected = this.eventLog.renderForModel(renderMode);
+  buildLlmMessages(baseHistory: LlmMessage[], renderMode: RenderMode = 'text_wrapper', resultBudget?: number): LlmMessage[] {
+    const projected = this.eventLog.renderForModel(renderMode, resultBudget);
     if (projected.length === 0) return baseHistory;
     // Repeated user text can be an intentional correction or repeated request.
     // The caller owns the boundary between base history and this run's events.
@@ -138,21 +159,44 @@ export class AgentRunControlPlane {
       provider: string;
       model: string;
       contextWindowTokens?: number;
+      assistantChars?: number;
       reserveOutputTokens?: number;
       tools?: unknown;
+      /** Per-history-message tool files, index-aligned with the base history
+       *  (excluding the current input); compaction takes the covered prefix. */
+      historyFiles?: readonly (readonly string[])[];
     },
     options?: AssembleRoundOptions,
   ): Promise<LlmMessage[]> {
-    const variable = this.buildLlmMessages(params.baseHistory, params.renderMode);
+    const variable = this.buildLlmMessages(params.baseHistory, params.renderMode, params.contextWindowTokens ? resultWireBudget(params) : undefined);
+    let currentBudget = 0;
+    let newSummary: string | undefined;
+    const publishUsage = (used: number, budget: number) => {
+      if (params.contextWindowTokens) useContextCompactionStore.getState().setUsage(this.assistantMessageId, {
+        used, budget, provider: params.provider, model: params.model, window: params.contextWindowTokens,
+        assistantChars: params.assistantChars ?? 0,
+      });
+    };
     const compactedVariable = await contextWindowManager.compact(variable, {
       provider: params.provider, model: params.model,
       contextWindowTokens: params.contextWindowTokens,
       reserveOutputTokens: params.reserveOutputTokens,
       prefixMessages: params.prefixMessages, tools: params.tools,
+      historyFiles: params.historyFiles,
       allowSummarize: true,
       signal: options?.signal,
       autoCompact: options?.autoCompact,
-      compactThreshold: options?.compactThreshold,
+      // After a failed background summary keep the run moving, rather than
+      // retrying the summary at every tool boundary while the input still fits.
+      compactThreshold: this.summaryDeferred ? 100 : options?.compactThreshold,
+      onUsage: (used, budget) => {
+        currentBudget = budget;
+        publishUsage(used, budget);
+      },
+      onDeferred: () => {
+        this.summaryDeferred = true;
+        setCompactionProgress(this.assistantMessageId, 'compactFailed');
+      },
       forceCompact: options?.forceCompact,
       onCompactionStart: () => setCompactionProgress(this.assistantMessageId, 'compacting'),
       // 本 run 的检查点优先；没有就用会话上一次的，实现跨轮续写。
@@ -164,10 +208,12 @@ export class AgentRunControlPlane {
         if (typeof saveCheckpoint === 'function') {
           await saveCheckpoint.call(AgentRunEventStore, this.runId, checkpoint);
         }
+        this.summaryDeferred = false;
         this.checkpoint = checkpoint;
         conversationCheckpoints.set(this.conversationId, checkpoint);
       },
       onCompacted: (info) => {
+        if (!info.reused && info.coveredMessages > params.baseHistory.length) newSummary = info.summary;
         try {
           useContextCompactionStore.getState().setNotice({
             messageId: this.assistantMessageId,
@@ -185,11 +231,16 @@ export class AgentRunControlPlane {
       if (!options?.signal?.aborted) setCompactionProgress(this.assistantMessageId, 'compactFailed');
       throw error;
     }).finally(() => setCompactionProgress(this.assistantMessageId));
-    if (options?.forceCompact && compactedVariable === variable) {
+    if (options?.forceCompact && compactedVariable === variable && !this.summaryDeferred) {
       setCompactionProgress(this.assistantMessageId, 'compactSkipped');
     }
-    // One leading system message, whatever the individual builders produced.
-    return enforceSingleLeadingSystem([...params.prefixMessages, ...compactedVariable]);
+    // A deferred rewrite can still return a validated previous checkpoint
+    // without firing onCompacted. Raw histories are returned by identity.
+    const projected = compactedVariable !== variable && currentBudget > 0
+      ? this.ledger.attach(compactedVariable, this.eventLog.snapshot(), currentBudget, newSummary)
+      : compactedVariable;
+    if (projected !== compactedVariable) publishUsage(estimateTokens(projected), currentBudget);
+    return enforceSingleLeadingSystem([...params.prefixMessages, ...projected]);
   }
 
   isCancelled(): boolean {

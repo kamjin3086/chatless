@@ -90,6 +90,42 @@ describe('creating a conversation', () => {
     expect(db.createConversation).not.toHaveBeenCalled();
   });
 
+  it('keeps an empty chat with different choices and reuses the new one on repeated taps', async () => {
+    const { specializedStorage } = await import('@/lib/storage');
+    const { ModelParametersService } = await import('@/lib/model-parameters');
+    const model = vi.spyOn(specializedStorage.models, 'getDefaultModelPair').mockResolvedValue({provider:'Local', modelId:'starred'});
+    const level = vi.spyOn(specializedStorage.models, 'getDefaultThinkingLevel').mockResolvedValue('high');
+    const sessions = new Map<string, unknown>();
+    const save = vi.spyOn(specializedStorage.models, 'setSessionParameters').mockImplementation(async (id, params) => { sessions.set(id, params); return true; });
+    const read = vi.spyOn(specializedStorage.models, 'getSessionParameters').mockImplementation(async id => sessions.get(id) ?? null);
+    try {
+      useChatStore.setState({ conversations: [conversation('previous')] });
+      withMessages();
+      const create = useChatStore.getState().createConversation;
+      const id = await create('New', 'default-model');
+      expect(id).not.toBe('previous');
+      expect(db.createConversation).toHaveBeenCalledWith(expect.objectContaining({model_id:'starred', model_provider:'Local'}));
+      expect(await ModelParametersService.getSessionParameters(id)).toEqual({ enableThinkingLevel: true, thinkingLevel: 'high' });
+      expect(await create('New','default-model')).toBe(id);
+      expect(await create('New','default-model', undefined, undefined, { enableThinkingLevel: true, thinkingLevel: 'high' })).toBe(id);
+      level.mockResolvedValue('low');
+      expect(await create('New','default-model')).not.toBe(id);
+      expect((await ModelParametersService.getSessionParameters(id))?.thinkingLevel).toBe('high');
+    } finally {
+      for (const spy of [model, level, save, read]) spy.mockRestore();
+    }
+  });
+
+  it('reuses an empty chat when the initial session draft is an empty object', async () => {
+    useChatStore.setState({ conversations: [conversation('previous')] });
+    withMessages();
+    const id = await useChatStore
+      .getState()
+      .createConversation('New', 'default-model', undefined, undefined, {});
+    expect(id).toBe('previous');
+    expect(db.createConversation).not.toHaveBeenCalled();
+  });
+
   it('creates a conversation when nothing is blank', async () => {
     useChatStore.setState({ conversations: [conversation('a')], currentConversationId: 'a' } as never);
     withMessages('a');

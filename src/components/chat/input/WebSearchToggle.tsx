@@ -17,6 +17,7 @@ import type { TranslationKey } from '@/i18n/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { useWebSearchStore, type SearchProvider } from "@/store/webSearchStore";
 import { useRouter } from "next/navigation";
+import { useAndroidChatNavigation } from '@/components/chat/androidChatNavigation';
 import {
   ActionPanel,
   ActionPanelTrigger,
@@ -43,6 +44,8 @@ export function WebSearchToggle({
   const [open, setOpen] = useState(false);
   const webSearch = useWebSearchStore();
   const router = useRouter();
+  const androidNavigation = useAndroidChatNavigation();
+  const android = Boolean(androidNavigation);
 
   const configured = providerConfiguredMap({
     apiKeyGoogle: webSearch.apiKeyGoogle,
@@ -67,6 +70,10 @@ export function WebSearchToggle({
 
   const handleGoToSettings = () => {
     setOpen(false);
+    if (androidNavigation) {
+      androidNavigation.openSettings('webSearch');
+      return;
+    }
     router.push("/settings?tab=webSearch");
   };
 
@@ -157,7 +164,10 @@ export function WebSearchToggle({
         <ActionPanelFooter>
           <button
             onClick={handleGoToSettings}
-            className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
+            className={cn(
+              "inline-flex items-center gap-1.5 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors",
+              android ? "min-h-11 w-full text-sm" : "text-[11px]",
+            )}
           >
             <Settings className="w-3.5 h-3.5" />
             {t('chatComposer.configureSearchKeys')}

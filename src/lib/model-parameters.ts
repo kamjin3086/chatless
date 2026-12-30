@@ -286,6 +286,18 @@ async function readStoredParameterBag(args: {
   });
 }
 
+export const MODEL_PARAMETERS_CHANGED_EVENT =
+  'chatless:model-parameters-changed';
+
+function notifyModelParametersChanged(): void {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.dispatchEvent === 'function'
+  ) {
+    window.dispatchEvent(new Event(MODEL_PARAMETERS_CHANGED_EVENT));
+  }
+}
+
 export class ModelParametersService {
   /**
    * 获取指定模型的参数配置
@@ -453,6 +465,7 @@ export class ModelParametersService {
         },
         parameters,
       });
+      notifyModelParametersChanged();
     } catch (error) {
       console.error('保存模型参数失败:', error);
       throw error;
@@ -482,6 +495,7 @@ export class ModelParametersService {
           );
         },
       );
+      notifyModelParametersChanged();
     } catch (error) {
       console.error('删除模型参数失败:', error);
       throw error;
@@ -833,6 +847,7 @@ export class ModelParametersService {
         },
         parameters,
       });
+      notifyModelParametersChanged();
     } catch (error) {
       console.error('保存会话参数失败:', error);
       throw error;
@@ -854,6 +869,7 @@ export class ModelParametersService {
           '删除会话参数',
         );
       });
+      notifyModelParametersChanged();
     } catch (error) {
       console.error('删除会话参数失败:', error);
       throw error;

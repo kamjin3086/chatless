@@ -34,6 +34,61 @@ impl AppState {
   }
 }
 
+// reqwest's Display often says only "error sending request". Preserve the
+// distinction between a dropped network and a permanent TLS/configuration error.
+fn is_transient_io(error: &(dyn std::error::Error + 'static)) -> bool {
+  use std::io::ErrorKind::*;
+  let mut cause = Some(error);
+  while let Some(current) = cause {
+    if let Some(io) = current.downcast_ref::<std::io::Error>() {
+      if matches!(io.kind(), ConnectionReset | ConnectionAborted | ConnectionRefused |
+          NetworkUnreachable | HostUnreachable | NetworkDown | TimedOut | BrokenPipe | UnexpectedEof) {
+        return true;
+      }
+    }
+    cause = current.source();
+  }
+  false
+}
+
+fn sse_transport_error(error: reqwest::Error) -> String {
+  if error.is_timeout() || is_transient_io(&error) {
+    return "SSE_NETWORK_INTERRUPTED: connection interrupted or timed out".to_string();
+  }
+  error.without_url().to_string()
+}
+
+#[cfg(test)]
+#[test]
+fn sse_network_failures_exclude_invalid_data_and_permissions() {
+  use std::io::{Error, ErrorKind};
+  for kind in [ErrorKind::ConnectionReset, ErrorKind::NetworkUnreachable, ErrorKind::TimedOut] {
+    assert!(is_transient_io(&Error::from(kind)));
+  }
+  for kind in [ErrorKind::PermissionDenied, ErrorKind::InvalidData, ErrorKind::InvalidInput] {
+    assert!(!is_transient_io(&Error::from(kind)));
+  }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn classifies_reqwest_connect_failure_as_a_retryable_network_error() {
+  // Bind then release a loopback port so the connection is refused immediately.
+  let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback");
+  let address = listener.local_addr().expect("local addr");
+  drop(listener);
+  let error = reqwest::Client::new()
+    .get(format!("http://{address}/events"))
+    .send()
+    .await
+    .expect_err("connection to released port should fail");
+  assert!(
+    is_transient_io(&error),
+    "expected an IO cause in reqwest error chain: {error:?}"
+  );
+  assert!(sse_transport_error(error).starts_with("SSE_NETWORK_INTERRUPTED:"));
+}
+
 /// 启动 SSE 连接
 ///
 /// * `url`     – 完整的 SSE 端点
@@ -146,7 +201,7 @@ pub async fn start_sse(
     let res = match response {
       Ok(r) => r,
       Err(e) => {
-        app.emit(&event_name("error"), e.to_string()).ok();
+        app.emit(&event_name("error"), sse_transport_error(e)).ok();
         app.emit(&event_name("status"), "closed").ok();
         if let Ok(mut guard) = app.state::<AppState>().sse_shutdown_senders.lock() {
           guard.remove(&request_id);
@@ -210,7 +265,7 @@ pub async fn start_sse(
                       }
                   },
                   Err(e) => {
-                      app.emit(&event_name("error"), e.to_string()).ok();
+                      app.emit(&event_name("error"), sse_transport_error(e)).ok();
                       break;
                   }
                 }

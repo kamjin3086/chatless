@@ -5,9 +5,12 @@ import { useChatStore } from '@/store/chatStore';
 import {
   Ellipsis,
   FolderOpen,
+  Layers,
   MessageSquarePlus,
+  Download,
   PanelLeft,
-  Settings,
+  SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { IconButton } from '@/components/ui/icon-button';
 import { useConversationAttachmentStore } from '@/store/conversationAttachmentStore';
@@ -21,6 +24,8 @@ import { useAndroidChatNavigation } from './androidChatNavigation';
 import { cn } from '@/lib/utils';
 import { ProviderMetadata } from '@/lib/metadata/types';
 import { DeleteConversationDialog } from './DeleteConversationDialog';
+import { ConversationExportDialog } from './ConversationExportDialog';
+import { useManualCompact } from './useManualCompact';
 import { EditableTitle } from './EditableTitle';
 import {
   DropdownMenu,
@@ -70,6 +75,7 @@ interface ChatHeaderProps {
   /** #100: the quick thinking switch lives beside the model selector. The session
    * bag is sparse: a field the conversation has no opinion about is absent. */
   sessionParameters?: ModelParameterPatch | null;
+  onDraftChange?: (params: ModelParameterPatch) => void;
   onSessionParametersSaved?: () => void | Promise<void>;
   navigationMessages?: Message[];
   onNavigateToMessage?: (messageId: string) => void;
@@ -94,14 +100,24 @@ export function ChatHeader({
   hasSessionParameters,
   onOpenSessionParameters,
   sessionParameters,
+  onDraftChange,
   onSessionParametersSaved,
   navigationMessages,
   onNavigateToMessage,
 }: ChatHeaderProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showExportDialog, setShowExportDialog] = useState(false);
   const [_mcpAll, setMcpAll] = useState<string[]>([]);
   const [_mcpConnected, setMcpConnected] = useState<string[]>([]);
   const conversationId = useChatStore((s) => s.currentConversationId);
+  const {
+    pending: compactPending,
+    block: compactBlock,
+    request: queueCompact,
+  } = useManualCompact(conversationId, {
+    provider: currentProviderName,
+    model: currentModelId,
+  });
   const directory = useConversationAttachmentStore((s) =>
     conversationId ? s.mountedDirByConversation[conversationId] : undefined,
   );
@@ -163,8 +179,8 @@ export function ChatHeader({
         {/* 左侧：侧栏开关 + 标题 */}
         <div
           className={cn(
-            'flex items-center gap-1 flex-1 min-w-0',
-            androidNavigation && 'gap-0',
+            'flex items-center min-w-0',
+            androidNavigation ? 'flex-none gap-0' : 'flex-1 gap-1',
           )}
         >
           {androidNavigation ? (
@@ -216,38 +232,39 @@ export function ChatHeader({
               </span>
             </>
           )}
-          <EditableTitle
-            initialTitle={title}
-            onTitleChange={onTitleChange}
-            className={cn(
-              'text-[13px] font-medium text-slate-600 dark:text-slate-300 ml-0.5 min-w-0',
-              androidNavigation
-                ? 'min-w-0 basis-[4.5rem] max-w-[6rem] shrink'
-                : 'max-w-[min(40vw,20rem)]',
-            )}
-            inputClassName="text-[13px]"
-          />
+          {/* The phone top bar gives the flexible center to the model selector, so
+              the conversation title is not drawn here; renaming stays in the
+              conversation drawer's own menu. The desktop bar keeps its title. */}
+          {!androidNavigation && (
+            <EditableTitle
+              initialTitle={title}
+              onTitleChange={onTitleChange}
+              className="text-[13px] font-medium text-slate-600 dark:text-slate-300 ml-0.5 min-w-0 max-w-[min(40vw,20rem)]"
+              inputClassName="text-[13px]"
+            />
+          )}
 
-          {tags?.map((tag, index) => (
-            <span
-              key={index}
-              className="text-[10px] text-slate-500 dark:text-slate-400 px-1.5 py-0.5 bg-slate-100/60 dark:bg-slate-800/40 rounded-md hidden sm:inline"
-            >
-              {tag}
-            </span>
-          ))}
+          {!androidNavigation &&
+            tags?.map((tag, index) => (
+              <span
+                key={index}
+                className="text-[10px] text-slate-500 dark:text-slate-400 px-1.5 py-0.5 bg-slate-100/60 dark:bg-slate-800/40 rounded-md hidden sm:inline"
+              >
+                {tag}
+              </span>
+            ))}
           {!androidNavigation && (
             <div className="flex-1 h-8 min-w-2" data-tauri-drag-region />
           )}
         </div>
 
-        {/* 右侧：模型选择为主控件，按名称向左撑开 */}
+        {/* 右侧：模型选择为主控件，按名称向左撑开。两端都允许收缩，窄屏上
+            模型名优先拿到空间，控件只占稳定的触控尺寸。 */}
         <div
           className={cn(
-            'flex items-center gap-0.5',
-            androidNavigation
-              ? 'min-w-0 flex-1 justify-end gap-0 [&_button:not([data-model-trigger])]:min-h-11 [&_button:not([data-model-trigger])]:min-w-11 [&_button:not([data-model-trigger])]:shrink-0'
-              : 'shrink-0',
+            'flex items-center gap-0.5 min-w-0',
+            androidNavigation &&
+              'flex-1 justify-end gap-0 [&_button:not([data-model-trigger])]:min-h-11 [&_button:not([data-model-trigger])]:min-w-11 [&_button:not([data-model-trigger])]:shrink-0',
           )}
         >
           {!hideModelSelector && (
@@ -263,6 +280,8 @@ export function ChatHeader({
           )}
 
           <ThinkingLevelSwitch
+            mobile={!!androidNavigation}
+            onDraftChange={onDraftChange}
             provider={currentProviderName || ''}
             modelId={currentModelId}
             conversationId={conversationId || ''}
@@ -304,14 +323,30 @@ export function ChatHeader({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="p-1.5 rounded-md hover:bg-slate-100/60 dark:hover:bg-slate-800/40 transition-colors"
+                className={cn(
+                  'p-1.5 rounded-md hover:bg-slate-100/60 dark:hover:bg-slate-800/40 transition-colors',
+                  androidNavigation &&
+                    'flex size-11 items-center justify-center rounded-xl',
+                )}
                 title={t('conversation.moreActions')}
                 aria-label={t('conversation.moreActions')}
               >
                 <Ellipsis className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-36 text-xs">
+            <DropdownMenuContent
+              align="end"
+              sideOffset={androidNavigation ? 8 : 4}
+              collisionPadding={androidNavigation ? 12 : 4}
+              data-conversation-actions={
+                androidNavigation ? 'mobile' : undefined
+              }
+              className={cn(
+                androidNavigation
+                  ? 'opaque-surface w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200/80 p-1.5 text-sm shadow-xl dark:border-white/10 dark:bg-slate-900'
+                  : 'w-36 text-xs',
+              )}
+            >
               {!androidNavigation && (
                 <>
                   <DropdownMenuItem
@@ -328,35 +363,92 @@ export function ChatHeader({
                   </DropdownMenuItem>
                 </>
               )}
+              {androidNavigation && conversationId && (
+                <DropdownMenuItem
+                  onSelect={() => setShowExportDialog(true)}
+                  className="min-h-12 gap-3 rounded-xl px-3 text-sm"
+                >
+                  <Download className="size-4 text-slate-500 dark:text-slate-400" />
+                  <span>{t('conversation.export')}</span>
+                </DropdownMenuItem>
+              )}
+              {androidNavigation && conversationId && (
+                <DropdownMenuItem
+                  disabled={compactPending || Boolean(compactBlock)}
+                  onSelect={queueCompact}
+                  className="min-h-12 gap-3 rounded-xl px-3 text-sm"
+                >
+                  <Layers className="size-4 text-slate-500 dark:text-slate-400" />
+                  <span>{t('agentProgress.compact')}</span>
+                  {compactPending && (
+                    <span className="ml-auto size-1.5 rounded-full bg-sky-500" />
+                  )}
+                </DropdownMenuItem>
+              )}
               {onOpenSessionParameters && (
                 <>
-                  <DropdownMenuSeparator />
+                  <DropdownMenuSeparator
+                    className={cn(androidNavigation && 'my-1.5')}
+                  />
                   <DropdownMenuItem
                     onSelect={onOpenSessionParameters}
-                    className="text-xs"
+                    className={cn(
+                      androidNavigation
+                        ? 'min-h-12 gap-3 rounded-xl px-3 text-sm'
+                        : 'text-xs',
+                    )}
                   >
-                    <Settings className="w-3 h-3 mr-1.5" />
-                    {t('chatUi.parameters')}
+                    <SlidersHorizontal
+                      className={cn(
+                        androidNavigation
+                          ? 'size-4 text-slate-500 dark:text-slate-400'
+                          : 'w-3 h-3 mr-1.5',
+                      )}
+                    />
+                    <span>{t('chatUi.parameters')}</span>
                     {hasSessionParameters && (
-                      <span className="ml-auto text-[9px] text-slate-400">
-                        ·
+                      <span
+                        className={cn(
+                          'ml-auto rounded-full bg-sky-500',
+                          androidNavigation
+                            ? 'size-1.5'
+                            : 'text-[9px] text-slate-400',
+                        )}
+                      >
+                        {androidNavigation ? null : '·'}
                       </span>
                     )}
                   </DropdownMenuItem>
                 </>
               )}
-              <DropdownMenuSeparator />
+              <DropdownMenuSeparator
+                className={cn(androidNavigation && 'my-1.5')}
+              />
               <DropdownMenuItem
                 variant="destructive"
                 onSelect={() => setShowDeleteConfirm(true)}
-                className="text-xs"
+                className={cn(
+                  androidNavigation
+                    ? 'min-h-12 gap-3 rounded-xl px-3 text-sm'
+                    : 'text-xs',
+                )}
               >
-                {t('conversation.delete')}
+                {androidNavigation && <Trash2 className="size-4" />}
+                <span>{t('conversation.delete')}</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
+
+      {androidNavigation && conversationId && (
+        <ConversationExportDialog
+          open={showExportDialog}
+          onOpenChange={setShowExportDialog}
+          conversationId={conversationId}
+          title={title}
+        />
+      )}
 
       <DeleteConversationDialog
         isOpen={showDeleteConfirm}

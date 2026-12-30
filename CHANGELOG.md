@@ -2,25 +2,54 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-30
+
 ### zh-CN
 
-- 手机端新增「设置」界面：左侧用图标在「模型」「技能」「日志」之间切换，返回键回到打开它的地方，下次打开还停在你上次看的分页。此前手机上没有任何地方能看到技能——模型会读随应用安装的内置技能，机主却看不到有哪些、也关不掉自己装的。技能点开可以看正文；随应用安装的技能标着"内置"并说明它没有停用一说，标题按界面语言显示、完整换行，不再被截成半句英文；行底下不再摆着整段说明，点行尾的提示图标才给一句口语化的交代（模型读的仍是原来那份 frontmatter）。抽屉右上角的齿轮现在进的是这个设置。
+- 手机设置分为模型、网络搜索、技能、运行设置和关于。技能可查看全文，内置技能有标记，自定义技能可停用。
 
-- 手机设置界面重做了一遍观感：三个分页共用一套标题行、说明行和行卡样式，暗色模式下不再是黑底白框的空心卡片；模型服务列表与技能列表同一套行样式与按钮，服务详情里的「返回模型服务」也走了翻译。原来飘在模型页右下角的「日志导出」悬浮按钮取消，改为设置面里的「日志」一节——手机不接电脑时把现场带出去的那条路，如今有自己的位置和一句说明。
+- 模型管理、运行设置和关于页统一了卡片和触控样式。运行设置集中管理工具轮次与超时、模型重连、上下文压缩和日志导出。
 
 - 手机端新增两项内置技能：附加文件夹的工作方式，以及如何整理手机上下载的东西。此前每一轮对话都要带上整套 Android 使用说明（约 2400 字），现在常驻的只有几条必须知道的平台事实（约 600 字），其余经验按需在 `skill__guide` 里读取；文件工具的说明与失败提示也精简到参数契约和下一步。内置技能没有开关，随应用版本一起更新，用户安装的 skill 不受影响。
 
-- 手机端的服务详情页（点开一家模型服务后的那一屏）按手机尺寸重排：服务地址与 API 密钥改成上下两栏、整行可点，按钮从 24px 换到 44dp；模型列表的筛选（思考 / 工具 / 视觉）与刷新、批量、添加改成带文字的按钮并允许换行（手机上没有悬停，光图标配提示词没用）；模型名过长时折行显示而不是被省略号砍掉；模型行上的体检按钮不再悬停才出现。
+- 手机端的服务详情页（点开一家模型服务后的那一屏）按手机尺寸重排：服务地址与 API 密钥改成上下两栏、整行可点，按钮从 24px 换到 44dp；模型列表的筛选（思考 / 工具）与刷新、批量、添加改成带文字的按钮并允许换行（手机上没有悬停，光图标配提示词没用）；模型名过长时折行显示而不是被省略号砍掉；模型行上的体检按钮不再悬停才出现。
+
+- 手机端修复自定义模型服务首次不拉取模型、空白聊天页思考等级入口不可用和指令高亮光标偏移的问题；补齐默认模型与思考等级的星标、手机端折叠与重试提示、网络搜索与网页抓取、两行会话标题和「关于」页（版本、作者与检查更新）。
+- Android 版本更换为 Chatless 图标；发布说明改为更新优先、中文完整排在英文之前，并从 `public/android-latest.txt` 附带最新 ARM64 预览版 APK 直链。
+- 手机端新增会话导出弹窗，可导出 Markdown、PDF 和包含工具调用、运行事件、审批与检查点数据的完整 JSON；右上角三点菜单改为更大触控行、图标与分组布局，并接入导出入口。
+- 手机设置改用底部导航，模型详情可整页滚动，长模型名完整换行。聊天顶栏不再显示会话标题，给当前模型留出空间。
+- 手机和桌面端在输入框显示上下文预算使用百分比，接近阈值时变黄，达到阈值时变红。自动压缩在模型请求之间进行，复用有效摘要，原始聊天记录不变。工具失败只显示灰色短提示，展开可查看详情。
+- 点击输入框右侧的进度环，可查看上下文用量和会话请求、响应 token 统计，也可手动压缩。空闲时立即压缩，运行中则等到安全的请求间隔再处理。
+- 长任务压缩后可保留原始目标、后续修正、工具执行状态和最近的工具附件引用。修复大结果分页时重复生成附件、预览挤占小窗口，以及误把附件保存成功当作工具成功的问题。
+- 可设置回答结束后自动折叠过程的延迟，折叠栏显示总耗时。网络和服务错误提供简短说明，可展开查看原始信息。
+- 上下文百分比低于 1% 时显示 1%；通知支持左右滑动关闭并可点关闭按钮；「关于」页链接和检查更新直接打开系统浏览器中的 GitHub/Releases。
+- 手机和 PC 端默认所有已配置模型都支持视觉，不再要求逐模型设置「视觉能力」；模型不支持图片时直接显示服务商返回的错误，模型列表移除视觉筛选和手动覆盖菜单。
+- 工具报错由模型判断下一步，不再由应用自动重试。模型断连时只重试当前模型请求。正常答完后，过程照常折叠，摘要保留工具失败次数。
+- 手机设置新增「网络搜索」页，可配置搜索提供商及密钥等选项，并按手机触控尺寸重排；输入框搜索面板的配置入口直接进入该页。手机端暂时隐藏 MCP 入口；会话参数与模型参数弹窗改为全高手机布局、可换行参数行和更大的触控控件。
 
 ### en-US
 
-- The phone has a Settings screen, with an icon rail on the left switching between Models, Skills and Logs; Back returns to wherever it was opened from, and the next opening comes back to the section you left. Before this there was nowhere on a phone to see skills at all: the model read the guides that ship with the app while the person holding the phone could not see which existed or switch off one they had installed. A skill opens to its full text; one that ships with the app carries a built-in mark, says why it has no off switch, and is titled in the interface language so the name reads in full instead of being cut off mid-English-sentence. What a guide covers is one plain sentence behind the info control at the end of the row, not a paragraph under every title (the model still reads the name and description written in the skill's own frontmatter). The gear in the conversation drawer now opens Settings.
+- Android Settings now includes Models, Web Search, Skills, Run settings and About. Read a skill in full, identify built-ins and turn off custom skills.
 
-- The phone's settings got a visual pass: the three sections now share one header, hint and row style, a dark theme no longer draws hollow white outlines around every card, and the provider list uses the same rows and buttons as the skill list. The "back to providers" label is translated. The floating "Export logs" pill that used to sit over the model list is gone: log export now has a Logs section of its own, with the sentence that says what it is for.
+- Models, Run settings and About share a touch-friendly layout. Run settings groups tool limits, model reconnection, context compression and log export.
 
 - The phone ships two built-in skills: how to work with a folder the user attached, and how to tidy up what is on the device. Every step used to carry the whole Android instruction set (about 2,400 characters); what stays always-on is the handful of platform facts a model cannot infer (about 600), and the operational know-how is now read on demand through `skill__guide`. Folder tool descriptions and rejection messages were trimmed to the parameter contract and the next step to match. Built-in skills have no toggle and travel with the app version; skills you install are unaffected.
 
-- The provider detail on a phone - the screen behind one provider in the list - is laid out for the phone: address and API key stack as full-width tappable rows with 44dp controls, the model toolbar's filters (reasoning / tools / vision) plus refresh, batch and add are labelled buttons that wrap instead of an icon row clipped at the edge, a long model id wraps rather than ending in an ellipsis, and the per-model health check no longer waits for a hover a phone never sends.
+- The provider detail on a phone - the screen behind one provider in the list - is laid out for the phone: address and API key stack as full-width tappable rows with 44dp controls, the model toolbar's filters (reasoning / tools) plus refresh, batch and add are labelled buttons that wrap instead of an icon row clipped at the edge, a long model id wraps rather than ending in an ellipsis, and the per-model health check no longer waits for a hover a phone never sends.
+
+
+- On Android, custom providers now fetch models on first setup, the blank-chat thinking selector is available, and command highlights align with the caret. Added default stars for the model and thinking level, folded run progress with retry controls, web search and page fetch, two-line conversation titles, and an About screen with version, author and update check.
+- Android now uses the Chatless launcher icon. Release notes lead with changes, keep all Chinese before English, and include the latest ARM64 preview APK link from `public/android-latest.txt`.
+- Added a conversation export dialog on Android for Markdown, PDF, and a complete JSON archive with tool calls, run events, approvals and checkpoints. The header overflow menu now uses larger touch rows, icons and clearer grouping, with an export entry.
+- Android Settings now uses bottom navigation. Provider details scroll as a single page, long model names wrap, and the chat bar makes room for the model by omitting the conversation title.
+- Desktop and Android now show estimated context budget usage as a percentage, turning amber near the threshold and red at it. Automatic compression runs between requests and reuses valid summaries without changing chat history. Failed tools show a muted label with details on demand.
+- Tap the context ring to see usage and session input/output token totals or request compression. It runs immediately when idle or between model requests during a run.
+- Long tasks can retain the original goal, corrections, tool outcomes and recent attachment references across compression. Fixed recursive attachment creation on page reads, oversized previews in small windows and storage success being mistaken for execution success.
+- Adjust the delay before completed work folds and see total elapsed time on the folded row. Network and provider errors now include a short explanation with expandable details.
+- Context percentages below 1% now show 1%. Notifications can be dismissed left or right with a close button, and About links/update checks open GitHub Releases in the system browser.
+- Android and desktop now treat every configured model as vision-capable by default, removing per-model vision flags and the vision filter; unsupported models surface the provider's own error instead of a local block.
+- Failed tool calls go back to the model for a decision instead of being retried automatically. A disconnect retries only the current model request. Completed answers fold normally and keep the tool failure count visible.
+- Added a mobile-adapted Web Search settings page on Android, reachable from both Settings and the composer search panel. MCP entry points are hidden on Android for now. Session and model parameter dialogs now use full-height mobile layouts with wrapping parameter rows and larger touch controls.
 
 ## [0.9.1] - 2026-12-24
 

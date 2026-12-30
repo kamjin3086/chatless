@@ -55,6 +55,8 @@ import {
   type CustomParameterRow,
 } from '@/lib/chat/advancedParameterMerge';
 import { useTranslation } from '@/i18n/useTranslation';
+import { useAndroidChatNavigation } from './androidChatNavigation';
+import { cn } from '@/lib/utils';
 import type { TranslationKey } from '@/i18n/types';
 
 // 自定义参数接口: the shared row shape. `raw` keeps a loaded value verbatim
@@ -241,7 +243,7 @@ function ParamSliderRow({
   // showing it as on made the dialog look like it would send a default it would not.
   const on = onEnabledChange ? enabled === true : true;
   return (
-    <div className="flex items-center gap-2.5 min-w-0">
+    <div data-param-row className="flex items-center gap-2.5 min-w-0">
       {onEnabledChange ? (
         <Checkbox
           checked={on}
@@ -316,7 +318,7 @@ function ParamMaxTokensRow({
 }) {
   const on = state === 'manual';
   return (
-    <div className="flex items-center gap-2.5 min-w-0">
+    <div data-param-row className="flex items-center gap-2.5 min-w-0">
       <select
         aria-label={label}
         value={state}
@@ -376,7 +378,7 @@ function ParamToggleRow({
   onValueChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-2.5 min-w-0">
+    <div data-param-row className="flex items-center gap-2.5 min-w-0">
       <Checkbox
         checked={enabled}
         onCheckedChange={(checked) => onEnabledChange(Boolean(checked))}
@@ -424,7 +426,7 @@ function ParamSelectRow({
   unavailableHint?: string;
 }) {
   return (
-    <div className="flex items-center gap-2.5 min-w-0">
+    <div data-param-row className="flex items-center gap-2.5 min-w-0">
       <Checkbox
         checked={enabled}
         onCheckedChange={(checked) => onEnabledChange(Boolean(checked))}
@@ -474,6 +476,7 @@ export function ModelParametersDialog({
   modelLabel,
 }: ModelParametersDialogProps) {
   const t = useTranslation();
+  const android = Boolean(useAndroidChatNavigation());
   const [parameters, setParameters] = useState<ModelParameters>(
     DEFAULT_MODEL_PARAMETERS,
   );
@@ -765,9 +768,22 @@ export function ModelParametersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="grid-cols-1 max-w-4xl p-0 max-h-[95dvh] overflow-hidden">
+      <DialogContent
+        data-mobile-dialog={android ? 'model' : undefined}
+        className={cn(
+          'grid-cols-1 max-w-4xl p-0 overflow-hidden',
+          android
+            ? 'flex h-[calc(100dvh-0.75rem)] max-h-[calc(100dvh-0.75rem)] w-[calc(100dvw-0.75rem)] max-w-none flex-col gap-0 rounded-2xl'
+            : 'max-h-[95dvh]',
+        )}
+      >
         {/* Header */}
-        <DialogHeader className="px-5 py-3.5 border-b border-slate-200/40 dark:border-slate-700/40">
+        <DialogHeader
+          className={cn(
+            'border-b border-slate-200/40 dark:border-slate-700/40',
+            android ? 'shrink-0 px-4 py-3' : 'px-5 py-3.5',
+          )}
+        >
           <div className="flex items-start gap-2.5 min-w-0">
             <Settings className="w-4 h-4 mt-0.5 shrink-0 text-slate-500 dark:text-slate-400" />
             <div className="min-w-0">
@@ -793,7 +809,13 @@ export function ModelParametersDialog({
 
         {/* Content */}
         <TooltipProvider delayDuration={200}>
-          <div className="px-3 sm:px-5 py-3 space-y-2.5 max-h-[min(60vh,calc(95dvh-13rem))] overflow-y-auto max-sm:[&_.flex]:flex-wrap max-sm:[&_.param-slider]:min-w-[45%] max-sm:[&_.w-44]:w-36">
+          <div
+            className={
+              android
+                ? 'min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3'
+                : 'px-3 sm:px-5 py-3 space-y-2.5 max-h-[min(60vh,calc(95dvh-13rem))] overflow-y-auto max-sm:[&_.flex]:flex-wrap max-sm:[&_.param-slider]:min-w-[45%] max-sm:[&_.w-44]:w-36'
+            }
+          >
             {/* No thinking-boolean row: #100 retired its entry point, and a value left
                 over from before is translated on read (src/lib/chat/thinkingScope). */}
 
@@ -1043,7 +1065,10 @@ export function ModelParametersDialog({
 
                 {/* Format - 仅在Provider支持时显示 */}
                 {providerSupport.format && (
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    data-param-row
+                    className="flex items-center gap-2.5 min-w-0"
+                  >
                     <Checkbox
                       checked={(parameters as any).enableFormat === true}
                       onCheckedChange={(checked) =>
@@ -1272,7 +1297,12 @@ export function ModelParametersDialog({
           </div>
         </TooltipProvider>
 
-        <DialogFooter className="glass-dialog-footer px-5 py-3 border-t border-slate-200/40 dark:border-slate-700/40">
+        <DialogFooter
+          className={cn(
+            'glass-dialog-footer border-t border-slate-200/40 dark:border-slate-700/40',
+            android ? 'shrink-0 px-4 py-3' : 'px-5 py-3',
+          )}
+        >
           <div className="flex flex-wrap items-center gap-2 w-full min-w-0">
             <Button
               variant="ghost"

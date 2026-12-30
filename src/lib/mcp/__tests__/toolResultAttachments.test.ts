@@ -65,15 +65,19 @@ describe('externalizeLargeToolResult file layout', () => {
 
   it('writes large results to the confined tool-results layout', async () => {
     const output = 'x'.repeat(20_000); // over the 16k inline limit
+    const onStored = vi.fn();
     const result = (await externalizeLargeToolResult({
+      onStored,
       conversationId: CONVERSATION_ID,
       runId: RUN_ID,
       callId: 'call_1',
       output,
-    })) as { ok: boolean; truncated: boolean; attachmentId: string };
+    })) as { stored: boolean; truncated: boolean; attachmentId: string };
 
     expect(result.truncated).toBe(true);
-    expect(result.ok).toBe(true);
+    expect(result.stored).toBe(true);
+    expect(onStored).toHaveBeenCalledWith(result.attachmentId);
+    expect(result).toMatchObject({ resultStatus: 'unknown' });
     expect(mocks.mkdir).toHaveBeenCalledWith(
       `/data/user/0/com.chatless.app/tool-results/${CONVERSATION_ID}/${RUN_ID}`,
       { recursive: true },

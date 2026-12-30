@@ -39,6 +39,31 @@ function textareaMarkup(): string {
   return source.slice(start, end);
 }
 
+describe('the composer highlight mirror', () => {
+  it('uses one responsive text layout for the textarea, prompt and inline references', () => {
+    const source = composerSource();
+    const mirror = source.slice(
+      source.indexOf('data-composer-overlay'),
+      source.indexOf('<textarea'),
+    );
+    expect(mirror).toContain('composerTextLayout');
+    expect(textareaMarkup()).toContain('composerTextLayout');
+    expect(mirror).not.toMatch(
+      /fontSize:|lineHeight:|fontFeatureSettings:|pr-32|pr-36/,
+    );
+    expect(source).not.toContain('setOverlayFont');
+    expect(source).not.toContain('setTextareaScroll');
+    expect(source).toContain("after:content-['\\\\A'] after:whitespace-pre");
+  });
+
+  it('shows native preedit text and defers panel matching while composing', () => {
+    expect(textareaMarkup()).toContain('onCompositionStart');
+    expect(textareaMarkup()).toContain('onCompositionEnd');
+    expect(composerSource()).toMatch(/const composerQuery = !composing/);
+    expect(composerSource()).toMatch(/const showOverlay = !composing/);
+  });
+});
+
 describe('the height arithmetic', () => {
   it('takes one share of the viewport, whatever the viewport is', () => {
     expect(composerMaxHeight(760)).toBe(304);

@@ -29,6 +29,8 @@ export type RunSettings = {
   autoCompact: boolean;
   /** Percentage of the available input budget that triggers automatic compaction. */
   compactThreshold: number;
+  /** How long the turn-process row waits after a reply completes before auto-folding, in milliseconds. */
+  processFoldDelayMs: number;
 };
 
 export const DEFAULT_RUN_SETTINGS: RunSettings = {
@@ -39,6 +41,7 @@ export const DEFAULT_RUN_SETTINGS: RunSettings = {
   toolTimeoutMs: 1800000,
   autoCompact: true,
   compactThreshold: 80,
+  processFoldDelayMs: 1500,
 };
 
 type NumericBound = { min: number; max: number; integer: boolean };
@@ -52,6 +55,7 @@ const NUMERIC_BOUNDS: Record<
   retryDelayMs: { min: 0, max: 300000, integer: true },
   toolTimeoutMs: { min: 1000, max: 86400000, integer: true },
   compactThreshold: { min: 1, max: 100, integer: false },
+  processFoldDelayMs: { min: 500, max: 3000, integer: true },
 };
 
 const BOOLEAN_FIELDS = ['retryEnabled', 'autoCompact'] as const;
@@ -102,6 +106,12 @@ export async function getRunSettings(): Promise<RunSettings> {
  * storage write fails. Saves are chained so concurrent callers each merge over
  * the state the previous save produced.
  */
+export const RUN_SETTINGS_CHANGED = 'chatless:run-settings-changed';
+function notifySettingsChanged() {
+  if (typeof window !== 'undefined')
+    window.dispatchEvent(new Event(RUN_SETTINGS_CHANGED));
+}
+
 let saveChain: Promise<unknown> = Promise.resolve();
 
 export function setRunSettings(
@@ -129,6 +139,7 @@ export function setRunSettings(
       SETTINGS_FILE,
     );
     if (!ok) throw new Error('Failed to persist agent run settings');
+    notifySettingsChanged();
     return next;
   });
   // Keep the chain alive even when a save fails; the next caller still merges
@@ -145,6 +156,7 @@ export function resetRunSettings(): Promise<void> {
       SETTINGS_FILE,
     );
     if (!ok) throw new Error('Failed to reset agent run settings');
+    notifySettingsChanged();
   });
   saveChain = reset.catch(() => undefined);
   return reset;

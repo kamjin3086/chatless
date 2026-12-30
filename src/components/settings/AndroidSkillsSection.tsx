@@ -28,7 +28,6 @@ import { cn } from '@/lib/utils';
 import {
   SettingsEmpty,
   SettingsSectionHeader,
-  SettingsSectionHint,
   SettingsSkeletons,
   settingsRowClass,
 } from './androidSettingsChrome';
@@ -86,6 +85,10 @@ export function AndroidSkillsSection() {
     <div className="flex min-h-0 flex-col p-4">
       <SettingsSectionHeader
         title={t('androidSettings.skills')}
+        tip={{
+          label: t('androidSettings.skillsAbout'),
+          text: t('androidSettings.skillsHint'),
+        }}
         action={{
           icon: RotateCcw,
           label: t('skills.refresh'),
@@ -94,9 +97,6 @@ export function AndroidSkillsSection() {
           disabled: refreshing,
         }}
       />
-      <SettingsSectionHint>
-        {t('androidSettings.skillsHint')}
-      </SettingsSectionHint>
 
       {isLoading && skills.length === 0 ? (
         <SettingsSkeletons />

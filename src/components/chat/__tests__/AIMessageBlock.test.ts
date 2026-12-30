@@ -16,13 +16,17 @@ vi.mock('@/lib/utils/fileOpener', () => ({
 vi.mock('@/lib/filesystemAllowlist/displayPathAliases', () => ({
   resolveAliasPath: ({ path }: { path: string }) => path,
 }));
-// Render the text/card inputs so tests can assert what the block actually shows;
-// a null mock would hide the exact text-loss regression these tests guard.
 vi.mock('@/components/chat/MessageTextContent', () => ({
   MessageTextContent: ({ text }: { text: string }) =>
     createElement('span', null, text),
 }));
-vi.mock('@/components/chat/ThinkingBar', () => ({ ThinkingBar: () => null }));
+// Render the text/card inputs so tests can assert what the block actually shows;
+// a null mock would hide the exact text-loss regression these tests guard.
+// formatDuration stays real: the fold row's duration line goes through it.
+vi.mock('@/components/chat/ThinkingBar', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/chat/ThinkingBar')>()),
+  ThinkingBar: () => null,
+}));
 vi.mock('@/components/chat/ToolCallGroup', () => ({
   ToolCallGroup: ({ cards }: { cards: Array<{ id: string }> }) =>
     createElement(
@@ -152,6 +156,41 @@ describe('AIMessageBlock keeps visible text after tool cards', () => {
     expect(html).toContain('答案是42。');
   });
 
+  it('keeps failed tools visible in the folded summary without hiding the answer', () => {
+    const html = renderBlock('zh', {
+      segments: [
+        { kind: 'think', text: 'checking' },
+        { ...card('search'), status: 'error', errorMessage: 'failed' },
+        card('fetch'),
+        { kind: 'text', text: '最终答案' },
+      ],
+    });
+    expect(html).toContain('data-turn-process');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('最终答案');
+    expect(html).not.toContain('data-tool-group=');
+  });
+
+  it('shows the failure count with a middle-dot delimiter in muted gray, not red', () => {
+    const zh = renderBlock('zh', {
+      segments: [
+        { ...card('card-1'), status: 'error', errorMessage: 'failed' },
+        card('card-2'),
+        { kind: 'text', text: '答案' },
+      ],
+    });
+    expect(zh).toMatch(/text-slate-400[^>]*>· 1 次失败</);
+    expect(zh).not.toContain('text-red');
+    const en = renderBlock('en', {
+      segments: [
+        { ...card('card-1'), status: 'error', errorMessage: 'failed' },
+        card('card-2'),
+        { kind: 'text', text: '答案' },
+      ],
+    });
+    expect(en).toMatch(/text-slate-400[^>]*>· 1 failed</);
+  });
+
   it('keeps the turn process open while the reply is still streaming', () => {
     const html = renderBlock('zh', {
       isStreaming: true,
@@ -174,6 +213,74 @@ describe('AIMessageBlock keeps visible text after tool cards', () => {
       segments: [card('card-1'), { kind: 'text', text: answer }],
     });
     expect(html.split(answer).length - 1).toBe(1);
+  });
+});
+
+describe('AIMessageBlock turn duration on the process row', () => {
+  const card = (id: string) =>
+    ({
+      kind: 'toolCard',
+      id,
+      server: 'android_document',
+      tool: 'search',
+      args: { query: 'answer' },
+      status: 'success',
+      messageId: 'msg-1',
+    }) as const;
+  const segments = [card('card-1'), { kind: 'text' as const, text: '答案' }];
+  // A 90-second turn: long enough to show, short of the 24 h plausibility cap.
+  const start = 1_700_000_000_000;
+  const end = start + 90_000;
+
+  it.each([
+    ['zh', '总耗时 1分30秒'],
+    ['en', 'Total 1m 30s'],
+  ] as const)('shows the settled total duration in %s', (locale, expected) => {
+    const html = renderBlock(locale, {
+      segments,
+      runOutcome: 'success',
+      turnStartAt: start,
+      turnEndAt: end,
+    });
+    expect(html).toContain(expected);
+  });
+
+  it('shows the duration for a run that ended in error, too', () => {
+    // An errored turn still took time; the row stays open and the total belongs
+    // to it as much as to a success.
+    const html = renderBlock('zh', {
+      segments,
+      runOutcome: 'error',
+      turnStartAt: start,
+      turnEndAt: end,
+    });
+    expect(html).toContain('总耗时 1分30秒');
+  });
+
+  it('hides the duration while the run is still active', () => {
+    // The total is not final until the run settles; a half-finished turn must
+    // not print a duration.
+    const html = renderBlock('zh', {
+      segments,
+      isStreaming: true,
+      turnStartAt: start,
+      turnEndAt: end,
+    });
+    expect(html).not.toContain('总耗时');
+  });
+
+  it('hides the duration for implausible spans', () => {
+    // Under a second: not a duration worth a row part.
+    const short = renderBlock('zh', {
+      segments,
+      runOutcome: 'success',
+      turnStartAt: start,
+      turnEndAt: start + 500,
+    });
+    expect(short).not.toContain('总耗时');
+    // No timestamps at all: nothing to measure, nothing shown.
+    const none = renderBlock('zh', { segments, runOutcome: 'success' });
+    expect(none).not.toContain('总耗时');
   });
 });
 

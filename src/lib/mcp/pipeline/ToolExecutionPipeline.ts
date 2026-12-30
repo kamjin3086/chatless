@@ -5,7 +5,6 @@ import { resolveAccess } from '@/lib/mcp/accessPolicy';
 import { conversationToolKey, hasConversationToolGrant, getConversationDirectoryGrant, isConversationAutomatic, useConversationAccessStore } from '@/store/conversationAccessStore';
 import { shouldAutoAuthorize } from '@/lib/mcp/authorizationConfig';
 import { mobileUnsupportedReason } from '@/lib/mcp/nativeTools/mobileUnsupported';
-import { getAgentExperienceConfig } from '@/lib/mcp/experience/agentExperienceConfig';
 import {
   isPositiveFiniteNumber,
   NATIVE_KILL_GRACE_MS,
@@ -437,8 +436,9 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * 执行并记账：按"只有读操作可重放"的规则重试、更新工具卡片、把失败收拢成模型用得上
-   * 的回执。这里的返回值就是 run() 的返回值；包裹调用方的 try/finally 负责回收这一次
+   * 执行并记账：单次派发、更新工具卡片、把失败收拢成模型用得上的回执。
+   * 框架绝不自动重放工具调用：失败结果只发一次给模型，由模型决定下一步。
+   * 这里的返回值就是 run() 的返回值；包裹调用方的 try/finally 负责回收这一次
    * 调用被授予的权限，所以审批不会活到下一次调用。
    */
   private async executeAndReport(params: {
@@ -456,119 +456,47 @@ export class ToolExecutionPipeline {
     const { invocation, execInvocation, adapter, server, tool, cardId, callKey, callId, assistantMessageId } = params;
     const args = invocation.args as Record<string, unknown> | undefined;
 
-    const cfg = await getAgentExperienceConfig();
-    // Only reads are replayable: a timeout after a write, shell command, or
-    // unknown MCP operation does not tell us whether the side effect happened.
-    // The read-replay budget stays in the experience config; the run settings'
-    // retry budget is the model-step one and is never pooled into tool replay.
-    const readOnlyRetry = isReplayableRead(server, tool);
-    const maxRetries = readOnlyRetry && typeof cfg.maxToolRetries === 'number'
-      ? Math.max(0, Math.min(5, cfg.maxToolRetries))
-      : 0;
+    // A read can fail definitively. A thrown write or shell call may have
+    // taken effect, so the runner must pause for verification instead.
+    const isReadOnly = isReplayableRead(server, tool);
 
     const toolId = { server, tool };
 
-    const isRetryable = (message: string): boolean => {
-      const m = String(message || '').toLowerCase();
-      // 常见瞬态失败：超时/网络抖动/后端忙
-      if (m.includes('timeout') || m.includes('timed out') || m.includes('超时')) return true;
-      if (m.includes('econnreset') || m.includes('etimedout') || m.includes('network')) return true;
-      // Design B: retry transport drops and temporary 502/503/504 - 429 is a
-      // rate limit, not a transient failure, and is deliberately not retried.
-      if (m.includes('502') || m.includes('503') || m.includes('504')) return true;
-      // 偶发：资源占用/锁
-      if (m.includes('ebusy') || m.includes('resource busy') || m.includes('temporarily')) return true;
-      return false;
-    };
+    if (this.coordinator.isMessageCancelled(assistantMessageId)) {
+      this.coordinator.markToolCallComplete(callKey, 'failed');
+      return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
+    }
+    if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
+      this.coordinator.markToolCallComplete(callKey, 'failed');
+      return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
+    }
 
-    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-    let attempt = 0;
-    let lastErr = '';
-    while (attempt <= maxRetries) {
-      if (this.coordinator.isMessageCancelled(assistantMessageId)) {
+    try {
+      // The deadline is resolved per dispatch, after any approval: approval
+      // time never counts against the execution deadline.
+      const deadlineMs = await this.executionDeadlineMs(adapter, execInvocation);
+      if (params.signal?.aborted) {
         this.coordinator.markToolCallComplete(callKey, 'failed');
         return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
       }
-      if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
-        this.coordinator.markToolCallComplete(callKey, 'failed');
-        return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
-      }
+      const raw = await withExecutionDeadline(adapter.execute(execInvocation), deadlineMs, params.signal);
+      const result: any = raw as any;
 
-      try {
-        // The deadline is resolved per dispatch, after any approval: approval
-        // time never counts against the execution deadline.
-        const deadlineMs = await this.executionDeadlineMs(adapter, execInvocation);
-        if (params.signal?.aborted) {
-          this.coordinator.markToolCallComplete(callKey, 'failed');
-          return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
-        }
-        const raw = await withExecutionDeadline(adapter.execute(execInvocation), deadlineMs, params.signal);
-        const result: any = raw as any;
+      // ok=false 但包含部分失败细节：不异常重试；直接标记为 error 并把细节回灌给模型/用户
+      if (result && typeof result === 'object' && typeof result.ok === 'boolean' && result.ok === false && isNonFatalNonOkResult(toolId, result)) {
+        const extra = buildHelpfulNonOkMessage(toolId, result);
+        const enriched = {
+          ...result,
+          error: {
+            code: 'TOOL_PARTIAL_FAILURE',
+            message: extra.message,
+            hints: extra.hints,
+            server,
+            tool,
+          },
+        };
 
-        // ok=false 但包含部分失败细节：不异常重试；直接标记为 error 并把细节回灌给模型/用户
-        if (result && typeof result === 'object' && typeof result.ok === 'boolean' && result.ok === false && isNonFatalNonOkResult(toolId, result)) {
-          const extra = buildHelpfulNonOkMessage(toolId, result);
-          const enriched = {
-            ...result,
-            error: {
-              code: 'TOOL_PARTIAL_FAILURE',
-              message: extra.message,
-              hints: extra.hints,
-              server,
-              tool,
-            },
-          };
-
-          markError({ assistantMessageId, server, tool, cardId }, extra.message);
-          try {
-            await appendWorkspaceToolStep({
-              conversationId: invocation.conversationId,
-              assistantMessageId,
-              cardId,
-              callId,
-              server,
-              tool,
-              args: (execInvocation.args || args || {}) as any,
-              result: enriched,
-            });
-          } catch {
-            // ignore
-          }
-          this.coordinator.markToolCallComplete(callKey, 'completed');
-          return enriched;
-        }
-
-        const failure = detectFatalFailure(toolId, result);
-        if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
-          this.coordinator.markToolCallComplete(callKey, 'failed');
-          return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
-        }
-        if (failure) {
-          // A structured failure said exactly what went wrong. Passing it on
-          // unchanged keeps stdout/stderr, exit codes and edit candidates
-          // visible; re-throwing here used to erase them and reclassify a known
-          // failure as an unknown side effect.
-          const failed = markKnownFailure(toolId, result, failure);
-          markError({ assistantMessageId, server, tool, cardId }, failure);
-          try {
-            await appendWorkspaceToolStep({
-              conversationId: invocation.conversationId,
-              assistantMessageId,
-              cardId,
-              callId,
-              server,
-              tool,
-              args: (execInvocation.args || args || {}) as any,
-              result: failed,
-            });
-          } catch {
-            // ignore
-          }
-          this.coordinator.markToolCallComplete(callKey, 'failed');
-          return failed;
-        }
-        markSuccess({ assistantMessageId, server, tool, cardId }, result);
+        markError({ assistantMessageId, server, tool, cardId }, extra.message);
         try {
           await appendWorkspaceToolStep({
             conversationId: invocation.conversationId,
@@ -578,58 +506,27 @@ export class ToolExecutionPipeline {
             server,
             tool,
             args: (execInvocation.args || args || {}) as any,
-            result,
+            result: enriched,
           });
         } catch {
           // ignore
         }
         this.coordinator.markToolCallComplete(callKey, 'completed');
-        return result;
-      } catch (e) {
-        lastErr = e instanceof Error ? e.message : String(e);
-        if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
-          this.coordinator.markToolCallComplete(callKey, 'failed');
-          return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
-        }
-        const canRetry = !params.signal?.aborted && attempt < maxRetries && isRetryable(lastErr);
-        if (canRetry) {
-          attempt += 1;
-          // 轻量退避，避免立即撞同样的错误
-          await sleep(300 * attempt);
-          continue;
-        }
+        return enriched;
+      }
 
-        // 最终失败：返回“可行动”的结构化错误，避免 AI 乱猜
-        // A deadline hit on a call whose side effect is unknown must not read
-        // as "retry this": the model is told to verify, never to replay.
-        const timedOutUncertain = e instanceof ToolDeadlineError && !readOnlyRetry;
-        const hints = timedOutUncertain
-          ? [
-              `The call exceeded its ${e.deadlineMs}ms execution deadline and its side effect is unknown.`,
-              'Do not replay this call. Verify the target state with a read-only call before deciding the next step.',
-            ]
-          : buildFatalErrorHints(toolId, lastErr);
-        const summary = {
-          ok: false,
-          // 保持兼容：仍提供扁平字段（旧逻辑可能读取它们）
-          error: 'TOOL_EXEC_FAILED',
-          message: lastErr,
-          attempts: attempt + 1,
-          maxRetries,
-          hints,
-          // 新增：结构化错误（便于 UI/模型直接读懂）
-          errorDetails: {
-            code: readOnlyRetry ? 'TOOL_EXEC_FAILED' : 'TOOL_RESULT_UNKNOWN',
-            message: lastErr,
-            hints,
-            attempts: attempt + 1,
-            maxRetries,
-            server,
-            tool,
-          },
-          resultStatus: readOnlyRetry ? 'failed' : 'unknown',
-        };
-        markError({ assistantMessageId, server, tool, cardId }, lastErr);
+      const failure = detectFatalFailure(toolId, result);
+      if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
+        this.coordinator.markToolCallComplete(callKey, 'failed');
+        return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
+      }
+      if (failure) {
+        // A structured failure said exactly what went wrong. Passing it on
+        // unchanged keeps stdout/stderr, exit codes and edit candidates
+        // visible; re-throwing here used to erase them and reclassify a known
+        // failure as an unknown side effect.
+        const failed = markKnownFailure(toolId, result, failure);
+        markError({ assistantMessageId, server, tool, cardId }, failure);
         try {
           await appendWorkspaceToolStep({
             conversationId: invocation.conversationId,
@@ -639,38 +536,87 @@ export class ToolExecutionPipeline {
             server,
             tool,
             args: (execInvocation.args || args || {}) as any,
-            result: summary,
+            result: failed,
           });
         } catch {
           // ignore
         }
         this.coordinator.markToolCallComplete(callKey, 'failed');
-        return summary;
+        return failed;
       }
-    }
+      markSuccess({ assistantMessageId, server, tool, cardId }, result);
+      try {
+        await appendWorkspaceToolStep({
+          conversationId: invocation.conversationId,
+          assistantMessageId,
+          cardId,
+          callId,
+          server,
+          tool,
+          args: (execInvocation.args || args || {}) as any,
+          result,
+        });
+      } catch {
+        // ignore
+      }
+      this.coordinator.markToolCallComplete(callKey, 'completed');
+      return result;
+    } catch (e) {
+      const lastErr = e instanceof Error ? e.message : String(e);
+      if (this.coordinator.isToolCardCancelled(assistantMessageId, cardId)) {
+        this.coordinator.markToolCallComplete(callKey, 'failed');
+        return { skipped: true, reason: 'CARD_CANCELLED', messageId: assistantMessageId, cardId };
+      }
 
-    // 理论上不会走到这里
-    const hints = buildFatalErrorHints(toolId, lastErr || 'Unknown error');
-    const summary = {
-      ok: false,
-      error: 'TOOL_EXEC_FAILED',
-      message: lastErr || 'Unknown error',
-      attempts: maxRetries + 1,
-      maxRetries,
-      hints,
-      errorDetails: {
-        code: 'TOOL_EXEC_FAILED',
-        message: lastErr || 'Unknown error',
+      // 最终失败：返回“可行动”的结构化错误，避免 AI 乱猜。框架不重放：
+      // 这一次失败就是发给模型的那一次回执，是否再试由模型决定。
+      // A deadline hit on a call whose side effect is unknown must not read
+      // as "retry this": the model is told to verify, never to replay.
+      const timedOutUncertain = e instanceof ToolDeadlineError && !isReadOnly;
+      const hints = timedOutUncertain
+        ? [
+            `The call exceeded its ${e.deadlineMs}ms execution deadline and its side effect is unknown.`,
+            'Do not replay this call. Verify the target state with a read-only call before deciding the next step.',
+          ]
+        : buildFatalErrorHints(toolId, lastErr);
+      const summary = {
+        ok: false,
+        // 保持兼容：仍提供扁平字段（旧逻辑可能读取它们）
+        error: 'TOOL_EXEC_FAILED',
+        message: lastErr,
+        attempts: 1,
+        maxRetries: 0,
         hints,
-        attempts: maxRetries + 1,
-        maxRetries,
-        server,
-        tool,
-      },
-    };
-    markError({ assistantMessageId, server, tool, cardId }, summary.message);
-    this.coordinator.markToolCallComplete(callKey, 'failed');
-    return summary;
+        // 新增：结构化错误（便于 UI/模型直接读懂）
+        errorDetails: {
+          code: isReadOnly ? 'TOOL_EXEC_FAILED' : 'TOOL_RESULT_UNKNOWN',
+          message: lastErr,
+          hints,
+          attempts: 1,
+          maxRetries: 0,
+          server,
+          tool,
+        },
+        resultStatus: isReadOnly ? 'failed' : 'unknown',
+      };
+      markError({ assistantMessageId, server, tool, cardId }, lastErr);
+      try {
+        await appendWorkspaceToolStep({
+          conversationId: invocation.conversationId,
+          assistantMessageId,
+          cardId,
+          callId,
+          server,
+          tool,
+          args: (execInvocation.args || args || {}) as any,
+          result: summary,
+        });
+      } catch {
+        // ignore
+      }
+      this.coordinator.markToolCallComplete(callKey, 'failed');
+      return summary;
+    }
   }
 
   /**

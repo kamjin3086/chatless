@@ -196,7 +196,7 @@ function InlineEditableValue({
           }}
           className={cn(
             "w-full h-8 px-2.5 pr-8 rounded-md border border-slate-200/80 dark:border-slate-700/60 bg-white/90 dark:bg-slate-800/60 text-[13px] text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/15 focus:border-blue-400/50",
-            compact && "h-12 px-3 pr-12 rounded-xl text-[15px]",
+            compact && "h-12 px-3 pr-12 rounded-xl bg-slate-50/60 text-[15px] dark:bg-white/[0.04]",
             mono && "font-mono"
           )}
         />
@@ -226,13 +226,18 @@ function InlineEditableValue({
       : value;
 
   return (
-    <div className={cn("flex items-center gap-0.5 min-w-0 h-8", compact && "h-11 gap-1")}>
+    <div className={cn("flex items-center gap-0.5 min-w-0 h-8", compact && "h-auto min-h-12 py-1.5 gap-1 rounded-xl border border-slate-200/80 bg-slate-50/60 px-1.5 dark:border-white/[0.08] dark:bg-white/[0.04]")}>
       <button
         type="button"
         onClick={() => setEditing(true)}
         className={cn(
-          "min-w-0 flex-1 text-left truncate text-[13px] leading-8",
-          compact && "text-[15px] leading-[2.75rem]",
+          "min-w-0 flex-1 text-left text-[13px] leading-8",
+          // The phone field wraps the whole visible value - an endpoint URL has
+          // no spaces, so it must break anywhere - instead of clipping at one
+          // fixed-height row.
+          compact
+            ? "pl-1 text-sm leading-6 whitespace-normal break-words"
+            : "truncate",
           hasValue
             ? "text-slate-700 dark:text-slate-200"
             : "text-slate-400 dark:text-slate-500",
@@ -294,8 +299,8 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className={cn("grid gap-x-5 gap-y-1", compact ? "grid-cols-1 gap-y-3" : showApiKeyFields ? "grid-cols-2" : "grid-cols-1")}>
-        <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "h-7")}>
+      <div className={cn("grid gap-x-5 gap-y-1", compact ? "grid-cols-1 gap-y-0" : showApiKeyFields ? "grid-cols-2" : "grid-cols-1")}>
+        <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "order-1 h-7")}>
           <label className={cn("shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400", compact && "text-[13px]")}>
             {translate(locale, 'provider.connection.address')}
           </label>
@@ -305,7 +310,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
         </div>
 
         {showApiKeyFields ? (
-          <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "h-7")}>
+          <div className={cn("flex h-5 items-center gap-2 min-w-0", compact && "order-3 mt-3 h-7")}>
             <label className={cn("shrink-0 whitespace-nowrap text-xs font-medium tracking-wide text-slate-500 dark:text-slate-400", compact && "h-7 text-[13px]")}>
               {translate(locale, 'provider.connection.apiKey')}
             </label>
@@ -331,6 +336,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
           </div>
         ) : null}
 
+        <div className={cn(compact && "order-2")}>
         <InlineEditableValue
           key={`${provider.name}-url`}
           locale={locale}
@@ -365,8 +371,10 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
             ) : null
           }
         />
+        </div>
 
         {showApiKeyFields ? (
+          <div className={cn(compact && "order-4")}>
           <InlineEditableValue
             key={`${provider.name}-key`}
             locale={locale}
@@ -381,6 +389,7 @@ export function ProviderConnectionSection(props: ProviderConnectionSectionProps)
               onDefaultApiKeyBlur(repoName);
             }}
           />
+          </div>
         ) : null}
       </div>
     </TooltipProvider>

@@ -8,12 +8,33 @@
  * resumes or the reader takes manual control, which is also what absorbs the
  * jump - a flapping stream never gets to close the row.
  *
+ * The window is user-configurable (0.5-3 s, default 1.5 s) through the run
+ * settings; the value is clamped here so a corrupt or out-of-range stored
+ * number can never hand the fold a nonsensical delay.
+ *
  * The fold is reserved for confirmed successes. A run that ended in error, was
  * aborted or is parked waiting for input/approval keeps its process row open -
  * on reload too, because the message status is persisted - so the reader can
  * see what happened and where the run stopped.
  */
-export const TURN_PROCESS_FOLD_SETTLE_MS = 2500;
+export const DEFAULT_TURN_PROCESS_FOLD_SETTLE_MS = 1500;
+export const TURN_PROCESS_FOLD_SETTLE_MIN_MS = 500;
+export const TURN_PROCESS_FOLD_SETTLE_MAX_MS = 3000;
+
+/**
+ * The settle window for a configured delay: the default when the value is
+ * missing or not a finite number, otherwise clamped into [min, max] so a
+ * corrupt stored value cannot produce a nonsensical fold delay.
+ */
+export function turnProcessFoldDelayMs(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return DEFAULT_TURN_PROCESS_FOLD_SETTLE_MS;
+  }
+  return Math.min(
+    Math.max(value, TURN_PROCESS_FOLD_SETTLE_MIN_MS),
+    TURN_PROCESS_FOLD_SETTLE_MAX_MS,
+  );
+}
 
 /** What the fold effect should do with this transition, if anything. */
 export type TurnProcessAction = 'fold-soon' | 'open' | 'keep';

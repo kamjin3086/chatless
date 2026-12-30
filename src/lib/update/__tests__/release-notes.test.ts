@@ -33,12 +33,21 @@ describe('selectReleaseNotes', () => {
     (format) => {
       const body = releaseBody(format, '0.8.3');
       expect(body).toContain('INSTALLATION_INSTRUCTIONS');
-      expect(selectReleaseNotes(body, 'zh')).toBe(
-        '#### 修复\n\n- 修复了工作区恢复问题。\n- 保留窗口大小。',
+      expect(
+        selectReleaseNotes(body, 'zh').startsWith(
+          '#### 修复\n\n- 修复了工作区恢复问题。\n- 保留窗口大小。',
+        ),
+      ).toBe(true);
+      expect(
+        selectReleaseNotes(body, 'en').startsWith(
+          '#### Fixes\n\n- Fixed workspace recovery.\n- Kept the window size.',
+        ),
+      ).toBe(true);
+      expect(selectReleaseNotes(body, 'zh')).toContain('下载最新 APK');
+      expect(selectReleaseNotes(body, 'en')).toContain(
+        'Download the latest APK',
       );
-      expect(selectReleaseNotes(body, 'en')).toBe(
-        '#### Fixes\n\n- Fixed workspace recovery.\n- Kept the window size.',
-      );
+      expect(selectReleaseNotes(body, 'zh')).not.toContain('### Downloads');
     },
   );
 

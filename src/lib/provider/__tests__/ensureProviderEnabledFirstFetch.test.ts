@@ -41,6 +41,8 @@ vi.mock('../services/ProviderModelService', () => ({
 }));
 vi.mock('@/lib/llm', () => ({ syncDynamicProviders: async () => {} }));
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { EnsureProviderEnabledUseCase } from '../usecases/EnsureProviderEnabled';
 
 beforeEach(() => {
@@ -53,6 +55,27 @@ beforeEach(() => {
 });
 
 describe('the one fetch that enabling a provider is allowed to make', () => {
+  it('enables a newly added mobile endpoint after saving its URL, not on later edits', () => {
+    const dialog = readFileSync(
+      resolve(__dirname, '../../../components/settings/AddProvidersDialog.tsx'),
+      'utf8',
+    );
+    const saved = dialog.indexOf(
+      'updateProviderConfigUseCase.execute(finalId,',
+    );
+    const enabled = dialog.indexOf(
+      'ensureProviderEnabledUseCase.execute(finalId)',
+    );
+    expect(saved).toBeGreaterThan(-1);
+    expect(enabled).toBeGreaterThan(saved);
+    expect(enabled).toBeLessThan(
+      dialog.indexOf('setCustomModalOpen(false)', saved),
+    );
+    expect(dialog).not.toContain(
+      'ensureProviderEnabledUseCase.execute(editingName)',
+    );
+  });
+
   it('pulls the list once for a provider enabled with nothing to show', async () => {
     await new EnsureProviderEnabledUseCase().execute('DeepSeek');
 

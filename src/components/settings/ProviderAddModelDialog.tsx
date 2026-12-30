@@ -83,7 +83,7 @@ export function ProviderAddModelDialog({ providerName, onAdded, compact }: { pro
           type="button"
           size="sm"
           variant="outline"
-          className={cn('h-8 px-3 text-xs rounded-lg', compact && 'h-11 px-4 text-[13px] rounded-xl')}
+          className={cn('h-8 px-3 text-xs rounded-lg', compact && 'h-11 flex-1 justify-center px-4 text-[13px] rounded-xl')}
         >
           {t('provider.models.add')}
         </Button>

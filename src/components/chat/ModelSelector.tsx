@@ -478,12 +478,14 @@ export function ModelSelector({
           models={filteredModels}
           recent={recentModelDetails}
           selection={pairSelection}
+          defaultIdentifier={globalDefaultModel}
           query={searchQuery}
           loading={loading}
           enablementCounts={enablementCounts}
           onQueryChange={setSearchQuery}
           onOpenChange={handleOpenChange}
           onSelect={handleInternalModelChange}
+          onSetDefault={handleSetDefault}
           onSettings={androidNavigation.openModelSettings}
           onOpenPanel={handleOpenPanel}
         />

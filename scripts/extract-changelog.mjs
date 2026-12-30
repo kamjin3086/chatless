@@ -68,7 +68,7 @@ function scanChangelogHeadings(lines) {
   return { releaseHeadings, headings, fence };
 }
 
-function extractManagedChangelog(lines, version) {
+function extractManagedLocales(lines, version) {
   const { releaseHeadings, headings, fence } = scanChangelogHeadings(lines);
   const matches = releaseHeadings.filter((heading) => heading.version === version);
   if (matches.length === 0) throw new Error(`Missing release heading ## [${version}]`);
@@ -94,14 +94,19 @@ function extractManagedChangelog(lines, version) {
     }
   }
 
-  return RELEASE_LOCALES.map((locale) => {
+  return Object.fromEntries(RELEASE_LOCALES.map((locale) => {
     const notes = sections.get(locale)?.join('\n').replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
     if (notes === undefined) throw new Error(`Missing ### ${locale} section`);
     const visibleNotes = notes.replace(/<!--[\s\S]*?-->/g, '').trim();
     if (!visibleNotes) throw new Error(`Empty ### ${locale} section`);
     if (visibleNotes.includes('<!--')) throw new Error(`Unclosed HTML comment in ### ${locale} section`);
-    return `## ${locale}\n\n${notes}`;
-  }).join('\n\n');
+    return [locale, notes];
+  }));
+}
+
+function extractManagedChangelog(lines, version) {
+  const locales = extractManagedLocales(lines, version);
+  return RELEASE_LOCALES.map((locale) => `## ${locale}\n\n${locales[locale]}`).join('\n\n');
 }
 
 async function extractChangelog({ version, path, fallback, managed }) {
@@ -113,29 +118,40 @@ async function extractChangelog({ version, path, fallback, managed }) {
     return fallback;
   }
   const lines = content.replace(/\r\n/g, '\n').split('\n');
-  return managed ? extractManagedChangelog(lines, version) : extractLegacyChangelog(lines, version, fallback);
+  return managed ? extractManagedLocales(lines, version) : extractLegacyChangelog(lines, version, fallback);
 }
 
-async function renderTaggedRelease({ notes, managed, repository, version, tag }) {
-  const parts = await Promise.all((managed ? RELEASE_LOCALES : ['zh-CN']).map(async (locale) => {
-    const template = await readFile(new URL(`./release-notes/${locale}.md`, import.meta.url), 'utf8');
-    return template.trimEnd().replace(/\{\{(REPOSITORY|VERSION|TAG)\}\}/g, (_, token) => ({
+async function readAndroidRelease() {
+  const source = await readFile(new URL('../public/android-latest.txt', import.meta.url), 'utf8');
+  const fields = Object.fromEntries(source.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#')).map((line) => {
+    const split = line.indexOf('=');
+    return [line.slice(0, split).trim(), line.slice(split + 1).trim()];
+  }));
+  let url;
+  try { url = new URL(fields.url); } catch { throw new Error('Invalid Android download URL'); }
+  const asset = url.pathname.match(/^\/[^/]+\/[^/]+\/releases\/download\/(v([^/]+))\/([^/]+\.apk)$/);
+  if (url.protocol !== 'https:' || url.hostname !== 'github.com' || !asset || fields.version !== asset[2] || !asset[3].includes(fields.version)) {
+    throw new Error('Android download must point to the matching versioned GitHub APK');
+  }
+  return { ...fields, url: url.href };
+}
+
+async function renderLocalizedRelease({ notes, managed, repository, version, tag }) {
+  const android = managed ? await readAndroidRelease() : null;
+  const blocks = await Promise.all((managed ? RELEASE_LOCALES : ['zh-CN']).map(async (locale) => {
+    const templatePath = managed ? `./release-notes/${locale}.md` : './release-notes/legacy-zh-CN.md';
+    let template = await readFile(new URL(templatePath, import.meta.url), 'utf8');
+    template = template.trimEnd().replace(/\{\{(REPOSITORY|VERSION|TAG)\}\}/g, (_, token) => ({
       REPOSITORY: repository,
       VERSION: version,
       TAG: tag,
     })[token]);
+    if (!managed) return `${template}\n\n---\n\n## 更新内容\n\n${notes}`;
+    template = template.replaceAll('{{ANDROID_URL}}', android.url).replaceAll('{{ANDROID_VERSION}}', android.version);
+    if (template.includes('{{')) throw new Error('Unknown release template token');
+    return `## ${locale}\n\n${notes[locale]}\n\n---\n\n${template}`;
   }));
-  const changelog = managed ? notes : `## 更新内容\n\n${notes}`;
-  return [...parts, changelog].join('\n\n---\n\n');
-}
-
-function renderManualRelease({ notes, repository, version }) {
-  const zhGuide = `https://github.com/${repository}/blob/main/INSTALLATION_INSTRUCTIONS.md`;
-  const enGuide = `https://github.com/${repository}/blob/main/INSTALLATION_INSTRUCTIONS_EN.md`;
-  return `# Chatless ${version}\n\n` +
-    `请在 Assets 中下载适合您平台的安装包，并参阅[安装指南](${zhGuide})。\n\n` +
-    `Download the installer for your platform from Assets below. See the [installation guide](${enGuide}) for instructions.\n\n` +
-    `---\n\n${notes}`;
+  return blocks.join('\n\n---\n\n');
 }
 
 async function main() {
@@ -162,9 +178,11 @@ async function main() {
   const notes = await extractChangelog({ version, path, fallback, managed });
   const repository = process.env.GITHUB_REPOSITORY;
   if (format !== 'changelog' && !repository) throw new Error('GITHUB_REPOSITORY is required to render release links');
-  let body = notes;
-  if (format === 'tag') body = await renderTaggedRelease({ notes, managed, repository, version, tag: `v${version}` });
-  if (format === 'manual') body = renderManualRelease({ notes, repository, version });
+  let body = managed
+    ? RELEASE_LOCALES.map((locale) => `## ${locale}\n\n${notes[locale]}`).join('\n\n')
+    : notes;
+  if (format === 'tag') body = await renderLocalizedRelease({ notes, managed, repository, version, tag: `v${version}` });
+  if (format === 'manual') body = await renderLocalizedRelease({ notes, managed, repository, version, tag: `v${version}` });
   process.stdout.write(`${body}\n`);
 }
 

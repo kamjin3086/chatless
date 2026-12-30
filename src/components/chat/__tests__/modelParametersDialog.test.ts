@@ -23,6 +23,7 @@ import {
   maxTokensState,
   withMaxTokensState,
 } from '../ModelParametersDialog';
+import { AndroidChatNavigationContext } from '../androidChatNavigation';
 
 const localeState = vi.hoisted(() => ({ locale: 'en' as Locale }));
 vi.mock('@/store/localeStore', () => ({
@@ -35,8 +36,11 @@ vi.mock('@/store/localeStore', () => ({
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children }: PropsWithChildren) =>
     createElement('div', {}, children),
-  DialogContent: ({ children }: PropsWithChildren) =>
-    createElement('div', {}, children),
+  DialogContent: ({
+    children,
+    ...props
+  }: PropsWithChildren<Record<string, unknown>>) =>
+    createElement('div', props, children),
   DialogHeader: ({ children }: PropsWithChildren) =>
     createElement('div', {}, children),
   DialogTitle: ({ children }: PropsWithChildren) =>
@@ -86,6 +90,31 @@ function render(providerName = 'openai') {
 }
 
 describe('the model parameters panel', () => {
+  it('renders the mobile full-height layout and wrapped parameter rows inside Android navigation', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        AndroidChatNavigationContext.Provider,
+        {
+          value: {
+            showConversations: vi.fn(),
+            openModelSettings: vi.fn(),
+            openSettings: vi.fn(),
+          },
+        },
+        createElement(ModelParametersDialog, {
+          open: true,
+          onOpenChange: vi.fn(),
+          providerName: 'openai',
+          modelId: 'gpt-4o',
+          modelLabel: 'GPT-4o',
+        }),
+      ),
+    );
+    expect(html).toContain('data-mobile-dialog="model"');
+    expect(html).toContain('data-param-row');
+    expect(html).toContain('w-[calc(100dvw-0.75rem)]');
+  });
+
   it('leads with the four managed fields and folds the rest into Advanced', () => {
     localeState.locale = 'en';
     const html = render();

@@ -1,15 +1,17 @@
 "use client";
 
-import React, { useMemo, useEffect, useState } from 'react';
+import React, { cloneElement, useMemo, useEffect, useState } from 'react';
 import { Copy, Star, RefreshCcw, Check, Trash2, Loader2, AlertCircle } from 'lucide-react';
 import { cn } from "@/lib/utils";
 import { ContextMenu, createMessageMenuItems } from '@/components/ui/context-menu';
+import { describeTurnError } from '@/lib/chat/turnErrorText';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useChatStore } from '@/store/chatStore';
 import { useLocaleStore } from '@/store/localeStore';
 import { useTranslation } from '@/i18n/useTranslation';
 import { UserMessageBlock } from './UserMessageBlock';
 import { useAndroidChatNavigation } from './androidChatNavigation';
+import { useRunProgress } from '@/lib/mcp/agentLoop/runProgress';
 import { AgentRunNotice } from './AgentRunNotice';
 import { AIMessageBlock } from './AIMessageBlock';
 import type { TurnRunOutcome } from '@/lib/chat/turnProcessFold';
@@ -36,6 +38,10 @@ interface ChatMessageProps {
   status: 'pending' | 'sending' | 'sent' | 'error' | 'loading' | 'aborted';
   thinking_duration?: number;
   thinking_start_time?: number; // 思考开始时间戳（毫秒）
+  // Turn settle time (updated_at, ms). The in-memory store keeps it stale
+  // during a live session, so callers that finished the run in this session
+  // must have captured the real end; AIMessageBlock falls back to it on reload.
+  settledAt?: number;
   onSaveThinkingDuration?: (messageId: string, duration: number) => void;
   
   // 新增的文档引用props
@@ -100,6 +106,7 @@ function ChatMessageComponent({
   status,
   thinking_duration,
   thinking_start_time,
+  settledAt,
   onSaveThinkingDuration,
   
   // 新增的文档引用props
@@ -125,6 +132,7 @@ function ChatMessageComponent({
   // 🔑 检测当前消息是否处于 AgentLoop 运行状态
   const agentRun = useChatStore((s) => s.agentRuns?.[id]);
   const isAgentLoopRunning = agentRun?.running === true;
+  const progressKind = useRunProgress((s) => s.entries[id]?.kind);
   // 🔑 修复界面跳动：追踪消息是否已完成过首次入场动画
   // 一旦消息已经"入场"过（有过内容），后续的追问流程不应再触发入场动画
   const hasEnteredRef = React.useRef(false);
@@ -141,6 +149,8 @@ function ChatMessageComponent({
   const isStreaming = status === 'loading';
   const isError = status === 'error';
   const isContinuation = status === 'aborted' || String(content || '').includes('[用户停止了生成]');
+  const mobileRecovery = android && !isUser && (isError || isContinuation);
+  const pausedNotice = status === 'aborted' && progressKind === 'paused';
   const retryLabel = t(isContinuation ? 'chatGeneration.continue' : 'chatGeneration.retry');
   // 生成期间不显示时间与模型，避免视觉抖动；完成后再显示
   const formattedTime = isStreaming
@@ -182,6 +192,7 @@ function ChatMessageComponent({
         ? 'aborted'
         : 'success';
   const shouldShowTimestamp = isSettled && !hasRunningToolCall && !isAgentLoopRunning;
+  const showFooter = shouldShowTimestamp && Boolean(formattedTime || (!isUser && model));
   
   // 思考中已经有自己的活动指示（思考栏的 spinner + 计时），不要再叠一个"处理中..."。
   const isThinkingActive = !isUser && (
@@ -192,11 +203,20 @@ function ChatMessageComponent({
   // 🔑 决定是否显示 AgentLoop 运行指示器
   // 条件：AI消息 + AgentLoop 正在运行 + 没有活跃的工具卡片 + 不在思考中
   // （同一时刻只允许一个"正在忙"的指示器）
-  const shouldShowAgentLoopIndicator = !isUser && isAgentLoopRunning && !hasRunningToolCall && !isThinkingActive;
+  const shouldShowAgentLoopIndicator = !isUser && !progressKind && isAgentLoopRunning && !hasRunningToolCall && !isThinkingActive;
   
   // 仅对"正在生成/刚发送"的消息开启入场动画；历史消息不做入场动画，避免切换会话时整列表闪烁
   // 🔑 修复：如果消息已经入场过，不再触发入场动画
   const shouldAnimateEnter = !hasEnteredRef.current && (isStreaming || status === 'sending' || status === 'pending');
+
+  // A failed turn's body is the raw transport text; map it to a readable
+  // summary and keep the original behind a disclosure. Presentation only -
+  // what gets persisted never changes. describeTurnError reads the locale
+  // store itself; this dependency re-derives the summary on a locale switch.
+  const turnError = useMemo(
+    () => (isError && !isUser ? describeTurnError(content) : null),
+    [isError, isUser, content, locale],
+  );
 
   const messageContent = useMemo(() => {
     if (DEBUG_CHAT_MESSAGE) { /* noop */ }
@@ -228,8 +248,10 @@ function ChatMessageComponent({
             }
           }}
           runOutcome={runOutcome}
+          turnStartAt={new Date(timestamp).getTime()}
+          turnEndAt={settledAt}
         />;
-  }, [isUser, id, content, documentReference?.fileName, contextData, knowledgeBaseReference?.id, citations, images?.length, onEdit, onCopy, isStreaming, thinking_duration, thinking_start_time, onSaveThinkingDuration, segments, viewModel, runOutcome]);
+  }, [isUser, id, content, documentReference?.fileName, contextData, knowledgeBaseReference?.id, citations, images?.length, onEdit, onCopy, isStreaming, thinking_duration, thinking_start_time, settledAt, onSaveThinkingDuration, segments, viewModel, runOutcome]);
 
   // ⚠️ 【Fallback机制】：优先使用 segments，仅在 segments 为空时使用 content
   // 
@@ -323,7 +345,33 @@ function ChatMessageComponent({
                   <span>{t('chatGeneration.failed')}</span>
                 </div>
               )}
-              {messageContent}
+              {turnError ? (
+                <div>
+                  {/* The summary replaces the raw text as the body; the block
+                      still owns the turn fold row and the outcome wiring. */}
+                  {cloneElement(
+                    messageContent as React.ReactElement<Record<string, unknown>>,
+                    { content: turnError.summary },
+                  )}
+                  {turnError.detail && (
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                      {turnError.detail}
+                    </p>
+                  )}
+                  {turnError.raw && (
+                    <details className="mt-1.5">
+                      <summary className="cursor-pointer text-xs text-slate-500 transition-colors hover:text-slate-600 dark:text-slate-400 dark:hover:text-slate-300">
+                        {t('chatMessage.details')}
+                      </summary>
+                      <pre className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-slate-500 dark:text-slate-400">
+                        {turnError.raw}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+              ) : (
+                messageContent
+              )}
               {!isUser && <AgentRunNotice id={id} onContinue={status === 'aborted' ? onRetry : undefined} />}
             </div>
           </motion.div>
@@ -356,12 +404,15 @@ function ChatMessageComponent({
         )}
 
         {/* 错误态常驻重试入口 */}
-        {!isUser && isError && onRetry && !shouldShowTimestamp && (
+        {!isUser && onRetry && !pausedNotice && (mobileRecovery ? !isAgentLoopRunning && !showFooter : isError && !shouldShowTimestamp) && (
           <div className="flex items-center gap-2 ml-1 mt-1.5 self-start">
             <button
               onClick={onRetry}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
-              aria-label={t('chatGeneration.retryLabel')}
+              type="button"
+              className={cn('inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md focus-visible:ring-2',
+                android && 'min-h-11 min-w-11 text-sm',
+                isError ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30' : 'text-blue-600 dark:text-blue-400')}
+              aria-label={t(isContinuation ? 'chatGeneration.continueLabel' : 'chatGeneration.retryLabel')}
             >
               <RefreshCcw className="w-3 h-3" />
               {retryLabel}
@@ -370,7 +421,7 @@ function ChatMessageComponent({
         )}
 
         {/* 元数据与操作：默认隐身，hover / 焦点时出现一次 */}
-        {shouldShowTimestamp && (formattedTime || (!isUser && model)) && (
+        {showFooter && (
           <div className={cn(
             "flex items-center justify-between flex-nowrap text-[11px] text-slate-400 dark:text-slate-500 ml-1 mt-1",
             android || isError ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150",
@@ -388,20 +439,22 @@ function ChatMessageComponent({
             {!isUser && (
               <div className="flex items-center gap-0.5 whitespace-nowrap" data-msg-actions>
                 {thoughtThisTurn && <ThinkingLevelFacts messageId={id} />}
-                {onRetry && (
+                {onRetry && !pausedNotice && (
                   <button
                     onClick={onRetry}
                     className={cn(
                       "p-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50",
-                      android && "flex size-11 items-center justify-center",
+                      android && "flex min-h-11 min-w-11 items-center justify-center",
+                      mobileRecovery && "gap-1 px-2 text-sm font-medium",
                       isError
                         ? "text-red-500 hover:text-red-600 dark:text-red-400"
-                        : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                        : mobileRecovery ? "text-blue-600 dark:text-blue-400" : "text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
                     )}
                     title={retryLabel}
                     aria-label={t(isContinuation ? 'chatGeneration.continueLabel' : 'chatGeneration.retryLabel')}
                   >
                     <RefreshCcw className="w-3 h-3" />
+                    {mobileRecovery && retryLabel}
                   </button>
                 )}
                 <button
@@ -504,6 +557,7 @@ export function chatMessagePropsEqual(prev: ChatMessageProps, next: ChatMessageP
     prev.timestamp === next.timestamp &&
     prev.thinking_duration === next.thinking_duration &&
     prev.thinking_start_time === next.thinking_start_time &&
+    prev.settledAt === next.settledAt &&
     (prev.images?.length || 0) === (next.images?.length || 0) &&
     prev.versionControls?.current === next.versionControls?.current &&
     prev.versionControls?.total === next.versionControls?.total &&

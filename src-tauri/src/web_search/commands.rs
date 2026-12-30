@@ -66,11 +66,7 @@ pub struct WebFetchResult {
 
 #[tauri::command]
 pub async fn native_web_search(request: WebSearchRequest) -> Result<Vec<WebSearchResult>, String> {
-  log::info!(
-    "[WEB_SEARCH] provider={} query={}",
-    request.provider,
-    request.query
-  );
+  log::info!("[WEB_SEARCH] provider={}", request.provider);
   let client = http_client::get_browser_like_client() // 统一走“浏览器头”客户端，兼容更多场景
     .map_err(|e| format!("init http client failed: {}", e))?;
   let client_ref: &Client = &client;
@@ -102,6 +98,46 @@ fn limit_search_snippets(results: &mut [WebSearchResult]) {
       }
     }
   }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn search_then_fetch_uses_the_shared_web_commands() {
+  use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+  use tokio::net::TcpListener;
+
+  // Exercise the same request shapes as the adapter without a live provider or API key.
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let base = format!("http://{}", listener.local_addr().unwrap());
+  let page = format!("{base}/weather");
+  let results = serde_json::json!({"results": [{"title": "Forecast", "url": page, "content": "Today"}]});
+  let server = tokio::spawn(async move {
+    for (path, body) in [
+      ("/search?", results.to_string()),
+      ("/weather ", "<title>Forecast</title><p>Sunny</p><a href='/next'>Next</a>".to_string()),
+    ] {
+      let (mut stream, _) = listener.accept().await.unwrap();
+      let mut lines = BufReader::new(&mut stream).lines();
+      let request = lines.next_line().await.unwrap().unwrap();
+      assert!(request.starts_with(&format!("GET {path}")));
+      while let Some(header) = lines.next_line().await.unwrap() {
+        if header.is_empty() {
+          break;
+        }
+      }
+      let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+      stream.write_all(reply.as_bytes()).await.unwrap();
+    }
+  });
+  let search = serde_json::json!({"provider":"searxng", "query":"forecast", "baseUrl":base});
+  let hits = native_web_search(serde_json::from_value(search).unwrap()).await.unwrap();
+  assert_eq!(hits[0].url, page);
+  let fetch = serde_json::json!({"provider":"searxng", "url":hits[0].url, "useReadability":false});
+  let result = native_web_fetch(serde_json::from_value(fetch).unwrap()).await.unwrap();
+  assert_eq!(result.title, "Forecast");
+  assert!(result.content.contains("Sunny"));
+  assert_eq!(result.links, vec![format!("{base}/next")]);
+  server.await.unwrap();
 }
 
 #[cfg(test)]
@@ -334,11 +370,7 @@ async fn call_searxng_search(
 
 #[tauri::command]
 pub async fn native_web_fetch(request: WebFetchRequest) -> Result<WebFetchResult, String> {
-  log::info!(
-    "[WEB_FETCH] provider={} url={}",
-    request.provider,
-    request.url
-  );
+  log::info!("[WEB_FETCH] provider={}", request.provider);
   let client = http_client::get_browser_like_client()
     .map_err(|e| format!("init http client failed: {}", e))?;
   let client_ref: &Client = &client;
@@ -381,11 +413,7 @@ async fn call_google_search(
     .text()
     .await
     .map_err(|e| format!("read body failed: {}", e))?;
-  log::info!(
-    "[WEB_SEARCH][google] status={} body_head={}",
-    status,
-    sample_for_log(&text)
-  );
+  log::info!("[WEB_SEARCH][google] status={}", status);
   let resp: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
     format!(
       "decode json failed: {}; body_head={}",
@@ -476,11 +504,7 @@ async fn call_ollama_fetch(
     .text()
     .await
     .map_err(|e| format!("read body failed: {}", e))?;
-  log::info!(
-    "[WEB_FETCH][ollama] status={} body_head={}",
-    status,
-    sample_for_log(&text)
-  );
+  log::info!("[WEB_FETCH][ollama] status={}", status);
   let resp: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
     format!(
       "decode json failed: {}; body_head={}",
@@ -521,7 +545,6 @@ async fn call_basic_fetch(
   request: WebFetchRequest,
 ) -> Result<WebFetchResult, String> {
   // 兼容性降级：直接 GET 网页并尝试提取标题，正文以纯文本截断返回
-  log::info!("[WEB_FETCH][basic] GET {}", request.url);
   let body = client
     .get(&request.url)
     .send()
@@ -627,11 +650,7 @@ async fn call_bing_search(
     .text()
     .await
     .map_err(|e| format!("read body failed: {}", e))?;
-  log::info!(
-    "[WEB_SEARCH][bing] status={} body_head={}",
-    status,
-    sample_for_log(&text)
-  );
+  log::info!("[WEB_SEARCH][bing] status={}", status);
   let resp: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
     format!(
       "decode json failed: {}; body_head={}",
@@ -692,7 +711,6 @@ async fn call_custom_scraper(
     let kp = if safe { "1" } else { "-2" };
     url.push_str(&format!("&kp={}", kp));
   }
-  log::info!("[WEB_SEARCH][scrape] GET {}", url);
   let mut req = client.get(url);
   if let Some(lang) = request
     .accept_language
@@ -708,7 +726,6 @@ async fn call_custom_scraper(
     .text()
     .await
     .map_err(|e| format!("read body failed: {}", e))?;
-  log::info!("[WEB_SEARCH][scrape] body_head={}", sample_for_log(&body));
 
   let document = Html::parse_document(&body);
   let result_selector = Selector::parse("div.result").map_err(|e| e.to_string())?;
@@ -793,11 +810,7 @@ async fn call_ollama_search(
     .text()
     .await
     .map_err(|e| format!("read body failed: {}", e))?;
-  log::info!(
-    "[WEB_SEARCH][ollama] status={} body_head={}",
-    status,
-    sample_for_log(&text)
-  );
+  log::info!("[WEB_SEARCH][ollama] status={}", status);
   let resp: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
     format!(
       "decode json failed: {}; body_head={}",

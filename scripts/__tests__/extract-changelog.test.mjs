@@ -172,20 +172,43 @@ describe('extract-changelog legacy versions', () => {
 });
 
 describe('GitHub Release bodies', () => {
-  it('ends the tagged release body with both locale sections after the download and installation material', () => {
+  it.each(['tag', 'manual'])(
+    'puts changes first and keeps each language together for %s',
+    (format) => {
+      const result = run('0.8.3', ['--format', format]);
+      expect(result.status).toBe(0);
+      const body = result.stdout;
+      const [zh, en] = localizedNotes.trimEnd().split('## en-US');
+      expect(body.startsWith(zh)).toBe(true);
+      expect(body).toContain('## en-US' + en);
+      expect(body.match(/^## .+$/gm)).toEqual(['## zh-CN', '## en-US']);
+      const [chinese, english] = body.split('## en-US');
+      expect(chinese).toContain('### 下载');
+      expect(chinese).not.toContain('INSTALLATION_INSTRUCTIONS_EN');
+      expect(english).toContain('### Downloads');
+      expect(english).not.toContain('安装指南');
+      expect(body).not.toContain('sudo xattr');
+      const links = body
+        .split('](')
+        .map((part) => part.split(')')[0])
+        .filter((url) => url.endsWith('.apk'));
+      expect(links).toHaveLength(2);
+      expect(links[0]).toBe(links[1]);
+      expect(links[0]).toMatch(/^https:.*github.com.*releases.download.v/);
+      expect(chinese).toContain(links[0]);
+      expect(english).toContain(links[0]);
+    },
+  );
+
+  it('links the desktop build without deriving the Android build from its version', () => {
     const result = run('ignored', ['--format', 'tag'], { VERSION: 'v0.8.3' });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
       'https://github.com/fixture/chatless/releases/download/v0.8.3/Chatless_0.8.3_x64-setup.exe',
     );
-    expect(result.stdout).toContain('## 安装说明');
-    expect(result.stdout).toContain('## Installation');
-    expect(result.stdout).toContain('```bash\n   sudo xattr');
-    expect(result.stdout.match(/^## (zh-CN|en-US)$/gm)).toEqual([
-      '## zh-CN',
-      '## en-US',
-    ]);
-    expect(result.stdout.endsWith(localizedNotes)).toBe(true);
+    expect(result.stdout).toContain('Chatless_0.8.3_windows_x64_portable.zip');
+    expect(result.stdout).not.toContain('0.8.3_android');
+    expect(result.stdout).not.toContain('{{');
   });
 
   it('keeps the tagged release body in the legacy single-language shape at the cutoff', () => {
@@ -209,14 +232,11 @@ describe('GitHub Release bodies', () => {
     );
     const result = run('0.8.3', ['--format', 'manual'], env);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Assets below');
     expect(result.stdout).toContain('/blob/main/INSTALLATION_INSTRUCTIONS.md');
     expect(result.stdout).toContain(
       '/blob/main/INSTALLATION_INSTRUCTIONS_EN.md',
     );
-    expect(result.stdout).not.toContain('/releases/download/');
     expect(result.stdout).not.toContain(env.LEGACY_RELEASE_NOTES);
-    expect(result.stdout.endsWith(localizedNotes)).toBe(true);
   });
 
   it('passes through the historical manual input without consulting the changelog', () => {

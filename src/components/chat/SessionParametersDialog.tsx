@@ -70,6 +70,7 @@ import {
   type CustomParameterRow,
 } from '@/lib/chat/advancedParameterMerge';
 import { useTranslation } from '@/i18n/useTranslation';
+import { useAndroidChatNavigation } from './androidChatNavigation';
 import type { TranslationKey } from '@/i18n/types';
 
 /** One row of the custom-parameter editor. `raw` keeps a loaded value verbatim
@@ -144,6 +145,7 @@ export function SessionParametersDialog({
   currentParameters,
 }: SessionParametersDialogProps) {
   const t = useTranslation();
+  const android = Boolean(useAndroidChatNavigation());
 
   // The conversation's own opinions, sparse: a field with no entry here follows the
   // model. `patchRef` is the latest complete patch, so two quick edits cannot lose
@@ -791,7 +793,7 @@ export function SessionParametersDialog({
   ) => {
     const view = fieldView(valueKey);
     return (
-      <div className="flex items-center gap-2 py-1">
+      <div data-session-param-row className="flex items-center gap-2 py-1">
         {choiceSelect(label, view.choice, (choice) =>
           handleFieldChoice(valueKey, choice),
         )}
@@ -813,7 +815,7 @@ export function SessionParametersDialog({
     // A refusal sends nothing, so it is never "On": the disabled toggle says so.
     const streamingOn = view.source !== 'none' && view.value !== false;
     return (
-      <div className="flex items-center gap-2 py-1">
+      <div data-session-param-row className="flex items-center gap-2 py-1">
         {choiceSelect(
           t('settings.sessionParameters.streamingLabel'),
           view.choice,
@@ -849,7 +851,7 @@ export function SessionParametersDialog({
   };
 
   const thinkingField = () => (
-    <div className="flex items-center gap-2 py-1">
+    <div data-session-param-row className="flex items-center gap-2 py-1">
       <div className="flex items-center gap-1.5 w-28 shrink-0">
         <Label className="text-xs text-slate-600 dark:text-slate-300">
           {t('modelParams.thinkingLevel')}
@@ -989,7 +991,7 @@ export function SessionParametersDialog({
   const formatField = () => {
     const view = fieldView('format');
     return (
-      <div className="flex items-center gap-2 py-1">
+      <div data-session-param-row className="flex items-center gap-2 py-1">
         {choiceSelect(
           t('settings.sessionParameters.formatLabel'),
           view.choice,
@@ -1125,9 +1127,22 @@ export function SessionParametersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="grid-cols-1 max-w-4xl w-[96vw] sm:w-[85vw] p-0 overflow-hidden bg-white dark:bg-slate-900 border-0 shadow-xl">
+      <DialogContent
+        data-mobile-dialog={android ? 'session' : undefined}
+        className={cn(
+          'grid-cols-1 max-w-4xl p-0 overflow-hidden bg-white dark:bg-slate-900 border-0 shadow-xl',
+          android
+            ? 'flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100dvw-1rem)] max-w-none flex-col gap-0 rounded-2xl'
+            : 'w-[96vw] sm:w-[85vw]',
+        )}
+      >
         {/* Header - 紧凑精致 */}
-        <DialogHeader className="px-5 py-3 border-b border-slate-100 dark:border-slate-800/60">
+        <DialogHeader
+          className={cn(
+            'border-b border-slate-100 dark:border-slate-800/60',
+            android ? 'shrink-0 px-4 py-3' : 'px-5 py-3',
+          )}
+        >
           <div className="flex items-center gap-3">
             <div className="p-1.5 bg-slate-100 dark:bg-slate-800 rounded-md">
               <Settings className="w-4 h-4 text-slate-500 dark:text-slate-400" />
@@ -1153,18 +1168,37 @@ export function SessionParametersDialog({
         </DialogHeader>
 
         {/* Content with Tabs */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
-          <div className="px-5 pt-2">
-            <TabsList className="h-8 p-0.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as any)}
+          className={android ? 'flex min-h-0 flex-1 flex-col' : undefined}
+        >
+          <div className={android ? 'shrink-0 px-4 pt-3' : 'px-5 pt-2'}>
+            <TabsList
+              className={cn(
+                'h-8 p-0.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md',
+                android && 'h-11 w-full',
+              )}
+            >
               <TabsTrigger
                 value="prompt"
-                className="px-4 py-1 text-xs rounded-md data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm"
+                className={cn(
+                  'rounded-md data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm',
+                  android
+                    ? 'min-h-10 flex-1 px-4 py-2 text-sm'
+                    : 'px-4 py-1 text-xs',
+                )}
               >
                 {t('settings.sessionParameters.tabPrompt')}
               </TabsTrigger>
               <TabsTrigger
                 value="params"
-                className="px-4 py-1 text-xs rounded-md data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm"
+                className={cn(
+                  'rounded-md data-[state=active]:bg-white dark:data-[state=active]:bg-slate-700 data-[state=active]:shadow-sm',
+                  android
+                    ? 'min-h-10 flex-1 px-4 py-2 text-sm'
+                    : 'px-4 py-1 text-xs',
+                )}
               >
                 {t('settings.sessionParameters.tabParams')}
               </TabsTrigger>
@@ -1172,10 +1206,28 @@ export function SessionParametersDialog({
           </div>
 
           {/* 提示词页：左侧侧边栏 + 右侧编辑区 */}
-          <TabsContent value="prompt" className="mt-0">
-            <div className="px-5 pb-4 h-[60vh] flex gap-4">
+          <TabsContent
+            value="prompt"
+            className={
+              android
+                ? 'mt-0 flex min-h-0 flex-1 flex-col overflow-hidden'
+                : 'mt-0'
+            }
+          >
+            <div
+              className={
+                android
+                  ? 'flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pb-3'
+                  : 'px-5 pb-4 h-[60vh] flex gap-4'
+              }
+            >
               {/* Sidebar - 更精致 */}
-              <div className="w-64 shrink-0 h-full border border-slate-200/60 dark:border-slate-700/40 rounded-lg overflow-hidden flex flex-col bg-slate-50/30 dark:bg-slate-800/20">
+              <div
+                className={cn(
+                  'shrink-0 border border-slate-200/60 dark:border-slate-700/40 rounded-lg overflow-hidden flex flex-col bg-slate-50/30 dark:bg-slate-800/20',
+                  android ? 'h-44 w-full' : 'w-64 h-full',
+                )}
+              >
                 {/* 搜索和筛选 */}
                 <div className="p-2.5 border-b border-slate-200/60 dark:border-slate-700/40 space-y-2">
                   <div className="relative">
@@ -1186,7 +1238,10 @@ export function SessionParametersDialog({
                       placeholder={t(
                         'settings.sessionParameters.searchPlaceholder',
                       )}
-                      className="pl-8 h-7 text-xs bg-white dark:bg-slate-800 border-slate-200/60 dark:border-slate-700/40 rounded-md"
+                      className={cn(
+                        'pl-8 bg-white dark:bg-slate-800 border-slate-200/60 dark:border-slate-700/40 rounded-md',
+                        android ? 'h-11 text-base' : 'h-7 text-xs',
+                      )}
                     />
                   </div>
                   <button
@@ -1254,7 +1309,13 @@ export function SessionParametersDialog({
               </div>
 
               {/* Editor - 更精致 */}
-              <div className="flex-1 h-full flex flex-col overflow-hidden">
+              <div
+                className={
+                  android
+                    ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+                    : 'flex-1 h-full flex flex-col overflow-hidden'
+                }
+              >
                 {/* 操作按钮组 */}
                 <div className="flex items-center gap-2 mb-3">
                   <button
@@ -1357,13 +1418,27 @@ export function SessionParametersDialog({
           </TabsContent>
 
           {/* Parameters tab: the lead fields first, the rest behind a disclosure */}
-          <TabsContent value="params" className="mt-0">
+          <TabsContent
+            value="params"
+            className={
+              android
+                ? 'mt-0 flex min-h-0 flex-1 flex-col overflow-hidden'
+                : 'mt-0'
+            }
+          >
             <TooltipProvider>
               {/* Until a load for the current identity answers, the whole parameter
                   surface is inert: no edit and no reset can land against the previous
                   identity's state. The prompt tab stays outside this gate. */}
               <fieldset disabled={!ready} className="min-w-0 border-0 p-0 m-0">
-                <div className="px-3 sm:px-5 py-3 space-y-2 h-[min(60vh,calc(100dvh-13rem))] overflow-y-auto max-md:[&_div.py-1]:flex-wrap max-md:[&_input[type=range]]:min-w-[45%]">
+                <div
+                  className={cn(
+                    'px-3 sm:px-5 py-3 space-y-2 overflow-y-auto',
+                    android
+                      ? 'min-h-0 flex-1 px-4 max-md:[&_input[type=range]]:min-w-[45%]'
+                      : 'h-[min(60vh,calc(100dvh-13rem))] max-md:[&_div.py-1]:flex-wrap max-md:[&_input[type=range]]:min-w-[45%]',
+                  )}
+                >
                   {thinkingField()}
                   {managedNumberField(
                     'temperature',
@@ -1433,7 +1508,12 @@ export function SessionParametersDialog({
         </Tabs>
 
         {/* Footer - 精致紧凑 */}
-        <DialogFooter className="px-5 py-2 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/30 dark:bg-slate-800/10">
+        <DialogFooter
+          className={cn(
+            'border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/30 dark:bg-slate-800/10',
+            android ? 'shrink-0 flex-wrap gap-2 px-4 py-3' : 'px-5 py-2',
+          )}
+        >
           <div className="flex items-center gap-1.5 w-full">
             {activeTab === 'params' ? (
               <button

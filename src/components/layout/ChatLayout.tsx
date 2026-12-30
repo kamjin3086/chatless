@@ -361,7 +361,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             "chat-rail bg-white dark:bg-slate-900 flex flex-col min-h-0 flex-shrink-0 glass-surface",
             android
               ? cn(
-                  'absolute inset-y-0 left-0 z-[50] w-[min(78%,20rem)] border-r border-slate-200/60 shadow-[1.25rem_0_2.5rem_-1rem_rgba(15,23,42,0.5)] dark:border-white/10',
+                  'absolute inset-y-0 left-0 z-[50] w-[min(calc(100%_-_3rem),23rem)] border-r border-slate-200/60 shadow-[1.25rem_0_2.5rem_-1rem_rgba(15,23,42,0.5)] dark:border-white/10',
                   'transition-[transform,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
                   drawerOpen ? 'translate-x-0 visible' : 'invisible -translate-x-full',
                 )
@@ -375,7 +375,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         >
           {android && (
             <header className="app-topbar flex shrink-0 items-center justify-between border-b border-border px-3">
-              <h1 className="text-base font-semibold">{t('androidChat.conversations')}</h1>
+              <h1 className="min-w-0 truncate text-base font-semibold">{t('androidChat.conversations')}</h1>
+              <button
+                type="button"
+                onClick={() => void handleNewChat()}
+                className="ml-auto flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-sky-800 active:bg-sky-600/10 dark:text-sky-200"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                {t('conversation.newTitle')}
+              </button>
               <IconButton icon={Settings} title={t('androidSettings.title')} onClick={() => openSettings()} className="size-12" />
             </header>
           )}
@@ -424,13 +432,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             </div>
           </div>
 
-          <div className="shrink-0 px-2.5 py-1.5">
+          {!android && <div className="shrink-0 px-2.5 py-1.5">
             <button
               type="button"
               disabled={Boolean(archivedTarget)}
               title={archivedTarget ? t('chatSidebar.restoreWorkspace') : pendingWorkspace?.path}
               onClick={() => void handleNewChat()}
-              className={cn("flex w-full min-w-0 items-center gap-2 rounded-lg border border-slate-500/20 bg-slate-500/8 px-2.5 text-left text-sm font-medium text-slate-900 hover:bg-slate-500/15 focus-visible:outline-2 focus-visible:outline-sky-600 disabled:opacity-50 dark:text-slate-100 dark:focus-visible:outline-sky-400", android ? "min-h-12" : "min-h-9")}
+              className={cn("flex w-full min-w-0 items-center gap-2 rounded-lg border border-slate-500/20 bg-slate-500/8 px-2.5 text-left text-sm font-medium text-slate-900 hover:bg-slate-500/15 focus-visible:outline-2 focus-visible:outline-sky-600 disabled:opacity-50 dark:text-slate-100 dark:focus-visible:outline-sky-400", "min-h-9")}
             >
               <Plus aria-hidden="true" className="size-4 shrink-0" />
               <span className="shrink-0">{t('chatSidebar.newConversation')}</span>
@@ -440,7 +448,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 </span>
               )}
             </button>
-          </div>
+          </div>}
 
           {/* 对话分类 */}
           {(!isSearching || activeFilter === 'archived') && (
@@ -457,7 +465,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     onClick={() => handleFilterChange(filter)}
                     className={cn(
                       'flex min-h-7 items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sky-600 motion-reduce:transition-none dark:focus-visible:outline-sky-400',
-                      android && 'min-h-12',
+                      android && 'min-h-11',
                       activeFilter === filter
                         ? 'bg-sky-600/10 text-sky-800 dark:bg-sky-400/12 dark:text-sky-200'
                         : 'text-slate-700 hover:bg-slate-500/10 dark:text-slate-300',
@@ -548,6 +556,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             onSection={showSettingsSection}
             onBack={closeSettings}
             addProvider={view.addProvider}
+            onOpenConversation={showChat}
           />
         )}
 

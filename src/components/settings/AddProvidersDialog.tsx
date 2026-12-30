@@ -271,6 +271,12 @@ export function AddProvidersDialog({ trigger, editProvider, open: externalOpen, 
       } as any);
       // 再统一通过用例写入可选的 url（触发刷新链路）
       await updateProviderConfigUseCase.execute(finalId, { url, displayName, strategy: customStrategy, apiKey: apiKey || null });
+      // Creating a visible custom service is its first enable. Only now are
+      // its actual URL and optional key available to the model strategy.
+      if (compact && url) {
+        const { ensureProviderEnabledUseCase } = await import('@/lib/provider/usecases/EnsureProviderEnabled');
+        await ensureProviderEnabledUseCase.execute(finalId);
+      }
       setVisibleMap(m=>({ ...m, [finalId]: true }));
       setCustomProviders(prev => ([...prev, { id: finalId, displayName, url, strategy: customStrategy, isVisible: true }]));
       toast.success(translateNotification('provider.chooser.added'));

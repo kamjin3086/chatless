@@ -5,7 +5,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { InputField } from "./InputField";
 import { cn } from "@/lib/utils";
 import { ProviderRenameModelDialog } from "./ProviderRenameModelDialog";
-import { KeyRound, MoreHorizontal, SlidersHorizontal, Brain, Workflow, Camera, Trash2, Zap, RotateCcw, Check } from "lucide-react";
+import { KeyRound, MoreHorizontal, SlidersHorizontal, Brain, Workflow, Trash2, Zap, RotateCcw, Check } from "lucide-react";
 import type { ModelMetadata } from "@/lib/metadata/types";
 import { toast } from "@/components/ui/sonner";
 import { useTranslation } from "@/i18n/useTranslation";
@@ -15,11 +15,6 @@ import type { TranslationKey } from "@/i18n/types";
 import { useLocaleStore } from "@/store/localeStore";
 import { getModelCapabilities } from "@/lib/provider/staticModels";
 import { inferStrategyFromModelId } from "@/lib/provider/strategyInference";
-import {
-  getModelCapabilityOverrides,
-  onModelCapabilitiesChanged,
-  setModelCapabilityOverride,
-} from "@/lib/provider/modelCapabilityOverrides";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useModelCheckStore } from '@/store/modelCheckStore';
 import { MODEL_PROBE_MAX_OUTPUT_TOKENS, MODEL_PROBE_TOKEN_BOUND, probeModel } from '@/lib/llm/modelProbe';
@@ -94,29 +89,6 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
 
   // 控制“模型级 API Key”输入展开/收起
   const [editingModelKey, setEditingModelKey] = useState(false);
-  // 视觉能力覆盖：undefined = 还没读到，null = 跟随自动判断。
-  const [visionOverride, setVisionOverride] = useState<boolean | null | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    const load = () => {
-      void getModelCapabilityOverrides(providerName, model.name).then((overrides) => {
-        if (alive) setVisionOverride(overrides.vision ?? null);
-      });
-    };
-    load();
-    const unsubscribe = onModelCapabilitiesChanged((detail) => {
-      if (
-        detail.providerName === providerName &&
-        detail.modelId === model.name &&
-        detail.capability === 'vision'
-      )
-        load();
-    });
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, [providerName, model.name]);
   const modelKeyRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     function onDocMouseDown(e: MouseEvent) {
@@ -133,19 +105,20 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
     <div
       className={cn(
         'group/item w-full flex items-center gap-1 px-1.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors rounded-md',
-        compact && 'min-h-11 px-2 gap-0.5 rounded-xl',
+        // Let names wrap beside a fixed pair of actions; key editing needs a row of its own.
+        compact && 'min-h-14 gap-1 rounded-none px-0 py-2',
+        compact && editingModelKey && 'flex-col items-stretch',
       )}
     >
       {/* 左侧：模型名与能力标记 */}
-      <div className="flex flex-row items-center justify-start flex-auto min-w-0 pr-1 gap-1.5 text-sm">
+      <div className={cn('flex flex-row items-center justify-start flex-auto min-w-0 pr-1 gap-1.5 text-sm', compact && 'flex-1 flex-wrap gap-1 pr-0')}>
         <button
           type="button"
           className={cn(
             'text-left text-sm font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded-md px-0.5',
-            // A model id is the whole row's subject: on a phone it wraps rather than losing its
-            // tail to an ellipsis, because "Qwen3.8-Flash-Next…" is four different models.
+            // Keep the entire ID readable, including unbroken model names.
             compact
-              ? 'min-w-0 py-2 text-[15px] leading-snug whitespace-normal line-clamp-2'
+              ? 'w-full min-w-0 py-0.5 text-[14px] leading-snug whitespace-normal break-words'
               : 'truncate',
           )}
           title={model.name}
@@ -159,35 +132,19 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
           {model.label || model.name}
         </button>
 
-        {/* 能力图标 */}
+        {/* 能力图标；视觉默认所有模型都尝试，不再单独显形或配置。 */}
         {(() => {
           const inferred = getModelCapabilities(model.name);
-          const visionManual = visionOverride !== undefined && visionOverride !== null;
-          const supportsVision = visionManual ? !!visionOverride : !!inferred.supportsVision;
-          const items: Array<{
-            show: boolean;
-            muted?: boolean;
-            Icon: any;
-            title: string;
-          }> = [
+          const items: Array<{ show: boolean; Icon: any; title: string }> = [
             { show: !!inferred.supportsThinking, Icon: Brain, title: t('provider.models.supportsReasoning') },
             { show: !!inferred.supportsFunctionCalling, Icon: Workflow, title: t('provider.models.supportsTools') },
-            {
-              // 手动选了「不支持」也亮着、但置灰：不然用户看不出这里被管过。
-              show: supportsVision || visionManual,
-              muted: !supportsVision,
-              Icon: Camera,
-              title: visionManual
-                ? t(supportsVision ? 'provider.models.visionManualOn' : 'provider.models.visionManualOff')
-                : t('provider.models.supportsVision'),
-            },
           ];
           return (
             <span className="inline-flex items-center gap-0.5 text-slate-400">
               {items.filter((i) => i.show).map((i, idx) => (
                 <i.Icon
                   key={idx}
-                  className={`w-3.5 h-3.5${i.muted ? ' opacity-40' : ''}`}
+                  className="w-3.5 h-3.5"
                   title={i.title}
                 />
               ))}
@@ -204,7 +161,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
       </div>
 
       {/* 右侧：输入与菜单，整体右对齐 */}
-      <div className={cn('ml-auto mr-2 flex items-center gap-0.5', compact && 'mr-0')}>
+      <div className={cn('ml-auto mr-2 flex items-center gap-0.5', compact && 'ml-0 mr-0 shrink-0 justify-end gap-1', compact && editingModelKey && 'w-full flex-wrap')}>
         {/* 健康检查：悬浮可见的小按钮 */}
         {(() => {
           const [isChecking, setIsChecking] = useState(false);
@@ -306,6 +263,13 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
               {t('provider.models.parameters')}
             </DropdownMenuItem>
 
+            {compact && showApiKeyFields && (
+              <DropdownMenuItem onSelect={() => setEditingModelKey(true)}>
+                <KeyRound />
+                {t(apiKeyValue ? 'provider.models.editModelKey' : 'provider.models.setModelKey')}
+              </DropdownMenuItem>
+            )}
+
             {allowStrategyActions && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
@@ -386,34 +350,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
               </DropdownMenuSub>
             )}
 
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <Camera />{t('provider.models.visionCapability')}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-52">
-                {/* 名字推断认不出本地服务上的视觉模型，也没法推翻误判，这里让人接手。 */}
-                <DropdownMenuItem
-                  onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', null)}
-                >
-                  <span className="flex-1">{t('provider.models.visionFollowAuto')}</span>
-                  {visionOverride === null && <Check className="w-3.5 h-3.5 text-blue-500" />}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', true)}
-                >
-                  <span className="flex-1">{t('provider.models.visionCanSendImages')}</span>
-                  {visionOverride === true && <Check className="w-3.5 h-3.5 text-blue-500" />}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => void setModelCapabilityOverride(providerName, model.name, 'vision', false)}
-                >
-                  <span className="flex-1">{t('provider.models.visionNoSupport')}</span>
-                  {visionOverride === false && <Check className="w-3.5 h-3.5 text-blue-500" />}
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
 
-            <DropdownMenuSeparator />
 
             <ProviderRenameModelDialog providerName={providerName} modelName={model.name} currentLabel={model.label} />
             {canDelete && allowDelete && (
@@ -446,7 +383,7 @@ function ProviderModelItemBase(props: ProviderModelItemProps) {
         </DropdownMenu>
 
         {/* 模型级 API Key：默认以小钥匙图标呈现，点击后展开输入框 */}
-        {showApiKeyFields && (
+        {showApiKeyFields && (!compact || editingModelKey) && (
           <div className="flex items-center" ref={modelKeyRef}>
             {!editingModelKey ? (
               <button

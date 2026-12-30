@@ -19,7 +19,18 @@ export type ContextCompactionNotice = {
   at: number;
 };
 
+export interface ContextUsageSample {
+  provider: string;
+  model: string;
+  window: number;
+  used: number;
+  budget: number;
+  assistantChars: number;
+}
+
 interface ContextCompactionState {
+  usage: Record<string, ContextUsageSample>;
+  setUsage: (messageId: string, sample: ContextUsageSample) => void;
   notices: Record<string, ContextCompactionNotice>;
   setNotice: (notice: ContextCompactionNotice) => void;
   clearNotice: (messageId: string) => void;
@@ -30,6 +41,15 @@ const MAX_NOTICES = 50;
 
 export const useContextCompactionStore = create<ContextCompactionState>()((set) => ({
   notices: {},
+  usage: {},
+  setUsage: (messageId, sample) => set((state) => {
+    const usage = { ...state.usage };
+    delete usage[messageId];
+    usage[messageId] = sample;
+    const ids = Object.keys(usage);
+    if (ids.length > MAX_NOTICES) delete usage[ids[0]];
+    return { usage };
+  }),
   setNotice: (notice) => {
     const messageId = String(notice?.messageId || '').trim();
     if (!messageId) return;
@@ -51,7 +71,9 @@ export const useContextCompactionStore = create<ContextCompactionState>()((set) 
     set((state) => {
       const next = { ...state.notices };
       delete next[key];
-      return { notices: next };
+      const usage = { ...state.usage };
+      delete usage[key];
+      return { notices: next, usage };
     });
   },
 }));

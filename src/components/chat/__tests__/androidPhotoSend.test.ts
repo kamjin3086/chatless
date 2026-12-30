@@ -53,21 +53,22 @@ afterEach(() => {
   capabilityOverrides.mockResolvedValue({});
 });
 
-// 名字推断只是默认值：本地服务上的模型名字里通常没有任何线索。
-it('routes a model the user marked as vision-capable despite its name', async () => {
+// 视觉能力不再按模型名或旧的手动标记拦截：由服务商在收到请求后决定。
+it('routes a local model whose name has no vision hint', async () => {
   const provider = new OpenAICompatibleProvider('https://example.test/v1');
   ProviderRegistry.register(provider);
-  capabilityOverrides.mockResolvedValue({ vision: true });
   expect(
     await resolveAndroidPhotoRoute(provider.name, 'Qwen3.8-Flash-Next'),
   ).toBe('openai-compatible');
 });
 
-it('drops a photo route the user marked as not vision-capable', async () => {
+it('ignores a legacy vision override and lets the provider decide', async () => {
   const provider = new OpenAICompatibleProvider('https://example.test/v1');
   ProviderRegistry.register(provider);
   capabilityOverrides.mockResolvedValue({ vision: false });
-  expect(await resolveAndroidPhotoRoute(provider.name, 'gpt-4o')).toBeNull();
+  expect(await resolveAndroidPhotoRoute(provider.name, 'gpt-4o')).toBe(
+    'openai-compatible',
+  );
 });
 
 it.each([
@@ -203,10 +204,6 @@ it.each([
   {
     provider: new OpenAIProvider('https://example.test/v1'),
     modelId: 'gpt-4o',
-  },
-  {
-    provider: new OpenAICompatibleProvider('https://example.test/v1'),
-    modelId: 'gpt-3.5-turbo',
   },
 ])(
   'does not submit text-only on $provider.name / $modelId',

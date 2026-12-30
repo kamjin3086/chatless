@@ -4,12 +4,24 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '@/i18n/types';
 import { ChatMessage } from '../ChatMessage';
 
-const view = vi.hoisted(() => ({ locale: 'zh' as Locale, running: false }));
-
-vi.mock('@/store/localeStore', () => ({
-  useLocaleStore: (select: (state: { locale: Locale }) => unknown) =>
-    select(view),
+const view = vi.hoisted(() => ({
+  locale: 'zh' as Locale,
+  running: false,
+  android: false,
 }));
+vi.mock('../androidChatNavigation', () => ({
+  useAndroidChatNavigation: () => (view.android ? {} : null),
+}));
+
+vi.mock('@/store/localeStore', () => {
+  // describeTurnError reads the locale via getState(); the component uses
+  // the callable subscription form. Both shapes must exist.
+  const useLocaleStore = Object.assign(
+    (select: (state: { locale: Locale }) => unknown) => select(view),
+    { getState: () => ({ locale: view.locale }) },
+  );
+  return { useLocaleStore };
+});
 vi.mock('@/store/chatStore', () => ({
   useChatStore: (
     select: (state: {
@@ -54,6 +66,25 @@ function renderMessage(
 }
 
 describe('ChatMessage retry presentation', () => {
+  it('gives phone errors and interrupted messages one visible action even without metadata', () => {
+    view.android = true;
+    try {
+      for (const [status, action] of [
+        ['error', '重试'],
+        ['aborted', '继续'],
+      ] as const) {
+        for (const timestamp of [undefined, '2026-01-01T12:00:00.000Z']) {
+          const html = renderMessage('zh', { status, timestamp });
+          expect(html).toContain('>' + action + '</button>');
+          expect(html.match(/aria-label="(重试生成|继续任务)"/g)).toHaveLength(
+            1,
+          );
+        }
+      }
+    } finally {
+      view.android = false;
+    }
+  });
   it.each([
     ['zh', '生成失败', '重试', '重试生成'],
     ['en', 'Generation failed', 'Retry', 'Retry generation'],
@@ -90,6 +121,52 @@ describe('ChatMessage retry presentation', () => {
       expect(legacy).toContain('[用户停止了生成]');
     },
   );
+});
+
+describe('ChatMessage error body', () => {
+  it.each([
+    [
+      'zh',
+      '模型服务访问不通',
+      '请检查服务是否启动，以及地址和端口。',
+      '详细信息',
+    ],
+    [
+      'en',
+      'Could not reach the model service',
+      'Check whether the service is running and verify its address and port.',
+      'Details',
+    ],
+  ] as const)(
+    'maps a raw transport code to the summary and keeps the raw behind details in %s',
+    (locale, summary, actionableLine, detailsLabel) => {
+      const raw =
+        'SSE_NETWORK_INTERRUPTED: connection interrupted or timed out';
+      const html = renderMessage(locale, { content: raw });
+      expect(html).toContain(summary);
+      // The line that says what to do about it, not just what happened.
+      expect(html).toContain(actionableLine);
+      expect(html).toContain('<details');
+      expect(html).toContain(detailsLabel);
+      // The untouched original survives behind the disclosure.
+      expect(html).toContain(raw);
+    },
+  );
+
+  it('lets a provider human-readable message through without a disclosure', () => {
+    const html = renderMessage('en', {
+      content: 'The request was rejected by the content policy.',
+    });
+    expect(html).toContain('The request was rejected by the content policy.');
+    expect(html).not.toContain('<details');
+  });
+
+  it('never shows a bare code as the body', () => {
+    const html = renderMessage('zh', { content: 'SSE_TRANSPORT_BROKEN' });
+    expect(html).toContain('>发送失败</p>');
+    expect(html).toContain('<details');
+    expect(html).toContain('SSE_TRANSPORT_BROKEN');
+  });
 });
 
 describe('ChatMessage run outcome wiring', () => {

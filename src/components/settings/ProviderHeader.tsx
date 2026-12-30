@@ -52,21 +52,24 @@ function ProviderHeaderImpl(props: ProviderHeaderProps) {
   } = props;
 
   return (
-    <div className={cn("flex items-center justify-between w-full px-5 py-3 border-b border-slate-200/50 dark:border-slate-700/40", compact && "px-4")}>
+    <div className={cn('flex items-center justify-between w-full px-5 py-3 border-b border-slate-200/50 dark:border-slate-700/40', compact && "px-0 py-2 border-b-0 dark:border-b-0")}>
       <div className="flex items-center gap-2.5 min-w-0 mr-3">
-        <div className="w-6 h-6 rounded-md overflow-hidden flex-shrink-0">
+        <div className={cn("w-6 h-6 rounded-md overflow-hidden flex-shrink-0", compact && "size-10 rounded-xl")}>
           <Image
             src={resolvedIconSrc}
             alt={translate(locale, 'settings.providerHeader.iconAlt').replace('{0}', provider.name)}
             width={24}
             height={24}
-            className="w-6 h-6 object-contain"
+            className={cn("w-6 h-6 object-contain", compact && "size-10")}
             priority
             key={`${provider.name}-${resolvedIconSrc}`}
           />
         </div>
         <div className="min-w-0">
-          <div className="font-medium text-[15px] text-slate-800 dark:text-slate-100 truncate leading-tight">
+          {/* The phone header is flat inside the detail flow, and the provider
+              name wraps in full - a long name is the one thing here that must
+              not lose its tail to an ellipsis. */}
+          <div className={cn("font-medium text-slate-800 dark:text-slate-100 leading-tight", compact ? "text-base font-semibold whitespace-normal break-words leading-snug" : "text-[15px] truncate")}>
             {provider.displayName || provider.name}
           </div>
         </div>

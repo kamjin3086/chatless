@@ -230,6 +230,19 @@ it('falls back to the first enabled model when the first provider has none', asy
   expect((await flush()).selectedModelId).toBe('cloud-on');
 });
 
+it('keeps the model stored on an existing conversation when the star changes', async () => {
+  harness.metaList = [
+    {
+      name: 'Local',
+      requiresApiKey: false,
+      models: [enabled('off'), enabled('second')],
+    },
+  ];
+  harness.defaultPair = { provider: 'Local', modelId: 'second' };
+  const { flush } = setup();
+  expect((await flush()).selectedModelId).toBe('off');
+});
+
 it('opens a conversation with no saved choice on the explicit default model', async () => {
   harness.metaList = [
     {

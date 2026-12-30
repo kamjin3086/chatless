@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TURN_PROCESS_FOLD_SETTLE_MS,
+  DEFAULT_TURN_PROCESS_FOLD_SETTLE_MS,
+  TURN_PROCESS_FOLD_SETTLE_MAX_MS,
+  TURN_PROCESS_FOLD_SETTLE_MIN_MS,
   turnProcessFoldAction,
+  turnProcessFoldDelayMs,
   turnProcessInitialOpen,
 } from '../turnProcessFold';
 
@@ -12,7 +15,7 @@ describe('turnProcessFoldAction', () => {
     expect(turnProcessFoldAction(true, false, false, 'success')).toBe(
       'fold-soon',
     );
-    expect(TURN_PROCESS_FOLD_SETTLE_MS).toBeGreaterThan(1000);
+    expect(DEFAULT_TURN_PROCESS_FOLD_SETTLE_MS).toBe(1500);
   });
 
   it('re-opens a resumed stream so the progress stays visible', () => {
@@ -40,6 +43,21 @@ describe('turnProcessFoldAction', () => {
   it('does nothing while the run is active or when nothing changed', () => {
     expect(turnProcessFoldAction(true, true, false, 'active')).toBe('keep');
     expect(turnProcessFoldAction(false, false, false, 'success')).toBe('keep');
+  });
+});
+
+describe('turnProcessFoldDelayMs', () => {
+  it('falls back to the default for a missing or non-finite value', () => {
+    expect(turnProcessFoldDelayMs(undefined)).toBe(1500);
+    expect(turnProcessFoldDelayMs(Number.NaN)).toBe(1500);
+    expect(turnProcessFoldDelayMs(Number.POSITIVE_INFINITY)).toBe(1500);
+  });
+
+  it('clamps into the configured [min, max] window', () => {
+    expect(turnProcessFoldDelayMs(100)).toBe(TURN_PROCESS_FOLD_SETTLE_MIN_MS);
+    expect(turnProcessFoldDelayMs(99999)).toBe(TURN_PROCESS_FOLD_SETTLE_MAX_MS);
+    expect(turnProcessFoldDelayMs(700)).toBe(700);
+    expect(turnProcessFoldDelayMs(1500)).toBe(1500);
   });
 });
 

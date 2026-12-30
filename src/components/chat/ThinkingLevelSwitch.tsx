@@ -49,6 +49,8 @@ interface ThinkingLevelSwitchProps {
   /** Lets the page reload its session bag after this control writes one. */
   onSessionParametersSaved?: () => void | Promise<void>;
   disabled?: boolean;
+  mobile?: boolean;
+  onDraftChange?: (params: Partial<ModelParameters>) => void;
 }
 
 /** True when the keystroke belongs to text entry, not to the shortcut. */
@@ -70,6 +72,8 @@ export function ThinkingLevelSwitch({
   sessionParameters,
   onSessionParametersSaved,
   disabled = false,
+  mobile = false,
+  onDraftChange,
 }: ThinkingLevelSwitchProps) {
   const translate = useTranslation();
   // Level, scope and source names are picked from data, which a key union cannot express,
@@ -133,9 +137,8 @@ export function ThinkingLevelSwitch({
         modelParams,
         conversationParams: sessionParameters,
         messageParams: pending,
-        defaultThinkingLevel: defaultLevel,
       }),
-    [provider, modelId, modelParams, sessionParameters, pending, defaultLevel],
+    [provider, modelId, modelParams, sessionParameters, pending],
   );
 
   /**
@@ -163,6 +166,8 @@ export function ThinkingLevelSwitch({
           modelId,
           next.modelParams as ModelParameters,
         );
+      } else if (!conversationId) {
+        onDraftChange?.(next.conversationParams);
       } else {
         await ModelParametersService.setSessionParameters(
           conversationId,
@@ -180,6 +185,7 @@ export function ThinkingLevelSwitch({
       conversationId,
       provider,
       onSessionParametersSaved,
+      onDraftChange,
       reload,
     ],
   );
@@ -227,6 +233,7 @@ export function ThinkingLevelSwitch({
    */
   const defaultStar = (level: ThinkingLevel) => (
     <DefaultStarButton
+      alwaysVisible={mobile}
       isDefault={defaultLevel === level}
       setLabel={t('thinkingSwitch.setDefault')}
       clearLabel={t('thinkingSwitch.clearDefault')}
@@ -292,7 +299,8 @@ export function ThinkingLevelSwitch({
           aria-label={`${t('thinkingSwitch.label')}: ${readout}`}
           title={`${t('thinkingSwitch.label')} · ${readout} — ${t('thinkingShortcut.help')}${view.declaredField ? ` · ${view.declaredField}` : ''}`}
           className={cn(
-            'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors',
+            'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors disabled:opacity-50',
+            mobile && 'min-h-11 min-w-11 touch-manipulation justify-center',
             'hover:bg-slate-100/60 dark:hover:bg-slate-800/40',
             view.level === 'auto'
               ? 'text-slate-500 dark:text-slate-400'
@@ -300,10 +308,27 @@ export function ThinkingLevelSwitch({
           )}
         >
           <Brain className="h-4 w-4" />
-          <span className="max-w-[7rem] truncate">{readout}</span>
+          <span
+            className={cn(
+              'max-w-[7rem] truncate',
+              // On the phone bar the button is an icon whose aria-label carries the
+              // level; the readout only earns its width when there is room for it.
+              mobile && 'hidden sm:inline',
+            )}
+          >
+            {readout}
+          </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" solid className="w-56 p-1.5 text-[12px]">
+      <PopoverContent
+        align="end"
+        solid
+        className={cn(
+          'w-56 p-1.5 text-[12px]',
+          mobile &&
+            'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto text-sm [&_button]:min-h-11',
+        )}
+      >
         <ul className="flex flex-col gap-0.5">
           <li>
             <button
@@ -357,7 +382,7 @@ export function ThinkingLevelSwitch({
             </li>
           ))}
         </ul>
-        <div className="mt-1.5 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
+        <div className="mt-1.5 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500 empty:hidden dark:border-slate-700 dark:text-slate-400">
           {hint && <div className="mt-0.5">{hint}</div>}
           {pending && (
             <div className="mt-0.5">
@@ -365,7 +390,9 @@ export function ThinkingLevelSwitch({
               {String(pending.thinkingLevel ?? 'auto')}
             </div>
           )}
-          <div className="mt-0.5">{t('thinkingShortcut.help')}</div>
+          {!mobile && (
+            <div className="mt-0.5">{t('thinkingShortcut.help')}</div>
+          )}
         </div>
       </PopoverContent>
     </Popover>

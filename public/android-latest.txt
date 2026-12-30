@@ -1,0 +1,3 @@
+# Latest published Android package. Update both lines after uploading a newer APK.
+version=0.9.0
+url=https://github.com/kamjin3086/chatless/releases/download/v0.9.0/Chatless_0.9.0_android_arm64-v8a_preview.apk

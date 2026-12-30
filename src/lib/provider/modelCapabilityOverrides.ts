@@ -86,20 +86,14 @@ function broadcastCapabilityChange(
 }
 
 /**
- * 推断 + 覆盖。需要判断某个具体模型能不能用的调用方都应走这里，而不是直接问
- * `getModelCapabilities(modelId)`：后者只看名字，会把覆盖漏掉。
+ * 所有已配置模型默认按支持视觉处理。旧版本保存的视觉覆盖只保留用于清理，
+ * 不再影响发送能力；真正的模型限制以服务商返回的错误为准。
  */
 export async function resolveModelCapabilities(
-  providerName: string,
+  _providerName: string,
   modelId: string,
 ): Promise<ModelCapabilityFlags> {
-  const caps = getModelCapabilities(modelId);
-  const overrides = await getModelCapabilityOverrides(providerName, modelId);
-  return {
-    ...caps,
-    supportsVision:
-      overrides.vision === undefined ? caps.supportsVision : overrides.vision,
-  };
+  return { ...getModelCapabilities(modelId), supportsVision: true };
 }
 
 /** 订阅覆盖变化，返回取消订阅。 */

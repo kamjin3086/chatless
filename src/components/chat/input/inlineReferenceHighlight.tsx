@@ -14,15 +14,7 @@ export function hasInlineReferences(text: string): { mcp: boolean; skill: boolea
   };
 }
 
-function ensureOverlayTail(text: string): string {
-  // 已弃用：不要通过“补字符”改变渲染字符串内容，避免任何可能的“原文污染”疑虑。
-  // 末尾换行导致的覆盖层空行高度问题，改由容器 ::after 伪元素（仅布局）解决。
-  return text;
-}
-
 const baseSpanStyle: React.CSSProperties = {
-  fontFeatureSettings: '"liga" 0, "clig" 0',
-  display: 'inline',
   borderRadius: '2px',
 };
 
@@ -44,7 +36,7 @@ const skillStyle: React.CSSProperties = {
 type Match = { index: number; text: string; kind: InlineReferenceKind };
 
 export function renderInlineReferencesForOverlay(text: string): React.ReactNode[] {
-  const src = ensureOverlayTail(text || '');
+  const src = text;
 
   const parts: React.ReactNode[] = [];
   const matches: Match[] = [];

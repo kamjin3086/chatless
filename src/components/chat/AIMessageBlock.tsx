@@ -8,11 +8,12 @@ import FoldingLoader from '../ui/FoldingLoader';
 import { ToolCallGroup } from '@/components/chat/ToolCallGroup';
 import { filterToolCallContent } from '@/lib/chat/segments';
 import {
-  TURN_PROCESS_FOLD_SETTLE_MS,
+  turnProcessFoldDelayMs,
   turnProcessFoldAction,
   turnProcessInitialOpen,
   type TurnRunOutcome,
 } from '@/lib/chat/turnProcessFold';
+import { useRunSettingsSnapshot } from '@/hooks/useRunSettingsSnapshot';
 // 采用成熟图片查看组件：yet-another-react-lightbox（需安装依赖）
 // pnpm add yet-another-react-lightbox yet-another-react-lightbox/plugins/zoom yet-another-react-lightbox/plugins/fullscreen yet-another-react-lightbox/plugins/rotate yet-another-react-lightbox/plugins/download
 import Lightbox from 'yet-another-react-lightbox';
@@ -52,6 +53,14 @@ interface AIMessageBlockProps {
    * reload too. Defaults to active-while-streaming, success-otherwise.
    */
   runOutcome?: TurnRunOutcome;
+  /**
+   * Wall-clock start of the turn (the message's created_at, in ms), and the
+   * time the run settled (the persisted updated_at, in ms). Together they
+   * feed the total-duration line on the turn-process row; both are optional
+   * and a missing or implausible pair simply shows no duration.
+   */
+  turnStartAt?: number;
+  turnEndAt?: number;
   // 只读视图模型（优先级最高）
   viewModel?: {
     items: Array<any>;
@@ -69,9 +78,12 @@ export function AIMessageBlock({
   segments,
   citations,
   viewModel,
-  runOutcome
+  runOutcome,
+  turnStartAt,
+  turnEndAt
 }: AIMessageBlockProps) {
   const t = useTranslation();
+  const runSettings = useRunSettingsSnapshot();
   const [streamedState, _setStreamedState] = useState<null | {
     thinkingContent: string;
     regularContent: string;
@@ -330,10 +342,12 @@ export function AIMessageBlock({
   const intermediate = useMemo(() => {
     const hidden = new Set<number>();
     let tools = 0;
+    let failures = 0;
     let thinkSeconds = 0;
     groupedSegments.forEach((group, gIdx) => {
       if (group.type === 'cardGroup') {
         tools += group.cards.length;
+        for (const card of group.cards) if (card.status === 'error') failures++;
         hidden.add(gIdx);
         return;
       }
@@ -343,7 +357,7 @@ export function AIMessageBlock({
         hidden.add(gIdx);
       }
     });
-    return { hidden, tools, thinkSeconds };
+    return { hidden, tools, failures, thinkSeconds };
   }, [groupedSegments]);
 
   // Open while the turn is still streaming so progress stays visible; fold once
@@ -377,7 +391,7 @@ export function AIMessageBlock({
       foldTimerRef.current = setTimeout(() => {
         foldTimerRef.current = null;
         setTurnProcessOpen(false);
-      }, TURN_PROCESS_FOLD_SETTLE_MS);
+      }, turnProcessFoldDelayMs(runSettings.processFoldDelayMs));
     } else if (action === 'open') {
       setTurnProcessOpen(true);
     }
@@ -388,6 +402,53 @@ export function AIMessageBlock({
     },
     [],
   );
+
+  // Wall-clock end of this turn, captured the moment the run becomes terminal.
+  // The persisted updated_at only refreshes on reload - the in-memory store
+  // leaves it stale during a live session - so a run finishing in this session
+  // needs its end captured here. Only a run this instance watched go active
+  // captures one: a message already settled at mount keeps the persisted
+  // updated_at, since capturing Date.now() there would stretch the duration by
+  // however long the conversation sat idle. The ref holds the capture; the
+  // state mirror re-renders the summary, because writing a ref alone does not.
+  const settleAtRef = useRef<number | null>(null);
+  const [settledAt, setSettledAt] = useState<number | null>(null);
+  const wasRunActiveRef = useRef(runActive);
+  useEffect(() => {
+    const was = wasRunActiveRef.current;
+    wasRunActiveRef.current = runActive;
+    if (runActive) {
+      // Regenerate or continue starts a new attempt: forget the old settle time.
+      if (settleAtRef.current !== null) {
+        settleAtRef.current = null;
+        setSettledAt(null);
+      }
+      return;
+    }
+    if (was && settleAtRef.current === null) {
+      settleAtRef.current = Date.now();
+      setSettledAt(settleAtRef.current);
+    }
+  }, [runActive]);
+
+  // Total wall-clock duration of the turn (thinking, tool rounds and retries
+  // included), shown on the process row whether it is open or folded. Hidden
+  // while the run is still active or parked - the total is not final yet -
+  // and for implausible spans (missing, non-positive or out of a 1 s - 24 h
+  // window), which usually mean a stale or corrupt timestamp.
+  const turnDurationLabel = useMemo(() => {
+    if (runActive) return null;
+    const end = settleAtRef.current ?? turnEndAt;
+    const start = turnStartAt;
+    if (start === undefined || end === undefined) return null;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+    const ms = end - start;
+    if (ms < 1000 || ms > 24 * 3600_000) return null;
+    return t('chatMessage.turnDuration').replace(
+      '{duration}',
+      formatDuration(Math.floor(ms / 1000), t),
+    );
+  }, [runActive, turnStartAt, turnEndAt, settledAt, t]);
 
   const turnProcessSummary = useMemo(() => {
     const seconds = intermediate.thinkSeconds > 0
@@ -515,12 +576,23 @@ export function AIMessageBlock({
               {intermediate.hidden.size > 0 && (
                 <button
                   type="button"
+                  data-turn-process
                   aria-expanded={turnProcessOpen}
                   onClick={() => { setTurnProcessManual(true); setTurnProcessOpen((v) => !v); }}
                   className="inline-flex w-fit max-w-full items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs text-slate-500 transition-colors hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-slate-400 dark:hover:text-slate-200"
                 >
                   <ChevronRight className={`size-3 shrink-0 transition-transform ${turnProcessOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
-                  <span className="truncate">{turnProcessSummary}</span>
+                  <span className="min-w-0 truncate">{turnProcessSummary}</span>
+                  {intermediate.failures > 0 && (
+                    <span className="shrink-0 text-slate-400 dark:text-slate-500">
+                      · {t('chatMessage.turnToolFailures').replace('{count}', String(intermediate.failures))}
+                    </span>
+                  )}
+                  {turnDurationLabel !== null && (
+                    <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                      · {turnDurationLabel}
+                    </span>
+                  )}
                 </button>
               )}
               {groupedSegments.map((group, gIdx) => {

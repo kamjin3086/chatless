@@ -38,6 +38,25 @@ describe('OpenAICompatibleProvider.fetchModels failure semantics', () => {
     await expect(provider.fetchModels()).resolves.toEqual([]);
   });
 
+  it('discovers models at a keyless LAN gateway without duplicating the version path', async () => {
+    tauriFetch.mockResolvedValue({ data: [{ id: 'local-model' }] });
+    const gateway = new OpenAICompatibleProvider(
+      'http://10.126.126.2/v1',
+      undefined,
+      'homelab',
+    );
+    expect((await gateway.fetchModels())?.map((row) => row.name)).toEqual([
+      'local-model',
+    ]);
+    expect(tauriFetch).toHaveBeenCalledWith(
+      'http://10.126.126.2/v1/models',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(tauriFetch.mock.calls[0][1].headers).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+
   it('maps the ids the server reports', async () => {
     tauriFetch.mockResolvedValue({
       data: [{ id: 'qwen-test' }, { id: 'llama-3', label: 'Llama 3' }],

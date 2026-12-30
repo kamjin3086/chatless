@@ -1,7 +1,7 @@
 import React from 'react';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { translate } from '@/i18n';
 import type { Locale, TranslationKey } from '@/i18n/types';
 import type { Skill } from '@/lib/skills/types';
@@ -50,13 +50,55 @@ vi.mock('@/lib/skills', () => ({
   }),
 }));
 
+// The agent-run section reuses AgentRunSettings, which reads and writes its own persisted
+// settings; the test stubs that module so the surface renders the defaults without storage.
+// The two toggles live in a hoisted object so a test can render with them off.
+const runSettingsDefaults = vi.hoisted(() => ({
+  retryEnabled: true,
+  autoCompact: true,
+}));
+
+vi.mock('@/lib/mcp/agentLoop/runSettings', () => ({
+  DEFAULT_RUN_SETTINGS: {
+    maxToolRounds: 50,
+    get retryEnabled() {
+      return runSettingsDefaults.retryEnabled;
+    },
+    maxRetries: 4,
+    retryDelayMs: 5000,
+    toolTimeoutMs: 1800000,
+    get autoCompact() {
+      return runSettingsDefaults.autoCompact;
+    },
+    compactThreshold: 80,
+  },
+  getRunSettings: () =>
+    Promise.resolve({
+      maxToolRounds: 50,
+      retryEnabled: runSettingsDefaults.retryEnabled,
+      maxRetries: 4,
+      retryDelayMs: 5000,
+      toolTimeoutMs: 1800000,
+      autoCompact: runSettingsDefaults.autoCompact,
+      compactThreshold: 80,
+    }),
+  setRunSettings: vi.fn(),
+  resetRunSettings: vi.fn(),
+}));
+vi.mock('@/components/ui/sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  Toaster: () => null,
+}));
+
 import {
   ANDROID_SETTINGS_SECTIONS,
   AndroidSettingsSurface,
 } from '../AndroidSettingsSurface';
 import { AndroidSkillsSection } from '../AndroidSkillsSection';
 
-const surface = (section: 'models' | 'skills' | 'logs'): ReactNode =>
+const surface = (
+  section: 'models' | 'webSearch' | 'skills' | 'agentRun' | 'about',
+): ReactNode =>
   createElement(AndroidSettingsSurface, {
     section,
     onSection: () => {},
@@ -80,14 +122,142 @@ afterEach(() => {
   store.skills = [];
   store.isLoading = false;
   managerCalls.length = 0;
+  runSettingsDefaults.retryEnabled = true;
+  runSettingsDefaults.autoCompact = true;
 });
 
+// The reused desktop section renders shared components compiled with the classic JSX
+// transform, which reads React from the global - the same stub its own test uses.
+beforeAll(() => vi.stubGlobal('React', React));
+
 describe('the phone settings surface', () => {
+  it('renders mobile-adapted search provider settings without any MCP entry', () => {
+    const html = renderToStaticMarkup(surface('webSearch'));
+    expect(html).toContain(translate('zh', 'settings.nav.webSearch'));
+    expect(html).toContain(
+      translate('zh', 'settings.webSearch.defaultProvider'),
+    );
+    expect(html).toContain(translate('zh', 'settings.webSearch.autoAuthorize'));
+    expect(html).toContain('min-h-12');
+    expect(html).not.toContain('mcpServers');
+    expect(html).not.toContain('MCP');
+  });
+
+  it('groups execution, compression and logs in the Run settings page', () => {
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(translate('zh', 'agentRunSettings.title'));
+    expect(run).toContain(translate('zh', 'agentRunSettings.maxToolRounds'));
+    expect(run).toContain(translate('zh', 'agentRunSettings.autoCompact'));
+    expect(run).toContain(translate('zh', 'agentRunSettings.compactThreshold'));
+    expect(run).toContain(translate('zh', 'androidLogs.export'));
+    expect(ANDROID_SETTINGS_SECTIONS.map((s) => s.id)).not.toContain(
+      'compression',
+    );
+    expect(ANDROID_SETTINGS_SECTIONS.map((s) => s.id)).not.toContain('logs');
+  });
+
+  it('explains under the retry toggle that tool errors go back to the model', () => {
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(
+      translate('zh', 'agentRunSettings.retryHint' as TranslationKey),
+    );
+  });
+
+  it('groups the timeout with tool rounds, before the retry toggle', () => {
+    const run = renderToStaticMarkup(surface('agentRun'));
+    const rounds = run.indexOf(
+      translate('zh', 'agentRunSettings.maxToolRounds' as TranslationKey),
+    );
+    const timeout = run.indexOf(
+      translate('zh', 'agentRunSettings.toolTimeoutMs' as TranslationKey),
+    );
+    const toggle = run.indexOf(
+      translate('zh', 'agentRunSettings.retryEnabled' as TranslationKey),
+    );
+    expect(rounds).toBeGreaterThan(-1);
+    expect(timeout).toBeGreaterThan(rounds);
+    expect(toggle).toBeGreaterThan(timeout);
+  });
+
+  it('styles every number field alike, the tool-rounds field included', () => {
+    const run = renderToStaticMarkup(surface('agentRun'));
+    // rounds + retries + delay + timeout + threshold all share numberStyles.
+    expect(run.split('[&amp;_input]:h-11').length - 1).toBe(5);
+  });
+
+  it('hides retry count and delay while retries are off, keeps the timeout', () => {
+    runSettingsDefaults.retryEnabled = false;
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(
+      translate('zh', 'agentRunSettings.retryEnabled' as TranslationKey),
+    );
+    expect(run).not.toContain(
+      translate('zh', 'agentRunSettings.maxRetries' as TranslationKey),
+    );
+    expect(run).not.toContain(
+      translate('zh', 'agentRunSettings.retryDelayMs' as TranslationKey),
+    );
+    expect(run).toContain(
+      translate('zh', 'agentRunSettings.toolTimeoutMs' as TranslationKey),
+    );
+  });
+
+  it('hides the compaction threshold while automatic compaction is off', () => {
+    runSettingsDefaults.autoCompact = false;
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(
+      translate('zh', 'agentRunSettings.autoCompact' as TranslationKey),
+    );
+    expect(run).not.toContain(
+      translate('zh', 'agentRunSettings.compactThreshold' as TranslationKey),
+    );
+    // The manual action stays available regardless of the toggle.
+    expect(run).toContain(
+      translate('zh', 'compressionSettings.manual' as TranslationKey),
+    );
+  });
+
+  it('places the reset control after compression, before logs', () => {
+    const run = renderToStaticMarkup(surface('agentRun'));
+    const compression = run.indexOf(
+      translate('zh', 'compressionSettings.title' as TranslationKey),
+    );
+    const reset = run.indexOf(
+      translate('zh', 'agentRunSettings.reset' as TranslationKey),
+    );
+    const logs = run.indexOf(
+      translate('zh', 'androidSettings.logsHint' as TranslationKey),
+    );
+    expect(compression).toBeGreaterThan(-1);
+    expect(reset).toBeGreaterThan(compression);
+    expect(reset).toBeLessThan(logs);
+  });
+
+  it('shows the app identity and an update action in About', () => {
+    const html = renderToStaticMarkup(surface('about'));
+    expect(html).toContain('Chatless');
+    expect(html).toContain(translate('zh', 'androidAbout.version'));
+    expect(html).toContain(translate('zh', 'androidAbout.author'));
+    expect(html).toContain('kamjin3086');
+    expect(html).toContain(translate('zh', 'androidAbout.check'));
+    expect(html).toContain(
+      'href="https://github.com/kamjin3086/chatless/releases"',
+    );
+    expect(html).toContain(
+      'href="https://github.com/kamjin3086/chatless/issues"',
+    );
+    expect(html.match(/target="_blank"/g)).toHaveLength(5);
+    expect(html).toContain('data-android-updates');
+    expect(html).not.toContain('androidAbout.checkFailed');
+    expect(html).toContain('/logo-windows.png');
+  });
   it('names every section in every locale it ships', () => {
     expect(ANDROID_SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
       'models',
+      'webSearch',
       'skills',
-      'logs',
+      'agentRun',
+      'about',
     ]);
     for (const locale of ['zh', 'en'] as Locale[]) {
       for (const section of ANDROID_SETTINGS_SECTIONS) {
@@ -105,32 +275,62 @@ describe('the phone settings surface', () => {
   it('opens the panel the rail selects, and marks where you are', () => {
     const models = renderToStaticMarkup(surface('models'));
     expect(models).toContain('data-lazy-models');
+    expect(models).toContain('data-settings-tabs');
+    expect(models).not.toContain('w-[4.25rem]');
     expect(models).toContain('aria-current="page"');
     const skills = renderToStaticMarkup(surface('skills'));
     // The skills panel is the one a phone had no way to reach until now.
     expect(skills).not.toContain('data-lazy-models');
-    expect(skills).toContain(
-      translate('zh', 'androidSettings.skillsHint' as TranslationKey),
+    const agentRun = renderToStaticMarkup(surface('agentRun'));
+    // The agent-run panel is the existing desktop section, not a phone-only copy: it carries
+    // the same heading and fields, and not the models list.
+    expect(agentRun).not.toContain('data-lazy-models');
+    expect(agentRun).toContain(
+      translate('zh', 'agentRunSettings.title' as TranslationKey),
     );
-    const logs = renderToStaticMarkup(surface('logs'));
-    expect(logs).toContain(
-      translate('zh', 'androidSettings.logsHint' as TranslationKey),
+    expect(agentRun).toContain(
+      translate('zh', 'agentRunSettings.maxToolRounds' as TranslationKey),
     );
-    // The export control moved here from the pill that used to float over the model list.
-    expect(logs).toContain(
+    expect(agentRun).toContain(
       translate('zh', 'androidLogs.export' as TranslationKey),
     );
     const current = (html: string) =>
       (html.match(/aria-current="page"/g) ?? []).length;
     expect(current(models)).toBe(1);
     expect(current(skills)).toBe(1);
-    expect(current(logs)).toBe(1);
+    expect(current(agentRun)).toBe(1);
+  });
+
+  it("asks for a section's description with the question mark, and owes one in every locale", () => {
+    // The sections are scanned by title. The sentence that says what a section is for sits
+    // behind the question mark next to the title instead of under it, closed until asked
+    // for, and every locale owes the toggle a name of its own.
+    for (const locale of ['zh', 'en'] as Locale[]) {
+      expect(
+        translate(locale, 'androidSettings.skillsAbout' as TranslationKey),
+        `${locale} owes a name for the skills question mark`,
+      ).toBeTruthy();
+    }
+    const skills = renderToStaticMarkup(surface('skills'));
+    expect(skills).toContain(
+      `aria-label="${translate('zh', 'androidSettings.skillsAbout' as TranslationKey)}"`,
+    );
+    expect(skills).toContain('aria-expanded="false"');
+    expect(skills).not.toContain(
+      translate('zh', 'androidSettings.skillsHint' as TranslationKey),
+    );
   });
 
   it('keeps one back button for the whole surface', () => {
     // Both sections are inside a single surface, so each of them renders exactly one way out -
     // a per-section header would read as two screens stacked.
-    for (const section of ['models', 'skills', 'logs'] as const) {
+    for (const section of [
+      'models',
+      'webSearch',
+      'skills',
+      'agentRun',
+      'about',
+    ] as const) {
       const html = renderToStaticMarkup(surface(section));
       expect(html.match(/<button/g)?.length).toBeGreaterThan(0);
       expect(html).toContain('aria-label');

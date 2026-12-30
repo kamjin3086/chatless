@@ -139,4 +139,35 @@ describe('streaming store writes', () => {
     await flush();
     expect(msg().status).toBe('sent');
   });
+
+  it('settles a message with a failed tool as sent, not as a message-level error', async () => {
+    // A single failed tool must not mark the whole message errored: the reply
+    // can still settle normally, the card keeps its error state and the fold
+    // row keeps showing the failure count. Only an explicit run failure
+    // (written by the runner) errors the message.
+    useChatStore.getState().dispatchMessageAction(MESSAGE, {
+      type: 'TOOL_HIT', server: 'shell', tool: 'exec', cardId: 'card-1',
+    } as never);
+    useChatStore.getState().dispatchMessageAction(MESSAGE, {
+      type: 'TOOL_RESULT', server: 'shell', tool: 'exec', ok: false,
+      errorMessage: 'command failed', cardId: 'card-1',
+    } as never);
+    useChatStore.getState().dispatchMessageAction(MESSAGE, { type: 'STREAM_END' } as never);
+    await flush();
+    const msg = () => (useChatStore.getState().conversations[0]?.messages?.[0] as any);
+    expect(msg().status).toBe('sent');
+    const card = currentSegments().find((s: any) => s.kind === 'toolCard');
+    expect(card.status).toBe('error');
+    expect(card.errorMessage).toBe('command failed');
+  });
+
+  it('never overrides an explicit error status set by the runner', async () => {
+    // The flush only touches loading messages; an explicit 'error' written by
+    // AgentLoopRunner survives a late STREAM_END flush.
+    await useChatStore.getState().updateMessage(MESSAGE, { status: 'error' });
+    useChatStore.getState().dispatchMessageAction(MESSAGE, { type: 'STREAM_END' } as never);
+    await flush();
+    const msg = () => (useChatStore.getState().conversations[0]?.messages?.[0] as any);
+    expect(msg().status).toBe('error');
+  });
 });

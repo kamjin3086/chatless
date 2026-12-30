@@ -81,6 +81,56 @@ describe('ToolCallCard localization', () => {
     expect(html).toContain('>Hint: </span>{&quot;path&quot;:&quot;路径&quot;}');
   });
 
+  it('shows one localized short status on the collapsed row, never the raw diagnostic', () => {
+    locale = 'en';
+    const diagnostic =
+      'request failed: GET https://api.example.com/v1/thing timed out after 30s';
+    const html = render({ status: 'error', errorMessage: diagnostic });
+    expect(html).toContain('data-tool-preview');
+    // Collapsed row: single short localized status, no raw URL/stack, no red.
+    expect(html).toMatch(/data-tool-error[^>]*>Failed<\/span>/);
+    const collapsedRow = html.slice(
+      0,
+      html.indexOf('overflow-hidden transition-all'),
+    );
+    expect(collapsedRow).toContain('data-tool-error');
+    expect(collapsedRow).not.toContain('https://api.example.com');
+    expect(collapsedRow).not.toContain('request failed');
+    expect(collapsedRow).toMatch(
+      /shrink-0 text-slate-400 dark:text-slate-500[^>]*role="img"/,
+    );
+    locale = 'zh';
+    expect(render({ status: 'error', errorMessage: diagnostic })).toMatch(
+      /data-tool-error[^>]*>执行失败<\/span>/,
+    );
+  });
+
+  it('keeps the full error inspectable in the expandable detail section, wrapped', () => {
+    locale = 'en';
+    const diagnostic =
+      'fetch failed for https://api.example.com\nCaused by: ECONNREFUSED';
+    const html = render({ status: 'error', errorMessage: diagnostic });
+    // The detail region ships with the card (hidden until expanded) and must
+    // carry the full, untruncated diagnostic with wrapping styles.
+    expect(html).toContain(diagnostic);
+    expect(html).toContain('whitespace-pre-wrap');
+  });
+
+  it('makes the collapsed row a keyboard-reachable expand button without nesting roles', () => {
+    locale = 'en';
+    const html = render({
+      status: 'error',
+      errorMessage: 'boom',
+      args: { command: 'ls' },
+    });
+    expect(html).toContain('role="button"');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('aria-expanded="false"');
+    // A pending-approval row carries real buttons; it must not claim role=button.
+    const auth = render({ status: 'pending_auth' });
+    expect(auth).not.toContain('role="button"');
+  });
+
   it('translates the card-generated rejection and default error', () => {
     locale = 'en';
     expect(render({ status: 'error', errorMessage: '用户拒绝' })).toContain(

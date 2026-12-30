@@ -59,7 +59,7 @@ Download the installation package for your system from [GitHub Releases](https:/
 - **Windows** - `.exe` or `.msi` installer
 - **macOS** - Choose `aarch64` (Apple Silicon) or `x64` (Intel) version
 - **Linux** - `.deb`, `.rpm`, or `.AppImage` format
-- **Android** - `.apk` (preview, arm64)
+- **Android** - [Download the latest `.apk` (ARM64 preview)](https://github.com/kamjin3086/chatless/releases/download/v0.9.0/Chatless_0.9.0_android_arm64-v8a_preview.apk)
 
 > For detailed installation steps, refer to the [Installation Guide](INSTALLATION_INSTRUCTIONS_EN.md)
 

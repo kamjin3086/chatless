@@ -196,6 +196,7 @@ export function ChatMessageList({
                 content={message.content}
                 role={message.role}
                 timestamp={new Date(message.created_at).toISOString()}
+                settledAt={message.updated_at}
                 model={message.model}
                 status={((): any => {
                   const isLast = messages[messages.length - 1]?.id === message.id;

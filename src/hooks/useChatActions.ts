@@ -16,6 +16,7 @@ import {
 } from '@/lib/chat/resolveSendTarget';
 import { type Message as LlmMessage } from '@/lib/llm';
 import { HistoryBuilder } from '@/lib/chat/HistoryBuilder';
+import { buildContextHistoryFiles } from '@/lib/chat/contextHistoryFiles';
 import type { Message, Conversation } from '@/types/chat';
 import { exportConversationMarkdown } from '@/lib/chat/actions/download';
 // import { retryAssistantMessage } from '@/lib/chat/actions/retry';
@@ -282,7 +283,7 @@ export const useChatActions = (
    * @param provider Provider 名称（用于检测工具调用能力）
    * @param model 模型名称（用于检测工具调用能力）
    * @param options 可选参数
-   * @returns 构建好的历史消息数组
+   * @returns 构建好的历史消息数组，及与之逐条对齐的工具文件 sidecar
    */
   const buildLlmHistory = useCallback(
     async (
@@ -296,8 +297,14 @@ export const useChatActions = (
         contextData?: string;
         excludeMessagesAfterIndex?: number; // 用于重试时排除后续消息
       },
-    ): Promise<LlmMessage[]> => {
+    ): Promise<{
+      history: LlmMessage[];
+      historyFiles: readonly (readonly string[])[];
+    }> => {
       const hb = new HistoryBuilder();
+      // Tool files per history message, index-aligned with the entries the
+      // builder adds below (compaction consumes only its covered prefix).
+      let historyFiles: readonly (readonly string[])[] = [];
 
       // No system text is added here.  The prompt composer owns the single system
       // message (time, user prompt, environment, capabilities), so the history
@@ -320,6 +327,10 @@ export const useChatActions = (
         );
         const latestVersionMessages = getLatestVersionMessages(messagesToUse);
 
+        // Same latest-version projection and user/assistant filter as the
+        // entries added below, so the sidecar stays index-identical.
+        historyFiles = buildContextHistoryFiles(messagesToUse);
+
         hb.addMany(
           latestVersionMessages
             .filter(
@@ -337,7 +348,7 @@ export const useChatActions = (
       // 4. 添加当前用户输入
       hb.addUser(userContent, options?.images, options?.contextData);
 
-      return hb.take();
+      return { history: hb.take(), historyFiles };
     },
     [],
   );
@@ -522,6 +533,8 @@ export const useChatActions = (
             NEW_CONVERSATION_TITLE,
             modelToUse,
             effectiveProvider,
+            undefined,
+            sessionParameters,
           );
         } catch {
           toast.error(t('chatSendError.createConversation.title'), {
@@ -661,7 +674,7 @@ export const useChatActions = (
       }
 
       // 构建历史消息（含系统提示词 + MCP 上下文【混合模式】）
-      const historyForLlm = await buildLlmHistory(
+      const { history: historyForLlm, historyFiles } = await buildLlmHistory(
         finalConversationId,
         currentConversation?.messages || [],
         content,
@@ -699,7 +712,11 @@ export const useChatActions = (
             conversationId: finalConversationId,
             provider: effectiveProvider,
             modelId: modelToUse,
-            sessionParams: sessionParameters,
+            sessionParams:
+              sessionParameters ??
+              (await ModelParametersService.getSessionParameters(
+                finalConversationId,
+              )),
           });
 
           // 3) 合并，确保会话级覆盖模型级；会话显式关闭的项由共享表移除。
@@ -735,6 +752,7 @@ export const useChatActions = (
             provider: effectiveProvider,
             model: modelToUse,
             historyForLlm: historyForLlm as any,
+            historyFiles,
             originalUserContent: content,
             input: {
               text: content,
@@ -1152,7 +1170,7 @@ export const useChatActions = (
 
       // 构建历史（不包含当前被重试的 assistant 内容）
       // 使用统一的 buildLlmHistory 函数，传入 userIdx 作为截止索引
-      const historyForLlm = await buildLlmHistory(
+      const { history: historyForLlm, historyFiles } = await buildLlmHistory(
         conv.id,
         conv.messages,
         userMsg.content,
@@ -1195,7 +1213,9 @@ export const useChatActions = (
           conversationId: conv.id,
           provider: effectiveProvider,
           modelId: modelToUse,
-          sessionParams: sessionParameters,
+          sessionParams:
+            sessionParameters ??
+            (await ModelParametersService.getSessionParameters(conv.id)),
           // Revising an older answer is not the message a one-shot choice was made for.
           applyMessageScope: false,
         });
@@ -1223,6 +1243,7 @@ export const useChatActions = (
           provider: effectiveProvider,
           model: modelToUse,
           historyForLlm: historyForLlm as any,
+          historyFiles,
           originalUserContent: userMsg.content,
           continuationRunId: continueStoppedRun ? target.id : undefined,
           continuationPrompt: continueStoppedRun

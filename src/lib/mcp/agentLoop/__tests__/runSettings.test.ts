@@ -87,6 +87,27 @@ describe('getRunSettings', () => {
     expect(await getRunSettings()).toEqual(DEFAULT_RUN_SETTINGS);
   });
 
+  it('defaults processFoldDelayMs to 1500', async () => {
+    expect(DEFAULT_RUN_SETTINGS.processFoldDelayMs).toBe(1500);
+    expect((await getRunSettings()).processFoldDelayMs).toBe(1500);
+  });
+
+  it('accepts a stored processFoldDelayMs at the bounds of its range', async () => {
+    seedStored({ processFoldDelayMs: 500 });
+    expect((await getRunSettings()).processFoldDelayMs).toBe(500);
+    seedStored({ processFoldDelayMs: 3000 });
+    expect((await getRunSettings()).processFoldDelayMs).toBe(3000);
+  });
+
+  it('falls back to the default for an out-of-range or non-integer processFoldDelayMs', async () => {
+    for (const bad of [400, 3100, 1500.5]) {
+      seedStored({ processFoldDelayMs: bad });
+      expect((await getRunSettings()).processFoldDelayMs).toBe(
+        DEFAULT_RUN_SETTINGS.processFoldDelayMs,
+      );
+    }
+  });
+
   it('merges a stored partial over the defaults', async () => {
     seedStored({ maxToolRounds: 20, retryEnabled: false });
     expect(await getRunSettings()).toEqual({
@@ -135,6 +156,15 @@ describe('setRunSettings', () => {
     await expect(setRunSettings({ maxToolRounds: 0 })).rejects.toThrow();
     expect(storageMock.setItem).not.toHaveBeenCalled();
     expect(await getRunSettings()).toEqual(DEFAULT_RUN_SETTINGS);
+  });
+
+  it('rejects an out-of-range or non-integer processFoldDelayMs and writes nothing', async () => {
+    for (const bad of [400, 3100, 1500.5]) {
+      await expect(
+        setRunSettings({ processFoldDelayMs: bad }),
+      ).rejects.toThrow();
+    }
+    expect(storageMock.setItem).not.toHaveBeenCalled();
   });
 
   it('surfaces a failed storage write instead of reporting success', async () => {

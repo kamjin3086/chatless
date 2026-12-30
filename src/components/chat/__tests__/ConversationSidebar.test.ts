@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n/types';
 import { createConversationMenuItems } from '@/components/ui/context-menu';
+import { ConversationItem } from '../ConversationItem';
 import { ConversationSidebar } from '../ConversationSidebar';
 import { DeleteConversationDialog } from '../DeleteConversationDialog';
 import { EditableTitle } from '../EditableTitle';
@@ -47,6 +48,47 @@ vi.mock('@/components/ui/alert-dialog', () => {
 
 beforeAll(() => vi.stubGlobal('React', React));
 afterAll(() => vi.unstubAllGlobals());
+
+it('gives phone titles two lines without a competing time column', () => {
+  locale = 'zh';
+  const title = '我还能说些什么呢？这是一个需要换行的长标题';
+  const html = renderToStaticMarkup(
+    createElement(ConversationItem, {
+      conversation: {
+        id: 'phone',
+        title,
+        model_id: 'local',
+        created_at: 1,
+        updated_at: Date.now(),
+        messages: [],
+        is_favorite: false,
+      },
+      locale,
+      touch: true,
+      isCurrent: true,
+      isRenaming: false,
+      renameInputValue: '',
+      onSelect: vi.fn(),
+      onRenameStart: vi.fn(),
+      onTitleClick: vi.fn(),
+      onRenameChange: vi.fn(),
+      onRenameSubmit: vi.fn(),
+      onRenameBlur: vi.fn(),
+      onRenameKeyDown: vi.fn(),
+      onDelete: vi.fn(),
+      onStar: vi.fn(),
+      onDuplicate: vi.fn(),
+      onExport: vi.fn(),
+      archiveLabel: 'Archive',
+      onArchive: vi.fn(),
+    }),
+  );
+  expect(html).toContain(title);
+  expect(html).toContain('line-clamp-2');
+  expect(html).not.toContain('分钟前');
+  expect(html).not.toContain('max-w-[50%]');
+  expect(html).toContain(translate('zh', 'androidChat.conversationActions'));
+});
 
 const title = '项目 $& <notes>';
 const escapedTitle = '项目 $&amp; &lt;notes&gt;';

@@ -5,7 +5,9 @@ import {
   fixedOverheadTokens,
 } from '../ContextWindowManager';
 import { legacyCharDivisorEstimate } from '@/lib/tokens/promptSize';
+import { IncompleteResponseError } from '@/lib/llm/providers/incompleteResponse';
 import { chat } from '@/lib/llm';
+import { sha256Hex } from '@/lib/utils/sha256';
 import type { Message } from '@/lib/llm/types';
 
 vi.mock('@/lib/llm', () => ({ chat: vi.fn() }));
@@ -211,6 +213,7 @@ describe('context preservation', () => {
     const info: any = {};
     await manager.compact(longHistory(14), {
       ...opts,
+      compactThreshold: 10,
       contextWindowTokens: 8192,
       maxInputTokens: 3000,
       keepLastN: 1,
@@ -401,6 +404,58 @@ describe('single-turn compression at tool boundaries', () => {
 });
 
 describe('compaction threshold and switches', () => {
+  it('can intervene at the threshold before eight messages without splitting the latest turn', async () => {
+    const history = alternating(6);
+    vi.mocked(chat).mockResolvedValue({ content: 'summary' } as any);
+    const result = await manager.compact(history, {
+      ...windowOpts,
+      keepLastN: 8,
+      compactThreshold: 60,
+    });
+    expect(chat).toHaveBeenCalledOnce();
+    expect(result.at(-1)).toEqual(history.at(-1));
+  });
+
+  it('keeps a fitting request intact if proactive summarization fails', async () => {
+    const history = alternating(8);
+    const onDeferred = vi.fn();
+    vi.mocked(chat).mockRejectedValue(new Error('offline'));
+    expect(await manager.compact(history, { ...windowOpts, onDeferred })).toBe(
+      history,
+    );
+    expect(onDeferred).toHaveBeenCalledOnce();
+    await expect(
+      manager.compact(singleTurnHistory(8), { ...windowOpts, onDeferred }),
+    ).rejects.toThrow();
+    expect(onDeferred).toHaveBeenCalledOnce();
+  });
+  it('measures the reused summary and new tail before deciding to summarize again', async () => {
+    const history = alternating(8);
+    let checkpoint:
+      | import('../ContextWindowManager').ContextCheckpoint
+      | undefined;
+    vi.mocked(chat).mockResolvedValue({ content: 'short summary' } as any);
+    await manager.compact(history, {
+      ...windowOpts,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    const onUsage = vi.fn();
+    const grown = [...history, { role: 'user' as const, content: 'more' }];
+    const result = await manager.compact(grown, {
+      ...windowOpts,
+      checkpoint,
+      onUsage,
+    });
+    expect(chat).toHaveBeenCalledOnce();
+    expect(result.at(-1)?.content).toBe('more');
+    expect(result[0].content).toContain('short summary');
+    expect(onUsage).toHaveBeenCalledWith(
+      estimateTokens(result),
+      expect.any(Number),
+    );
+  });
   it('leaves history under the default 80% threshold untouched', async () => {
     const history = alternating(6);
     expect(estimateTokens(history)).toBeLessThanOrEqual(2400);
@@ -555,6 +610,7 @@ describe('checkpoint validity within a single turn', () => {
     const info: any = {};
     await manager.compact(grown, {
       ...windowOpts,
+      compactThreshold: 10,
       checkpoint,
       onCompacted: (i) => {
         info.value = i;
@@ -570,5 +626,451 @@ describe('checkpoint validity within a single turn', () => {
     expect(prompt).not.toContain('OUT-3');
     expect(info.value?.reused).toBe(false);
     expect(info.value?.coveredMessages).toBe(11);
+  });
+});
+
+describe('structured summary sections and touched-file list', () => {
+  const longHistory = (count: number): Message[] =>
+    Array.from({ length: count }, (_, i) => ({
+      role: (i % 2 === 0 ? 'user' : 'assistant') as Message['role'],
+      content: `MSG-${i} ${'x'.repeat(800)}`,
+    }));
+
+  // A covered region carrying a tool round whose arguments name files: the
+  // mechanical file list must come from the calls, never from the model.
+  const historyWithFiles: Message[] = [
+    { role: 'user', content: `GOAL compact this. ${'g'.repeat(700)}` },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [
+        {
+          id: 'f1',
+          type: 'function',
+          function: {
+            name: 'fs__write',
+            arguments: JSON.stringify({
+              file_path: '/repo/src/a.ts',
+              paths: ['/repo/README.md'],
+            }),
+          },
+        },
+      ],
+    },
+    { role: 'tool', content: 'written', tool_call_id: 'f1' },
+    ...alternating(6),
+  ];
+
+  it('asks for the fixed work-checkpoint sections on the initial summary', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    await manager.compact(alternating(6), {
+      ...windowOpts,
+      keepLastN: 8,
+      compactThreshold: 60,
+    });
+    const prompt = JSON.stringify(vi.mocked(chat).mock.calls[0]?.[2] || []);
+    for (const header of [
+      '## Goal',
+      '## Constraints & Preferences',
+      '## Progress',
+      '### Done',
+      '### In Progress',
+      '### Blocked',
+      '## Key Decisions',
+      '## Next Steps',
+      '## Critical Context',
+    ]) {
+      expect(prompt).toContain(header);
+    }
+    // Verbatim preservation is one of the fixed rules, not optional prose.
+    expect(prompt).toContain('verbatim');
+  });
+
+  it('uses the update instruction when merging into an existing summary', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    let checkpoint: any;
+    await manager.compact(longHistory(12), {
+      ...windowOpts,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    vi.mocked(chat).mockResolvedValue({ content: 'S2' } as any);
+    await manager.compact(longHistory(14), {
+      ...windowOpts,
+      compactThreshold: 10,
+      checkpoint,
+    });
+    const prompt = JSON.stringify(vi.mocked(chat).mock.calls.at(-1)?.[2] || []);
+    expect(prompt).toContain('merge into the existing summary');
+    expect(prompt).not.toContain('Use exactly these sections');
+  });
+
+  it('injects the notice and the file list, and never puts the list in the summary prompt', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    let checkpoint: any;
+    const result = await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      compactThreshold: 50,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    const prompt = JSON.stringify(vi.mocked(chat).mock.calls[0]?.[2] || []);
+    // The model never manages the file list: no list shape in its prompt.
+    expect(prompt).not.toContain('<files-touched>');
+    expect(checkpoint.files).toEqual(['/repo/src/a.ts', '/repo/README.md']);
+    const injected = String(result[0].content);
+    expect(injected).toContain('[Conversation summary]');
+    expect(injected).toContain('compacted into the summary below');
+    expect(injected).toContain('<files-touched>');
+    expect(injected).toContain('/repo/src/a.ts');
+    expect(injected).toContain('</files-touched>');
+  });
+
+  it('re-injects stored files in both reuse paths and round-trips them through storage', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    let checkpoint: any;
+    await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      compactThreshold: 50,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    // Round-trip through the JSON payload the event store persists.
+    const restored: any = JSON.parse(JSON.stringify(checkpoint));
+
+    // intact reuse in compact(): fingerprint match, no new summary request.
+    const calls = vi.mocked(chat).mock.calls.length;
+    const intact = await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      checkpoint: restored,
+    });
+    expect(vi.mocked(chat).mock.calls.length).toBe(calls);
+    expect(String(intact[0].content)).toContain('<files-touched>');
+    expect(String(intact[0].content)).toContain('/repo/src/a.ts');
+
+    // checkpoint reuse inside summarize(): forceCompact reaches it directly.
+    const forced = await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      checkpoint: restored,
+      forceCompact: true,
+    });
+    expect(vi.mocked(chat).mock.calls.length).toBe(calls);
+    expect(String(forced[0].content)).toContain('<files-touched>');
+  });
+
+  it('treats a legacy checkpoint without files as an empty list', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    let checkpoint: any;
+    await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      compactThreshold: 50,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    const legacy = { ...checkpoint };
+    delete legacy.files;
+    const result = await manager.compact(historyWithFiles, {
+      ...windowOpts,
+      checkpoint: legacy,
+      forceCompact: true,
+    });
+    expect(String(result[0].content)).toContain(
+      'compacted into the summary below',
+    );
+    expect(String(result[0].content)).not.toContain('<files-touched>');
+  });
+
+  it('merges the seed summary files with the newly covered ones', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    const base: Message[] = [
+      { role: 'user', content: `GOAL. ${'g'.repeat(700)}` },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'f1',
+            type: 'function',
+            function: {
+              name: 'fs__write',
+              arguments: '{"file_path":"/repo/old.ts"}',
+            },
+          },
+        ],
+      },
+      { role: 'tool', content: 'written', tool_call_id: 'f1' },
+      ...alternating(4),
+    ];
+    let checkpoint: any;
+    await manager.compact(base, {
+      ...windowOpts,
+      compactThreshold: 50,
+      onCheckpoint: async (cp) => {
+        checkpoint = cp;
+      },
+    });
+    expect(checkpoint.files).toEqual(['/repo/old.ts']);
+
+    vi.mocked(chat).mockResolvedValue({ content: 'S2' } as any);
+    const grown: Message[] = [
+      ...base,
+      { role: 'user', content: 'more work' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'f2',
+            type: 'function',
+            function: {
+              name: 'fs__write',
+              arguments: '{"path":"/repo/new.ts"}',
+            },
+          },
+        ],
+      },
+      { role: 'tool', content: 'ok', tool_call_id: 'f2' },
+      { role: 'user', content: 'next' },
+      { role: 'assistant', content: 'done' },
+    ];
+    let updated: any;
+    await manager.compact(grown, {
+      ...windowOpts,
+      compactThreshold: 10,
+      checkpoint,
+      onCheckpoint: async (cp) => {
+        updated = cp;
+      },
+    });
+    expect(updated.files).toEqual(['/repo/old.ts', '/repo/new.ts']);
+  });
+
+  it('never checkpoints a summary that failed with an incomplete response', async () => {
+    // A history that fits the budget but crosses the trigger: the deferred
+    // path may continue intact, but a failed summary must not persist.
+    const history = alternating(8);
+    const onCheckpoint = vi.fn();
+    const onDeferred = vi.fn();
+    vi.mocked(chat).mockRejectedValue(new IncompleteResponseError('length'));
+    expect(
+      await manager.compact(history, {
+        ...windowOpts,
+        onCheckpoint,
+        onDeferred,
+      }),
+    ).toBe(history);
+    expect(chat).toHaveBeenCalledOnce();
+    expect(onDeferred).toHaveBeenCalledOnce();
+    expect(onCheckpoint).not.toHaveBeenCalled();
+  });
+});
+
+describe('autoCompact-off checkpoint reuse and bounded file metadata', () => {
+  // A checkpoint whose fingerprint actually matches the covered prefix.
+  const validCheckpoint = async (
+    history: Message[],
+    coveredMessages: number,
+    files: string[],
+  ) => ({
+    summary: 'SUM',
+    coveredMessages,
+    historyFingerprint: await sha256Hex(
+      JSON.stringify(history.slice(0, coveredMessages)),
+    ),
+    files,
+  });
+
+  const filesHistory: Message[] = [
+    { role: 'user', content: 'goal' },
+    { role: 'user', content: 'continue.' },
+  ];
+
+  it('reuses a validated checkpoint with autoCompact off without generating', async () => {
+    const history: Message[] = [
+      { role: 'user', content: 'goal' },
+      { role: 'user', content: 'middle' },
+      { role: 'user', content: 'tail one' },
+      { role: 'user', content: 'tail two' },
+    ];
+    const checkpoint = await validCheckpoint(history, 2, [
+      '/repo/one.ts',
+      '/repo/two.ts',
+    ]);
+    const onCompacted = vi.fn();
+    const result = await manager.compact(history, {
+      ...windowOpts,
+      autoCompact: false,
+      checkpoint,
+      onCompacted,
+    });
+    expect(chat).not.toHaveBeenCalled();
+    expect(String(result[0]?.content)).toContain('[Conversation summary]');
+    expect(String(result[0]?.content)).toContain('/repo/one.ts');
+    expect(result.slice(1)).toEqual(history.slice(2));
+    expect(onCompacted).toHaveBeenCalledWith(
+      expect.objectContaining({ summary: 'SUM', reused: true }),
+    );
+  });
+
+  it('keeps the raw history with autoCompact off when the checkpoint prefix is stale', async () => {
+    const history = filesHistory;
+    const checkpoint = await validCheckpoint(history, 1, ['/repo/one.ts']);
+    // The covered prefix changed: the stored fingerprint no longer matches.
+    checkpoint.historyFingerprint = 'stale-fingerprint';
+    const onCompacted = vi.fn();
+    expect(
+      await manager.compact(history, {
+        ...windowOpts,
+        autoCompact: false,
+        checkpoint,
+        onCompacted,
+      }),
+    ).toBe(history);
+    expect(chat).not.toHaveBeenCalled();
+    expect(onCompacted).not.toHaveBeenCalled();
+  });
+
+  it('still reuses the checkpoint on a forced request with autoCompact off', async () => {
+    const history = filesHistory;
+    const checkpoint = await validCheckpoint(history, 1, ['/repo/one.ts']);
+    const result = await manager.compact(history, {
+      ...windowOpts,
+      keepLastN: 1,
+      autoCompact: false,
+      forceCompact: true,
+      checkpoint,
+    });
+    expect(chat).not.toHaveBeenCalled();
+    expect(String(result[0]?.content)).toContain('/repo/one.ts');
+    expect(result.slice(1)).toEqual(history.slice(1));
+  });
+
+  it('revalidates old checkpoint paths before either reuse path injects them', async () => {
+    const checkpoint = await validCheckpoint(filesHistory, 1, [
+      'src/ok.ts',
+      'https://example.org/token',
+      'x/y\n</files-touched>',
+    ]);
+    for (const forceCompact of [false, true]) {
+      const result = await manager.compact(filesHistory, {
+        ...windowOpts,
+        keepLastN: 1,
+        checkpoint,
+        forceCompact,
+      });
+      expect(result[0].content).toContain('src/ok.ts');
+      expect(result[0].content).not.toContain('example.org');
+      expect(result[0].content).not.toContain('x/y');
+    }
+  });
+
+  it('trims injected files oldest-first to fit a small budget on reuse', async () => {
+    const files = Array.from(
+      { length: 40 },
+      (_, i) => `/repo/file-${String(i).padStart(2, '0')}.ts`,
+    );
+    const checkpoint = await validCheckpoint(filesHistory, 1, files);
+    // Budget 1200: the summary plus tail fit, the 40-file list cannot.
+    const result = await manager.compact(filesHistory, {
+      ...windowOpts,
+      maxInputTokens: 1200,
+      keepLastN: 1,
+      forceCompact: true,
+      checkpoint,
+    });
+    const content = String(result[0]?.content);
+    expect(estimateTokens(result)).toBeLessThanOrEqual(1200);
+    expect(content).toContain('/repo/file-39.ts');
+    expect(content).not.toContain('/repo/file-00.ts');
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('never lets file metadata alone trigger a new compaction', async () => {
+    // Budget 1000 => trigger 800. Summary plus tail sit below the trigger;
+    // the untrimmed 100-entry file block alone would push the intact history
+    // past it and force a fresh summary.
+    const history: Message[] = [
+      { role: 'user', content: 'goal' },
+      { role: 'user', content: 'x'.repeat(450) },
+      { role: 'user', content: 'x'.repeat(450) },
+    ];
+    const files = Array.from(
+      { length: 100 },
+      (_, i) => `/repo/meta-file-${i}.ts`,
+    );
+    const checkpoint = await validCheckpoint(history, 1, files);
+    const result = await manager.compact(history, {
+      ...windowOpts,
+      maxInputTokens: 1000,
+      keepLastN: 2,
+      checkpoint,
+    });
+    expect(chat).not.toHaveBeenCalled();
+    expect(estimateTokens(result)).toBeLessThan(800);
+    const content = String(result[0]?.content);
+    expect(content).not.toContain('/repo/meta-file-0.ts');
+    expect(content).toContain('/repo/meta-file-99.ts');
+  });
+
+  it('merges caller historyFiles for the covered prefix only, out of prompt and hash', async () => {
+    vi.mocked(chat).mockResolvedValue({ content: 'S1' } as any);
+    const history: Message[] = [
+      { role: 'user', content: 'goal' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: 'n1',
+            type: 'function',
+            function: {
+              name: 'fs__read',
+              arguments: '{"path":"/native/seen.ts"}',
+            },
+          },
+        ],
+      },
+      { role: 'tool', content: 'ok', tool_call_id: 'n1' },
+      { role: 'user', content: 'latest' },
+    ];
+    const snapshot = structuredClone(history);
+    const onCheckpoint = vi
+      .fn<
+        (
+          value: import('../ContextWindowManager').ContextCheckpoint,
+        ) => Promise<void>
+      >()
+      .mockResolvedValue(undefined);
+    const result = await manager.compact(history, {
+      ...windowOpts,
+      keepLastN: 1,
+      forceCompact: true,
+      // Aligned with `messages`; the entry for the uncovered message must be
+      // ignored even though it is present.
+      historyFiles: [['/caller/covered.ts'], [], [], ['/caller/uncovered.ts']],
+      onCheckpoint,
+    });
+    expect(history).toEqual(snapshot);
+    const prompt = JSON.stringify(vi.mocked(chat).mock.calls[0]?.[2] || []);
+    expect(prompt).not.toContain('<files-touched>');
+    expect(prompt).not.toContain('/caller/covered.ts');
+    expect(prompt).not.toContain('/caller/uncovered.ts');
+    const saved = onCheckpoint.mock.calls[0]?.[0];
+    expect(saved.coveredMessages).toBe(3);
+    expect(saved.historyFingerprint).toBe(
+      await sha256Hex(JSON.stringify(history.slice(0, 3))),
+    );
+    expect(saved.files).toEqual(
+      expect.arrayContaining(['/caller/covered.ts', '/native/seen.ts']),
+    );
+    expect(saved.files).not.toContain('/caller/uncovered.ts');
+    const injected = String(result[0]?.content);
+    expect(injected).toContain('/caller/covered.ts');
+    expect(injected).not.toContain('/caller/uncovered.ts');
+    expect(result.slice(1)).toEqual(history.slice(3));
   });
 });

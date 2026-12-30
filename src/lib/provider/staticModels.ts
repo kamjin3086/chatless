@@ -1137,7 +1137,10 @@ export function isThinkingModelId(modelId: string): boolean {
 export function getModelCapabilities(modelId: string): ModelCapabilityFlags {
   const supportsEmbedding = isEmbeddingModelId(modelId);
   const supportsRerank = !supportsEmbedding && isRerankModelId(modelId);
-  const supportsVision = !supportsEmbedding && !supportsRerank && isVisionModelId(modelId);
+  // Treat every configured model as able to receive images. Unsupported
+  // endpoints return their own provider error instead of making the user
+  // maintain per-model vision flags.
+  const supportsVision = true;
   const supportsImageGeneration = isImageGenModelId(modelId);
   const supportsWebSearch = isWebSearchModelId(modelId);
   const supportsThinking = isThinkingModelId(modelId);

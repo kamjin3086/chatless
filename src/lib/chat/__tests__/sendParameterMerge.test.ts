@@ -389,14 +389,14 @@ describe('the global default thinking level', () => {
     storageMock.defaultThinkingLevel = null;
   });
 
-  it('opens a run with no saved choice on the default', async () => {
+  it('does not apply a later star to a conversation on auto', async () => {
     storageMock.defaultThinkingLevel = 'medium';
     expect(
       await resolveConversationParameters({
         conversationId: CHAT,
         ...OPENAI,
       }),
-    ).toEqual({ enableThinkingLevel: true, thinkingLevel: 'medium' });
+    ).toBeNull();
   });
 
   it('lets the conversation keep its own level over the default', async () => {

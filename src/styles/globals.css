@@ -992,6 +992,13 @@ html:not(.glass-ui) .input-area {
   --composer-inset: 12px;
 }
 
+/* The glass theme paints all textarea text with !important. While highlighting,
+   only the mirror paints glyphs; the textarea still owns selection and caret. */
+html.glass-ui .composer-box textarea[data-highlighted] {
+  color: transparent !important;
+  background-color: transparent !important;
+}
+
 html:not(.glass-ui):not(.dark) .composer-box {
   background-color: var(--app-paper) !important;
 }
@@ -1017,6 +1024,17 @@ html.dark .opaque-surface {
 /* Toasts stack over the conversation in every theme, and the glass sheet
    spends a 95%-alpha fill on them with !important; out-specificate that so the
    notice stays readable whatever the theme. */
+html.glass-ui [data-slot="dropdown-menu-content"][data-conversation-actions="mobile"] {
+  background-color: #ffffff !important;
+  border-color: rgb(226 232 240 / 0.8) !important;
+  border-radius: 1rem !important;
+}
+
+html.glass-ui.dark [data-slot="dropdown-menu-content"][data-conversation-actions="mobile"] {
+  background-color: #0f172a !important;
+  border-color: rgb(255 255 255 / 0.1) !important;
+}
+
 html.glass-ui [data-sonner-toast].opaque-surface {
   background-color: #ffffff !important;
 }
@@ -1863,11 +1881,128 @@ html[data-android-runtime] [data-msg-actions] > button {
   justify-content: center;
 }
 
+/* Keep run controls tappable without turning tool diagnostics into a third column. */
+html[data-android-runtime] [data-turn-process],
+html[data-android-runtime] [data-tool-preview],
+html[data-android-runtime] [data-run-notice] button {
+  min-height: 2.75rem;
+  touch-action: manipulation;
+}
+
+html[data-android-runtime] [data-turn-process] {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+
+html[data-android-runtime] [data-run-notice] button {
+  min-width: 2.75rem;
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+html[data-android-runtime] [data-tool-summary] {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+html[data-android-runtime] [data-tool-summary] > [data-tool-detail] {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
 /* The reasoning disclosure is a line of text on desktop; on a phone it needs a row. */
 html[data-android-runtime] [data-reasoning-toggle] {
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
+}
+
+/* Phone dialogs for session/model parameters: full-height sheets with comfortable touch targets. */
+html[data-android-runtime] [data-mobile-dialog] {
+  overflow: hidden;
+}
+
+html[data-android-runtime] [data-mobile-dialog] :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select) {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog] button:not(.absolute):not([role="checkbox"]):not([role="switch"]) {
+  min-height: 2.75rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-slot="tabs-content"] textarea {
+  min-height: 7rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-session-param-row] {
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgb(148 163 184 / 0.15);
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-session-param-row] > select {
+  width: auto !important;
+  flex: 1 1 9rem;
+  min-width: 0;
+  height: 2.75rem;
+  font-size: 0.875rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-session-param-row] > .w-28 {
+  width: auto !important;
+  flex: 1 1 7rem;
+  min-height: 2.75rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-session-param-row] input[type="range"] {
+  flex: 1 1 50%;
+  min-width: 6rem;
+  min-height: 2rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="session"] [data-session-param-row] input[type="number"] {
+  width: 5.5rem;
+  height: 2.75rem !important;
+  font-size: 1rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] {
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgb(148 163 184 / 0.15);
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] > .w-44,
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] > .w-36 {
+  width: auto !important;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] > .w-24 {
+  width: 6.5rem !important;
+  height: 2.75rem;
+  font-size: 0.875rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] .param-slider {
+  flex: 1 1 55%;
+  min-width: 6rem;
+  height: 1.5rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] [data-param-row] input[type="number"] {
+  width: 5.5rem !important;
+  height: 2.75rem !important;
+  font-size: 1rem;
+}
+
+html[data-android-runtime] [data-mobile-dialog="model"] input[type="range"] {
+  min-height: 2rem;
 }
 
 /* The model toolbar packs eight controls into one row; on a phone row it overflowed

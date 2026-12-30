@@ -89,24 +89,31 @@ export default function ChatPage() {
   const [sessionParametersDialogOpen, setSessionParametersDialogOpen] =
     useState(false);
 
+  const sessionRead = useRef(0);
   // 加载会话参数
   useEffect(() => {
-    if (currentConversationId) {
-      loadSessionParameters();
-    } else {
-      setCurrentSessionParameters(undefined);
-    }
+    setCurrentSessionParameters(undefined);
+    void loadSessionParameters();
   }, [currentConversationId]);
 
   const loadSessionParameters = async () => {
+    const read = ++sessionRead.current;
     try {
-      if (currentConversationId) {
-        const sessionParams = await ModelParametersService.getSessionParameters(
-          currentConversationId,
-        );
-        setCurrentSessionParameters(sessionParams || undefined);
+      const sessionParams = currentConversationId
+        ? await ModelParametersService.getSessionParameters(
+            currentConversationId,
+          )
+        : await (
+            await import('@/lib/chat/conversationDefaults')
+          ).initialThinkingParameters();
+      if (
+        read === sessionRead.current &&
+        useChatStore.getState().currentConversationId === currentConversationId
+      ) {
+        setCurrentSessionParameters(sessionParams || {});
       }
     } catch (error) {
+      if (read !== sessionRead.current) return;
       console.error('加载会话参数失败:', error);
       setCurrentSessionParameters(undefined);
     }
@@ -361,6 +368,7 @@ export default function ChatPage() {
 
   // 处理会话参数变更
   const handleSessionParametersChange = (parameters: ModelParameterPatch) => {
+    ++sessionRead.current;
     setCurrentSessionParameters(parameters);
   };
 
@@ -387,6 +395,8 @@ export default function ChatPage() {
         llmInitialized={llmInitialized}
         modelsLoading={modelsLoading}
         providerName={currentProviderName}
+        sessionParameters={currentSessionParameters}
+        onDraftChange={handleSessionParametersChange}
         androidPhotoHandoff={android ? photoHandoff : undefined}
         onSendMessage={handleSendMessage}
         onStopGeneration={handleStopGeneration}

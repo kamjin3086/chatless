@@ -155,10 +155,25 @@ describe('AgentLoopRunner execution boundaries', () => {
     expect(mocks.status).toHaveBeenLastCalledWith('run', 'paused');
     expect(useRunProgress.getState().entries.run).toEqual({ kind: 'paused', reason: 'rounds' });
   });
-  it('retries an empty final step only once', async () => {
+  it('sends a failed tool result back and reconnects only the model, without replaying the tool', async () => {
+    configure();
+    mocks.execute.mockResolvedValueOnce({ ok: false, resultStatus: 'failed', error: { message: 'lookup timed out' } });
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => { tool(cb, 'lookup'); finish(cb); });
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => cb.onError(new Error('SSE_NETWORK_INTERRUPTED')));
+    mocks.stream.mockImplementationOnce(async (_p, _m, _history, cb) => {
+      cb.onEvent({ type: 'content_token', content: 'The lookup failed.' }); finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(mocks.stream).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(mocks.stream.mock.calls[1][2])).toContain('lookup timed out');
+    expect(mocks.stream.mock.calls[2][2]).toEqual(mocks.stream.mock.calls[1][2]);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+  });
+  it('does not treat a completed empty response as a disconnect', async () => {
     configure();
     await AgentLoopRunner.run(params);
-    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(mocks.stream).toHaveBeenCalledOnce();
     expect(mocks.status).toHaveBeenLastCalledWith('run', 'failed');
   });
   it('aborts the delay without making another request', async () => {
@@ -171,10 +186,58 @@ describe('AgentLoopRunner execution boundaries', () => {
     expect(mocks.stream).toHaveBeenCalledTimes(1);
     expect(mocks.status).toHaveBeenLastCalledWith('run', 'cancelled');
   });
+  it('continues the original task through two explicit runs without promoting queued steering early', async () => {
+    const { chat } = await import('@/lib/llm');
+    vi.mocked(chat).mockResolvedValue({ content: 'lossy summary', raw: null });
+    const conversationId = 'ledger-chain';
+    const parent = [
+      { type: 'user_message', content: 'Protect Orion-998' },
+      { type: 'tool_call_requested', callId: 'f1', server: 'fs', tool: 'read' },
+      { type: 'tool_call_output', callId: 'f1', server: 'fs', tool: 'read', isError: true, output: { stored: true, resultStatus: 'failed', attachmentId: 'result_chain', truncated: true }, resultAttachmentId: 'result_chain' },
+      { type: 'queued_user_input', inputId: 'rev', content: 'Switch to TSV' },
+    ];
+    const historyForLlm = Array.from({ length: 12 }, (_, i): Message => ({ role: 'assistant', content: `Prior ${i}` }));
+    for (const [id, prior] of [['first', 'prior'], ['second', 'first']]) {
+      mocks.loadEvents.mockImplementation(async runId => runId === prior ? parent : []);
+      mocks.append.mockClear();
+      requestCompact(conversationId);
+      await AgentLoopRunner.run({ ...params, assistantMessageId: id, conversationId, historyForLlm,
+        continuationRunId: prior, continuationPrompt: 'Continue the task',
+        options: { contextWindowTokens: 16384, maxTokens: 1024 } });
+      const wire = mocks.stream.mock.calls.at(-1)?.[2] as Message[];
+      const note = wire.find(m => m.content?.startsWith('[Task ledger]'))?.content;
+      expect(note).toContain('Protect Orion-998');
+      expect(note).toContain('Switch to TSV');
+      expect(note).toContain('fs.read');
+      expect(note).toContain('result_chain');
+      expect(note).not.toContain('Continue the task');
+      const persisted = mocks.append.mock.calls.map(([row]) => row.event);
+      parent.splice(0, parent.length, ...persisted);
+    }
+  });
   it('consumes manual compaction at a safe step boundary', async () => {
     requestCompact('conversation');
     await AgentLoopRunner.run(params);
     expect(useRunProgress.getState().pending.conversation).toBeUndefined();
+  });
+  it('injects only covered tool-card paths into the next model request', async () => {
+    const { chat } = await import('@/lib/llm');
+    vi.mocked(chat).mockResolvedValueOnce({ content: 'checkpoint', raw: null });
+    const conversationId = 'round-files';
+    requestCompact(conversationId);
+    const historyForLlm = Array.from({ length: 10 }, (_, i): Message => ({
+      role: i % 2 ? 'assistant' : 'user', content: `turn ${i}`,
+    }));
+    await AgentLoopRunner.run({
+      ...params, conversationId, historyForLlm: [...historyForLlm, ...params.historyForLlm],
+      historyFiles: [[], ['src/covered.ts'], [], ['src/recent.ts']],
+      options: { contextWindowTokens: 16384, maxTokens: 1024 },
+    });
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(vi.mocked(chat).mock.calls[0][2])).not.toContain('src/covered.ts');
+    const sent = mocks.stream.mock.calls[0][2];
+    expect(sent[0].content).toContain('src/covered.ts');
+    expect(sent[0].content).not.toContain('src/recent.ts');
   });
   it('waits for complete callbacks even when the transport start returns early', async () => {
     let callbacks!: StreamCallbacks;
@@ -337,7 +400,10 @@ describe('AgentLoopRunner execution boundaries', () => {
     const { AgentRunEventStore } = await import('../AgentRunEventStore');
     mocks.loadEvents.mockImplementation(async (runId: string) => (runId === 'prior'
       ? [{ type: 'tool_call_output', callId: 'a', server: 'fs', tool: 'read_file',
-          args: {}, output: { ok: true, text: 'file body' } }]
+          args: {}, output: { ok: true, text: 'file body' } },
+        { type: 'tool_call_output', callId: 'b', server: 'fs', tool: 'write_file', isError: true,
+          output: { ok: true, truncated: true, attachmentId: 'result_old', totalChars: 20000, preview: 'partial',
+            message: 'The full tool result was saved. Use tool_result__read for more of it.' } }]
       : []));
 
     await AgentLoopRunner.run({ ...params, assistantMessageId: 'regen', regenerate: true,
@@ -351,6 +417,7 @@ describe('AgentLoopRunner execution boundaries', () => {
     // ("message N has role 'system' after a non-system turn").
     const note = history.find((message) => message.role === 'user' && String(message.content).includes('file body'));
     expect(note).toBeDefined();
+    expect(note?.content).toContain('"resultStatus":"failed"');
     expect(history.filter((message) => message.role === 'system').every((message) => history.indexOf(message) === 0))
       .toBe(true);
     // The facts are inserted before the user turn, so the model revises the

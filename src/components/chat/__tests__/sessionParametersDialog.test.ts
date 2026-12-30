@@ -18,6 +18,7 @@ import {
   buildSessionPreviewOptions,
   patchForStorage,
 } from '../SessionParametersDialog';
+import { AndroidChatNavigationContext } from '../androidChatNavigation';
 
 const localeState = vi.hoisted(() => ({ locale: 'en' as Locale }));
 vi.mock('@/store/localeStore', () => ({
@@ -57,8 +58,11 @@ vi.mock('@/components/ui/sonner', () => ({
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({ children }: PropsWithChildren) =>
     createElement('div', {}, children),
-  DialogContent: ({ children }: PropsWithChildren) =>
-    createElement('div', {}, children),
+  DialogContent: ({
+    children,
+    ...props
+  }: PropsWithChildren<Record<string, unknown>>) =>
+    createElement('div', props, children),
   DialogHeader: ({ children }: PropsWithChildren) =>
     createElement('div', {}, children),
   DialogTitle: ({ children }: PropsWithChildren) =>
@@ -121,6 +125,33 @@ function render(
 }
 
 describe('the session parameters panel', () => {
+  it('renders the mobile full-height layout and wrapped session rows inside Android navigation', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        AndroidChatNavigationContext.Provider,
+        {
+          value: {
+            showConversations: vi.fn(),
+            openModelSettings: vi.fn(),
+            openSettings: vi.fn(),
+          },
+        },
+        createElement(SessionParametersDialog, {
+          open: true,
+          onOpenChange: vi.fn(),
+          providerName: 'openai',
+          modelId: 'gpt-4o',
+          modelLabel: 'GPT-4o',
+          conversationId: 'conv-1',
+          onParametersChange: vi.fn(),
+        }),
+      ),
+    );
+    expect(html).toContain('data-mobile-dialog="session"');
+    expect(html).toContain('data-session-param-row');
+    expect(html).toContain('h-[calc(100dvh-1rem)]');
+  });
+
   it('leads with the four managed fields and folds the rest into Advanced', () => {
     localeState.locale = 'en';
     const html = render({ enableTemperature: true, temperature: 0.7 });

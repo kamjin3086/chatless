@@ -13,6 +13,8 @@ afterEach(() => {
 });
 
 it.each([
+  'SSE_NETWORK_INTERRUPTED',
+  'SSE transport ended before the provider completed the response',
   'socket hang up',
   'ECONNRESET',
   'ECONNABORTED',
@@ -38,6 +40,8 @@ it.each([
   'AbortError: fetch failed',
   'HTTP 401',
   'HTTP 429',
+  'error sending request for url (https://provider.invalid/v1)',
+  'invalid peer certificate',
   'invalid API key',
   'invalid request',
   'context length exceeded',

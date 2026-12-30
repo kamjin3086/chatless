@@ -10,6 +10,7 @@ interface ToggleSwitchProps {
   onChange: (checked: boolean) => void;
   tooltip?: string;
   className?: string;
+  compact?: boolean;
 }
 
 /**
@@ -22,17 +23,18 @@ export function ToggleSwitch({
   onChange,
   tooltip,
   className,
+  compact = false,
 }: ToggleSwitchProps) {
   const id = useId();
 
   return (
-    <div className={cn("flex items-center justify-between gap-4 py-1", className)}>
-      <div className="flex items-center gap-1.5 min-w-0">
-        <label htmlFor={id} className="text-xs text-slate-700 dark:text-slate-300">
+    <div className={cn("flex items-center justify-between gap-4 py-1", compact && "min-h-12 gap-3 py-2", className)}>
+      <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-1.5">
+        <label htmlFor={id} className={cn("text-xs text-slate-700 dark:text-slate-300", compact && "text-sm leading-snug")}>
           {label}
         </label>
         {description && (
-          <span className="text-[10px] text-slate-400 hidden sm:inline">{description}</span>
+          <span className={cn("text-[10px] text-slate-400", compact ? "block" : "hidden sm:inline")}>{description}</span>
         )}
         {tooltip && (
           <div className="group relative">

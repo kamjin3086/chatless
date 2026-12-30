@@ -301,9 +301,47 @@ export class HistoryService {
     }
   }
 
-  /**
-   * 导出对话
-   */
+  /** Full, tool-aware archive for the phone export dialog. JSON remains locale-neutral. */
+  async exportConversationArchive(conversationId: string): Promise<Record<string, unknown> | null> {
+    try {
+      const dbService = this.getDatabaseService();
+      const conversation = await dbService.getConversationRepository().findById(conversationId);
+      if (!conversation) return null;
+      const messages = await dbService.getMessageRepository().getMessagesByConversation(conversationId);
+      const db = dbService.getDbManager();
+      const archiveRows = async (sql: string, params: unknown[], jsonFields: string[]) =>
+        parseArchiveRows(await db.select<Record<string, unknown>>(sql, params), jsonFields);
+      const [agentRuns, agentRunEvents, agentApprovals, agentRunCheckpoints, sessionParameters, selectedModel] = await Promise.all([
+        archiveRows('SELECT * FROM agent_runs WHERE conversation_id = ? ORDER BY started_at ASC', [conversationId], ['metadata']),
+        archiveRows('SELECT * FROM agent_run_events WHERE conversation_id = ? ORDER BY created_at ASC, seq ASC', [conversationId], ['payload']),
+        archiveRows('SELECT * FROM agent_approvals WHERE conversation_id = ? ORDER BY created_at ASC', [conversationId], ['normalized_args']),
+        archiveRows('SELECT c.* FROM agent_run_checkpoints c JOIN agent_runs r ON r.id = c.run_id WHERE r.conversation_id = ? ORDER BY c.run_id ASC, c.seq ASC', [conversationId], ['payload']),
+        (async () => {
+          try { const { specializedStorage } = await import('@/lib/storage'); return await specializedStorage.models.getSessionParameters(conversationId); } catch { return null; }
+        })(),
+        (async () => {
+          try { const { specializedStorage } = await import('@/lib/storage'); return await specializedStorage.models.getConversationSelectedModel(conversationId); } catch { return null; }
+        })(),
+      ]);
+      return {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        conversation,
+        messages,
+        sessionParameters,
+        selectedModel,
+        agentRuns,
+        agentRunEvents,
+        agentApprovals,
+        agentRunCheckpoints,
+      };
+    } catch (error) {
+      console.error('导出完整会话失败:', error);
+      return null;
+    }
+  }
+
+  /** 导出对话 */
   async exportConversation(conversationId: string, format: 'json' | 'markdown' | 'txt' = 'json'): Promise<string | null> {
     try {
       const dbService = this.getDatabaseService();
@@ -538,6 +576,21 @@ export class HistoryService {
     
     return text;
   }
+}
+
+export function parseArchiveRows(
+  rows: Record<string, unknown>[],
+  jsonFields: string[],
+): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const next = { ...row };
+    for (const field of jsonFields) {
+      if (typeof next[field] === 'string') {
+        try { next[field] = JSON.parse(next[field] as string); } catch { /* keep the raw diagnostic */ }
+      }
+    }
+    return next;
+  });
 }
 
 // 导出单例实例

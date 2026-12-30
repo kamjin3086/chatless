@@ -16,6 +16,23 @@ mod android_document;
 #[cfg(target_os = "android")]
 mod android_photo_batch;
 
+#[cfg(target_os = "android")]
+mod android_export;
+
+// The opener 2.2.3 JS command calls the desktop free function. The app
+// handle routes through Android's ACTION_VIEW instead. Only allow web URLs.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn open_android_web_url(app: tauri::AppHandle, url: tauri::Url) -> Result<(), String> {
+  use tauri_plugin_opener::OpenerExt;
+  if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
+    return Err("Expected a web URL".into());
+  }
+  app.opener()
+    .open_url(url.as_str(), None::<&str>)
+    .map_err(|_| "Could not open a browser".to_string())
+}
+
 pub fn run() {
   let builder = tauri::Builder::default();
   #[cfg(target_os = "android")]
@@ -24,6 +41,8 @@ pub fn run() {
   let builder = builder.plugin(android_photo::init());
   #[cfg(target_os = "android")]
   let builder = builder.plugin(android_photo_batch::init());
+  #[cfg(target_os = "android")]
+  let builder = builder.plugin(android_export::init());
   let builder = builder.plugin(android_document::init());
   let builder = builder.plugin(android_directory::init());
 
@@ -40,6 +59,8 @@ pub fn run() {
     .manage(mcp::state::McpState::new())
     .invoke_handler(tauri::generate_handler![
       crate::greet,
+      #[cfg(target_os = "android")]
+      open_android_web_url,
       crate::set_log_level,
       #[cfg(target_os = "android")]
       android_countdown::start_android_countdown,
@@ -81,10 +102,16 @@ pub fn run() {
       android_photo_batch::forget_android_photo_batch,
       #[cfg(target_os = "android")]
       android_photo_batch::inventory_android_photo_batch,
+      #[cfg(target_os = "android")]
+      android_export::create_android_pdf,
+      #[cfg(target_os = "android")]
+      android_export::share_android_export_file,
       sse::start_sse,
       sse::stop_sse,
       http_client::get_http_client_info,
       http_request::send_http_request,
+      crate::web_search::commands::native_web_search,
+      crate::web_search::commands::native_web_fetch,
       agent_runtime::agent_create_run,
       agent_runtime::agent_append_event,
       agent_runtime::agent_commit_model_step,

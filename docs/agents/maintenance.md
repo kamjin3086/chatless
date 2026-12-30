@@ -221,14 +221,29 @@ suffix when present:
 ```
 
 Write each locale heading once and provide content under both. Use `####` or
-lower for subsections. The published GitHub Release body ends with `## zh-CN`
-and `## en-US`, in that order. These exact headings are reserved for the
-publisher. Download and installation information stays above both sections.
+lower for subsections. Published bodies read changes first, followed by one
+compact downloads block per language: all Chinese content (changes and
+downloads) comes before `## en-US`, then all English content. These exact
+headings are reserved for the publisher; install steps live in the installation
+guides rather than being repeated in every release. The publisher also requires
+the same `## zh-CN` and `## en-US` heading pair that the in-app updater reads.
+
+The latest Android APK is tracked separately in `public/android-latest.txt`
+(`version` and direct `url`). Every managed release, whether or not that
+release built an APK, includes the direct link from this file in both
+languages; release CI checks the URL is reachable. After uploading a new APK,
+update both fields and commit the file on `main` before tagging a release
+(`pnpm android:release <APK URL>` validates the URL, updates the pointer and
+keeps the static download links in README/INSTALLATION_INSTRUCTIONS in sync;
+`pnpm android:release --check` verifies them). The Android About screen reads
+the same file from `main` to check for updates.
 
 To check a version without building, tagging, or publishing, run
 `node scripts/extract-changelog.mjs --version 0.8.3`. Manual Release also reads
 `CHANGELOG.md` for new versions; its `release_notes` input applies only to
-legacy versions.
+legacy versions. Check `GITHUB_REPOSITORY=kamjin3086/chatless node
+scripts/extract-changelog.mjs --version <version> --format tag` to inspect the
+published layout.
 
 ## Information access
 
