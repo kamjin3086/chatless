@@ -57,6 +57,8 @@ work lands.
 - [`internal-extension-plan.md`](internal-extension-plan.md) - joint plan, document A: the internal extension mechanism - requirements, contracts, migration order, acceptance items A01-A17. Landed: #258 contract + registry, #259 knowledge pilot, #260 registration-consistency patrol and §11.2 budget guards, #261 executor wiring through contribution factories (ContributionAdapter), #262 §11.2 measurement record (web-shell proxy: startup/memory/bundle inside budget). Not landed: production canary on a real desktop session, later capability migrations (tool results, skills, marketplace), document B (Session App).
 - [`session-app-plan.md`](session-app-plan.md) - joint plan, document B: the Session App - product requirements, isolated runtime, handoff seams with document A (B0-B4).
 
+- [`runtime-self-management.md`](runtime-self-management.md) - proposed built-in Chatless Skill, existing approval and settings flows, resource management and safety boundaries.
+
 ## Frozen snapshots
 
 - [Android script execution and file access](research/notes/android-script-execution.md) — embedded runtimes, SAF and shell trade-offs, December 2026.

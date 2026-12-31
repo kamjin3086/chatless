@@ -118,6 +118,12 @@ draft-first rule above.
   main, verified locally, thirty days without any response from the reporter - then one comment
   ("已在 `<version>` 修复，先关闭；复现请直接重开") and a close.
 - Never close for staleness in any other case, and never close an issue the owner is discussing.
+- **A merged fix is not a confirmation.** Do not close an issue merely because the fix landed.
+  Reply politely, keep it open, and wait for the reporter's reply or another explicit later
+  event (the owner's decision, or the stated time-based exception). Do not put GitHub
+  auto-close keywords such as `Closes #N` or `Fixes #N` in a bug-fix commit or PR body before
+  that condition exists; mention the issue with `Refs #N` instead. Auto-close keywords bypass
+  the reporter and make a friendly follow-up impossible.
 
 ### Before posting a draft
 

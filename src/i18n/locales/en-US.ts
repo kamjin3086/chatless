@@ -813,7 +813,6 @@ const enUS: TranslationDict = {
   'common.clearSearch': 'Clear search',
   'common.delete': 'Delete',
   'toast.notifications': 'Notifications',
-  'toast.closeNotification': 'Close notification',
   'toast.showDetails': 'Show details',
   'toast.copy': 'Copy',
   'toast.copyError': 'Copy error details',

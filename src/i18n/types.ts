@@ -761,7 +761,6 @@ export type TranslationKey =
   | 'common.clearSearch'
   | 'common.delete'
   | 'toast.notifications'
-  | 'toast.closeNotification'
   | 'toast.showDetails'
   | 'toast.copy'
   | 'toast.copyError'

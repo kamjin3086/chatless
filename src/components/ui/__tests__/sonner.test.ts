@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ToasterProps } from 'sonner';
@@ -25,7 +27,7 @@ vi.mock('sonner', async (importOriginal) => {
   };
 });
 
-it('enables four-direction swipe-to-dismiss and an accessible close button', () => {
+it('enables four-direction swipe-to-dismiss and does not render the corner close button', () => {
   renderToStaticMarkup(createElement(Toaster));
 
   const props = renderSonner.mock.calls.at(-1)?.[0];
@@ -33,53 +35,37 @@ it('enables four-direction swipe-to-dismiss and an accessible close button', () 
 
   // Android 上左/右滑关闭是主诉修复；纵向手势保留以不回归现有交互。
   expect(props.swipeDirections).toEqual(['top', 'bottom', 'left', 'right']);
-  // closeButton 未显式开启时 sonner 默认 false，长时长错误 toast 在触摸端无关闭途径。
-  expect(props.closeButton).toBe(true);
+  // 内置 closeButton 偏移贴在左上角边框外，视觉突兀，已移除；
+  // 长错误详情仍有自己的“关闭”按钮，其余可用滑动/外部点击/ESC 关闭。
+  expect(props.closeButton).toBeFalsy();
+});
+
+it('follows the app html.dark class instead of an unmounted next-themes provider', () => {
+  const source = readFileSync(path.resolve(__dirname, '../sonner.tsx'), 'utf8');
+  // 应用没有挂载 NextThemesProvider，useTheme() 永远拿不到主题，
+  // 会让 Sonner 退回按系统配色渲染，导致提示框文字与实色背景对比错误。
+  expect(source).not.toMatch(/import[^\n]*next-themes/);
+  expect(source).toContain("classList.contains('dark')");
+  expect(source).toContain('MutationObserver');
 });
 
 it.each([
   [
     'en',
     'Notifications',
-    'Close notification',
     'Show details',
     'Copy error details',
     'Copy',
     'Copied',
     'Close',
   ],
-  [
-    'zh',
-    '通知',
-    '关闭通知',
-    '展开详情',
-    '复制错误信息',
-    '复制',
-    '已复制',
-    '关闭',
-  ],
+  ['zh', '通知', '展开详情', '复制错误信息', '复制', '已复制', '关闭'],
 ] as const)(
   'localizes Sonner error controls and announcements in %s without changing the error history',
-  (
-    locale,
-    notifications,
-    closeNotification,
-    show,
-    copyError,
-    copy,
-    copied,
-    close,
-  ) => {
+  (locale, notifications, show, copyError, copy, copied, close) => {
     state.locale = locale;
     const toaster = renderToStaticMarkup(createElement(Toaster));
     expect(toaster).toContain(`aria-label="${notifications} alt+T"`);
-    expect(renderSonner).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        toastOptions: expect.objectContaining({
-          closeButtonAriaLabel: closeNotification,
-        }),
-      }),
-    );
 
     const message = '请求失败 (E_CONNECTION)';
     const diagnostic = 'raw  error <from provider>\n连接中断 E_CONNECTION';

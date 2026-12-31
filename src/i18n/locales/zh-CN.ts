@@ -764,7 +764,6 @@ const zhCN: TranslationDict = {
   'common.clearSearch': '清除搜索',
   'common.delete': '删除',
   'toast.notifications': '通知',
-  'toast.closeNotification': '关闭通知',
   'toast.showDetails': '展开详情',
   'toast.copy': '复制',
   'toast.copyError': '复制错误信息',

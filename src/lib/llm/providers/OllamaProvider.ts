@@ -260,27 +260,33 @@ export class OllamaProvider extends BaseProvider {
         throw new Error('ReadableStream reader not available');
       }
       this.currentReader = reader;
+      // The NDJSON path needs its own strategy: `thinkingStrategy` is only
+      // created by the SSE fallback, and without it every token is skipped.
+      // (Issue #322)
+      this.thinkingStrategy = ThinkingStrategyFactory.createOllamaStrategy();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
       const processJson = (json: any) => {
         if (!json) return;
+        const thinking = json?.message?.thinking || '';
+        const content = json?.message?.content || '';
         if (json.done === true) {
           if (!cb.onEvent) {
             throw new Error('Native-only Agent mode requires StreamCallbacks.onEvent');
           }
-          const doneResult = this.thinkingStrategy?.processToken({ done: true });
+          // The final line carries the whole answer when streaming is off.
+          const doneResult = this.thinkingStrategy?.processToken({ thinking, content, done: true });
           if (doneResult?.events && doneResult.events.length > 0) {
             doneResult.events.forEach((ev) => cb.onEvent!(ev));
           }
           cb.onComplete?.();
           return;
         }
-        const token = json?.message?.content;
-        if (typeof token === 'string' && token.length > 0) {
+        if (thinking || content) {
           if (!cb.onEvent) {
             throw new Error('Native-only Agent mode requires StreamCallbacks.onEvent');
           }
-          const result = this.thinkingStrategy?.processToken({ content: token, done: false });
+          const result = this.thinkingStrategy?.processToken({ thinking, content, done: false });
           if (result?.events && result.events.length > 0) {
             result.events.forEach((ev) => cb.onEvent!(ev));
           }
