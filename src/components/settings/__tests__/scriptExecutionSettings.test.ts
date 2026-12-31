@@ -214,9 +214,9 @@ describe('ScriptExecutionSettings', () => {
     for (const [english, chinese] of [
       [
         'Allow script execution in this conversation',
-        '允许在当前对话中执行脚本',
+        '在当前对话中开启计算与处理',
       ],
-      ['Allow in this conversation', '允许此对话执行'],
+      ['Allow in this conversation', '开启当前对话'],
     ] as const) {
       expect(en).toContain(english);
       expect(zhCopy).toContain(chinese);
@@ -230,7 +230,7 @@ describe('ScriptExecutionSettings', () => {
     settings.locale = 'en';
     const enNone = render();
     expect(enNone).toContain('Open a conversation to manage its script grant.');
-    expect(zhNone).toContain('打开一个对话后，才能为它授权脚本执行。');
+    expect(zhNone).toContain('打开一个对话后，就能为它开启计算与处理。');
   });
 
   it('renders independent network controls and conversation network grant', () => {
