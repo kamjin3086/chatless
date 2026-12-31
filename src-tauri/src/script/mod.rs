@@ -18,7 +18,11 @@ use crate::script::engine::{ScriptLimits, ScriptRunReceipt};
 
 mod clock;
 mod engine;
+mod files;
 mod workspace;
+
+#[cfg(target_os = "android")]
+mod android_files;
 
 /// Active jobs per conversation: a stop or a revocation flips every token in
 /// the list, and the engine's interrupt handler notices within one poll.
@@ -73,6 +77,31 @@ pub fn workspace_root(app: &AppHandle, conversation_id: &str) -> Result<PathBuf,
   Ok(base.join("script-workspace").join(conversation_id))
 }
 
+/// The granted file host for this conversation's attached roots (#325). Only
+/// Android has attached roots and the plugin that guards them; every other
+/// platform runs without a `files` global.
+#[cfg(target_os = "android")]
+fn script_file_host(
+  app: &AppHandle,
+  conversation_id: &str,
+) -> Option<Arc<dyn files::ScriptFileHost>> {
+  use crate::mobile::android_directory::AndroidDirectory;
+
+  let directory = app.state::<AndroidDirectory>();
+  Some(Arc::new(android_files::AndroidScriptFileHost::new(
+    directory.0.clone(),
+    conversation_id.to_string(),
+  )))
+}
+
+#[cfg(not(target_os = "android"))]
+fn script_file_host(
+  _app: &AppHandle,
+  _conversation_id: &str,
+) -> Option<Arc<dyn files::ScriptFileHost>> {
+  None
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptRunPayload {
@@ -122,6 +151,7 @@ pub async fn script_run(
     source: payload.source,
     limits,
     workspace_root,
+    files: script_file_host(&app, &conversation_id),
   };
   let token = cancel.clone();
   let receipt = tokio::task::spawn_blocking(move || engine::run(&request, &token))

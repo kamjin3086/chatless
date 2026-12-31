@@ -15,6 +15,7 @@ use rquickjs::{Context, Error as JsError, Function, Runtime, Value};
 use rquickjs::promise::MaybePromise;
 
 use crate::script::clock;
+use crate::script::files::{self, ScriptFileHost};
 use crate::script::workspace::{self, WorkspaceError};
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -103,11 +104,28 @@ pub struct ScriptRunReceipt {
   pub cancelled: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ScriptRunRequest {
   pub source: String,
   pub limits: ScriptLimits,
   pub workspace_root: PathBuf,
+  /// The granted file host for this conversation's attached roots (#325).
+  /// `None` installs no `files` global: desktop and ungranted conversations
+  /// run without it, and a revoked conversation simply stops seeing roots.
+  pub files: Option<Arc<dyn ScriptFileHost>>,
+}
+
+// The host is a trait object, so Debug is written by hand: it reports the
+// shape of the request, never the host's internals.
+impl std::fmt::Debug for ScriptRunRequest {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("ScriptRunRequest")
+      .field("source_len", &self.source.len())
+      .field("limits", &self.limits)
+      .field("workspace_root", &self.workspace_root)
+      .field("files", &self.files.is_some())
+      .finish()
+  }
 }
 
 /// Capped stdout capture. The cap is the hard ceiling: once reached the buffer
@@ -184,7 +202,8 @@ pub fn run(request: &ScriptRunRequest, cancel: &Arc<AtomicBool>) -> ScriptRunRec
   };
 
   let outcome = context.with(|ctx| {
-    let installed = install_host_bindings(&ctx, &output, &request.workspace_root);
+    let installed =
+      install_host_bindings(&ctx, &output, &request.workspace_root, request.files.as_ref());
     match installed.and_then(|()| eval_source(&ctx, &request.source, limits.max_output_bytes)) {
       Ok(value) => Ok(value),
       Err(err) => {
@@ -405,6 +424,7 @@ fn install_host_bindings<'js>(
   ctx: &rquickjs::Ctx<'js>,
   output: &Arc<Mutex<OutputBuffer>>,
   workspace_root: &std::path::Path,
+  file_host: Option<&Arc<dyn ScriptFileHost>>,
 ) -> rquickjs::Result<()> {
   let globals = ctx.globals();
 
@@ -472,6 +492,10 @@ fn install_host_bindings<'js>(
     })?,
   )?;
   ctx.eval::<(), _>(CLOCK_PREAMBLE)?;
+
+  if let Some(host) = file_host {
+    files::install_bindings(ctx, host)?;
+  }
   Ok(())
 }
 
@@ -484,6 +508,7 @@ mod tests {
       source: source.to_string(),
       limits: ScriptLimits::default(),
       workspace_root: std::env::temp_dir().join("chatless-script-engine-test"),
+      files: None,
     }
   }
 

@@ -8,7 +8,7 @@ mod android_countdown;
 mod android_photo;
 
 #[cfg(target_os = "android")]
-mod android_directory;
+pub(crate) mod android_directory;
 
 #[cfg(target_os = "android")]
 mod android_document;
