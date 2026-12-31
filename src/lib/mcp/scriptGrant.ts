@@ -122,7 +122,7 @@ export function isScriptNetworkConversationGranted(
 export async function isScriptNetworkGloballyGranted(): Promise<boolean> {
   const store = useScriptGrantStore.getState();
   if (!store.initialized) await store._load();
-  return useScriptGrantStore.getState().globalNetworkEnabled;
+  return useScriptGrantStore.getState().globalNetworkEnabled === true;
 }
 
 /** Network is independent of script execution; both are required for fetch. */

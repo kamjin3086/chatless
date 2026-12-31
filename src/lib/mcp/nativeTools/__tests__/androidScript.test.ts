@@ -25,6 +25,14 @@ describe('script__run tool definition (#325)', () => {
     }
   });
 
+  it('documents the opt-in network API without claiming fetch is always present', () => {
+    const description = SCRIPT_RUN_TOOL_DEFINITION.description;
+    expect(description).toContain('fetch(');
+    expect(description).toContain('bodyTruncated');
+    expect(description).toContain('without that grant');
+    expect(description).not.toContain('no network');
+  });
+
   it('states the addressing rule and the rejection shape', () => {
     const description = SCRIPT_RUN_TOOL_DEFINITION.description;
     // Root names and relative name paths only - never URIs or absolute paths.
