@@ -1,7 +1,7 @@
 {
   "name": "chatless",
   "private": false,
-  "version": "0.8.0",
+  "version": "0.9.2",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -33,6 +33,7 @@
     "update:generate": "node scripts/updater.mjs",
     "update:verify": "node scripts/updater-verify.mjs",
     "version:set": "node scripts/set-version.mjs",
+    "check:version": "node scripts/check-version.mjs",
     "tag:repush": "node scripts/repushtag.mjs",
     "release": "pnpm typecheck && node scripts/release.mjs",
     "android:release": "node scripts/android-release.mjs",
@@ -49,7 +50,7 @@
     "wt:add": "node scripts/wt-add.mjs",
     "wt:remove": "node scripts/wt-remove.mjs",
     "export:model-rules": "node scripts/export-model-fetch-rules.mjs",
-    "verify:fast": "pnpm lint:ci && pnpm typecheck && pnpm typecheck:tests && pnpm check:comments && pnpm check:docs-symbols && pnpm check:i18n-unused && pnpm check:i18n && pnpm check:exit-path && pnpm test",
+    "verify:fast": "pnpm check:version && pnpm lint:ci && pnpm typecheck && pnpm typecheck:tests && pnpm check:comments && pnpm check:docs-symbols && pnpm check:i18n-unused && pnpm check:i18n && pnpm check:exit-path && pnpm test",
     "shot": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot/capture.ps1",
     "click": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot/click.ps1",
     "check:reply": "node scripts/check-reply.mjs",

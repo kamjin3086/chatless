@@ -202,6 +202,13 @@ still works (`docs/tauri-window-pitfalls.md`).
 
 ## Release notes
 
+The repository version lives in `package.json` and `src-tauri/tauri.conf.json`; both must match
+the tag before pushing it. Use `pnpm release <version>` or the Manual Release workflow so the
+version bump is committed first. `tag-release.yml` now verifies the committed version instead
+of silently rewriting it during builds; a stale tag fails early. `pnpm check:version` checks
+the two files agree and, when `VERSION` is set (for example `VERSION=v0.9.2`), that they match
+the expected release. Local APK/desktop builds read these files directly.
+
 All SemVer releases after `v0.8.2` require a bilingual `CHANGELOG.md` entry,
 including prereleases of newer versions such as `v0.8.3-rc.1`. `v0.8.2` and
 older releases keep their existing notes format and fallback behavior. Use

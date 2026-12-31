@@ -43,10 +43,10 @@ jobs:
         continue-on-error: true
       - name: Type check
         run: pnpm typecheck
-      - name: Sync version from tag to files
+      - name: Verify repository version matches tag
         env:
           VERSION: ${{ github.ref_name }}
-        run: pnpm run version:set
+        run: node scripts/check-version.mjs
 
   build:
     needs: prepare
@@ -121,10 +121,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Sync version from tag in the build checkout
+      - name: Verify repository version matches tag
         env:
           VERSION: ${{ github.ref_name }}
-        run: pnpm run version:set
+        run: node scripts/check-version.mjs
 
       - name: Cache Next.js build cache
         uses: actions/cache@v4
