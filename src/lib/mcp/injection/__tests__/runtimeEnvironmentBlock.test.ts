@@ -69,6 +69,8 @@ describe('the runtime environment block', () => {
     expect(content).toContain('[Runtime environment - Android (binding)]');
     expect(content).toContain('Android phone or tablet');
     expect(content).toContain('do not call shell__run');
+    expect(content).toContain('Use the built-in Android skills proactively');
+    expect(content).toContain('skill__guide');
     expect(content).not.toContain('Shell:');
     expect(content).not.toContain('Common commands:');
     expect(content).not.toContain('fs__mkdir');

@@ -50,9 +50,10 @@ Skills 是用户装在本机的 `SKILL.md` 资产。运行期只有一条接线�
 3. **同名时内置赢**。被盖住的安装技能仍在磁盘上，但那个 id 在别处也指向内置记录，所以列表里
    只留一条并打一行 warning；把名字占住是为了让模型在每台设备上读到同一份知识。
 
-清单里今天有两条，都只适用于 Android：`android-file-work`（附加的文件夹怎么读、怎么数、怎么写）
-和 `android-organizing`（手机上下载的那堆东西怎么整理）。它们顶替的是原来每一轮都要注入的 Android
-说明块——常驻部分从约 2400 字降到约 600 字，数字钉在
+清单里今天有三条，都只适用于 Android：`android-file-work`（附加的文件夹怎么读、怎么数、怎么写）、
+`android-organizing`（手机上下载的那堆东西怎么整理）和 `android-scripting`（`script__run`
+的计算、文件与可选网络宿主 API）。它们顶替的是原来每一轮都要注入的 Android 说明块——常驻部分从
+约 2400 字降到约 800 字，数字钉在
 `src/lib/android/__tests__/androidGuidanceBudget.test.ts`。正文用 `?raw` 打进 bundle：
 vitest 原生认这个后缀，webpack 靠 `next.config.ts` 里那条 `.md → asset/source` 规则，规则没了技能
 就悄悄解析不出内容。索引那一行是常驻成本，预算由 `builtinSkills.test.ts` 对着真实清单盯着。

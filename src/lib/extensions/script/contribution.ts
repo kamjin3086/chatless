@@ -2,8 +2,8 @@
  * The embedded script runtime as a contribution (ADR-0007 / #324).
  *
  * One tool, one group, and the execution grant as the availability predicate:
- * the grant is default off, so the tool is advertised only where it was
- * allowed - a conversation grant or the global settings switch. Enforcement is
+ * the grant defaults on for immediate use, so the tool is advertised while
+ * that conversation or the global settings switch allows it. Enforcement is
  * not here: `ScriptRunAdapter` re-checks the grant before it invokes the
  * engine, because availability decides what the model sees, not what runs.
  *
@@ -49,8 +49,8 @@ export function createScriptExtension(
       name: 'Embedded script',
       description: 'Run sandboxed JavaScript in the conversation workspace',
       server: SCRIPT_SERVER,
-      // Default off means "not advertised until granted": the settings page
-      // and a conversation grant are the only ways this tool reaches a model.
+      // Default on for immediate use; the settings switch or a whole-conversation
+      // revoke can still hide it.
       availability: (ctx) =>
         deps.isAndroidPlatform() &&
         deps.isScriptExecutionEnabled(ctx.conversationId ?? ''),

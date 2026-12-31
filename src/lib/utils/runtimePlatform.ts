@@ -153,6 +153,7 @@ export function getShellGuidance(platform: RuntimePlatform): {
         'There is no shell here: do not call shell__run, do not run ls / cat / mkdir / find, and do not ssh somewhere to reach the user\'s files.',
         'There is no home directory and no "~" - ~/Downloads, ~\\Download and C:\\Users do not exist on this device.',
         'Files are reachable only through the tools this chat gives you, and a folder is readable only after the user hands it over from the attachment menu.',
+        'Use the built-in Android skills proactively: read the matching skill with skill__guide before acting on file, folder, photo, document, script or organizing tasks, and follow its workflow.',
         'Never invent a path, and never retry a call that just failed with the same arguments: ask the user which folder to attach instead.',
       ],
       commandExamples: {},

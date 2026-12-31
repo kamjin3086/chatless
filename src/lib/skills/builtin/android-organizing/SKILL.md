@@ -56,11 +56,14 @@ The plan is worth writing down when it is long or the user wants it:
 listing. `move` creates destination folders, so the first move of a group makes the folder.
 Work group by group, and say where things went when you are done - the path, not "done".
 
-Two limits shape what a tidy on a phone can be. There is no delete tool: you can rename and
-move, and the leftover pile (`不动/` above, or a `_待删除` folder) is something the user
-deletes themselves, so propose it rather than promise it. And a folder authorized for reading
-only refuses both (`FOLDER_IS_READ_ONLY`) - ask the user to turn writing on for it
-(附件 → 已授权文件夹 → 开启写入) instead of trying to work around it.
+A folder authorized for reading only refuses every change (`FOLDER_IS_READ_ONLY`) - ask the
+user to turn writing on for it (附件 → 已授权文件夹 → 开启写入) instead of trying to work
+around it. For a large tidy, `script__run` can rename, move, create folders and delete inside
+a writable root in one pass; read the `android-scripting` skill first. Deleting is allowed
+inside a writable attached root, but only do it as part of the plan the user agreed to:
+propose the `不动/` or `_待删除` choice in chat first, then execute the agreed deletions and
+report what was removed. Keep a named leftover pile when the user may want to inspect files
+before they are gone.
 
 Names should be the ones the user would have chosen. `IMG_20240101_101234.jpg` becomes
 `2024-01-01 海边.jpg` only if you can tell what it is; a date you can read off the name is a

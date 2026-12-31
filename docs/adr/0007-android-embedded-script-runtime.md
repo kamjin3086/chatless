@@ -51,18 +51,18 @@ requires it.
 
 ### Grants and file access
 
-Script execution is off by default. The user can authorize it for the current
-conversation or persistently across conversations/device; a first invocation may
-ask once, then approved execution is not confirmed per command. Script network
-access is a separate grant, also off by default; without it the script has no
-`fetch` host object.
+Script execution is enabled by default on a fresh install so the tool is
+usable immediately; the user can disable it in settings, or restrict it to
+current-conversation grants while the global switch is off. Script network
+access is a separate grant, also enabled by default and independently
+revocable; without it the script has no `fetch` host object.
 
 File access reuses the already attached Android SAF roots and their existing
 writable flags. Scripts get no arbitrary POSIX path and no second directory
 permission list. App-private script workspace is always available for temporary
 scripts and intermediate data. Revoking a root releases the existing persistable
-URI permission and makes the next host call fail; revoking execution/network also
-cancels active jobs and requests.
+URI permission and makes the next host call fail; turning execution/network off in
+settings also cancels active jobs and requests.
 
 Within a writable attached root, a script may perform the full supported file
 operation set, including creating directories and deleting files/directories,

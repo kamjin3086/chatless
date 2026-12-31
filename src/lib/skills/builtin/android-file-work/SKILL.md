@@ -83,6 +83,10 @@ folder, never from the source parent. `""` or omitted means the root itself. For
 folder directly under the root. Report the final `to` from the receipt. `EXISTS` on either means
 something already sits at that name - ask rather than replacing silently.
 
+## Scripts for transformations
+
+For calculations, parsing or changing many files at once, `script__run` can do the work in one JavaScript snippet over the same authorized folders. Read the `android-scripting` skill first for the `files` API, limits and error codes; use the direct directory tools above when a simple listing or edit is easier for the user to review.
+
 ## When a call fails
 
 The message names the next step, and the codes mean what they say: `INVALID_ROOT` and

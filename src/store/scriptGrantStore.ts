@@ -5,8 +5,10 @@ import StorageUtil from '@/lib/storage';
  * The global half of the script execution grant (#324): whether every
  * conversation may run embedded scripts without asking per call.
  *
- * Default off. The conversation half lives in `conversationAccessStore` as an
- * ordinary tool grant, so revoking one conversation never touches another.
+ * Both global grants are on for a fresh install so the embedded script tool is
+ * usable immediately; the user can disable either in Settings. The conversation
+ * half lives in `conversationAccessStore` as an ordinary tool grant, so
+ * disabling one conversation never touches another.
  */
 const STORE_KEY = 'script_grant_config';
 const STORE_FILE = 'script-settings.json';
@@ -17,8 +19,8 @@ interface ScriptGrantConfig {
 }
 
 const DEFAULT_CONFIG: ScriptGrantConfig = {
-  globalEnabled: false,
-  globalNetworkEnabled: false,
+  globalEnabled: true,
+  globalNetworkEnabled: true,
 };
 
 interface ScriptGrantState extends ScriptGrantConfig {

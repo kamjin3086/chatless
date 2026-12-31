@@ -199,8 +199,10 @@ describe('ScriptExecutionSettings', () => {
     expect(on.match(/bg-blue-600 text-white">开启/g)?.length).toBe(1);
     // The network switch is independent and remains off.
     expect(on).toContain('bg-blue-600 text-white">关闭');
-    // The conversation row keeps its own state while the global switch is on.
-    expect(on).toContain(zh('settings.security.script.revokeConversation'));
+    // Global on makes the current conversation effectively allowed; the per-conversation
+    // revoke control is not shown while it would not override the global switch.
+    expect(on).toContain(zh('settings.security.script.conversationNotice'));
+    expect(on).not.toContain(zh('settings.security.script.revokeConversation'));
   });
 
   it('names every new control in both locales', () => {

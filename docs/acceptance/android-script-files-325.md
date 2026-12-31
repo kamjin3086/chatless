@@ -16,7 +16,7 @@ the Android Kotlin/Rust debug build. No Android device was attached on
 
 1. Create a new conversation and attach one writable folder containing a text
    file, a nested folder, and a file with a Chinese or emoji name.
-2. Enable script execution for the conversation (or globally), then ask the
+2. Confirm script execution defaults on (disable/re-enable it in Run settings to test both states), then ask the
    Agent to run a script that lists roots and reads the named file with a
    bounded `files.read` call. Confirm the result shows the authorized root and
    text, and that no absolute path or content URI is exposed.

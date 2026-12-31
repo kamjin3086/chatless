@@ -38,9 +38,10 @@ migration, no new Android manifest permission, no local model calls.
 - **Host APIs in v1:** attached SAF files, app-private workspace, optional
   network, clock/timezone. Device plugins (photos, documents, countdown) stay
   ordinary tools and are not script bindings yet.
-- **Grants:** script execution is off by default and can be granted for the
-  current conversation or persistently/globally; network is a separate grant,
-  also off by default. Once granted, no per-command confirmation. Revocation
+- **Grants:** script execution is on by default for immediate use and can be
+  disabled or restricted per conversation in settings; network is a separate
+  grant, also on by default and independently revocable. Once enabled, no
+  per-command confirmation. Revocation
   cancels running jobs and blocks future calls.
 - **Files:** scripts see only the conversation's attached SAF roots and their
   existing writable flag; there is no second file-permission database. Within a
@@ -151,7 +152,7 @@ migration, no new Android manifest permission, no local model calls.
 
 - [ ] **Task 6 — Grants, minimal settings UI and revocation wiring.**
   Extend the access policy/persisted authorization keys with separate
-  `script` and `script_network` scopes. Default both off; allow a
+  `script` and `script_network` scopes. Default both on; allow disabling or
   conversation-scoped grant and a persistent global grant via the existing
   approval/settings mechanisms. Once granted, `script__run` dispatches without
   per-command prompts; a first unauthenticated call may ask once with only the
@@ -161,7 +162,7 @@ migration, no new Android manifest permission, no local model calls.
   root grant is turned off, invoke the Rust job cancellation path for matching
   jobs, reject new host calls and make subsequent `script__run` calls fail
   clearly. Extend `AndroidDirectoryPlugin.revokeRoot`/host lifecycle tests and
-  access-policy tests for default-off, session vs global, network independence
+  access-policy tests for default-on/disable, session vs global, network independence
   and revocation. Acceptance: grant/revoke is testable without a model; an
   in-flight script stops or fails its next host call after revoke.
 

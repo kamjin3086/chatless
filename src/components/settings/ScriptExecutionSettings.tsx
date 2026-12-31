@@ -102,6 +102,7 @@ interface ConversationControlProps {
   compact: boolean;
   conversationId: string | null;
   granted: boolean;
+  globallyEnabled?: boolean;
   title: string;
   hint: string;
   noConversationText: string;
@@ -117,6 +118,7 @@ function ConversationControl({
   compact,
   conversationId,
   granted,
+  globallyEnabled = false,
   title,
   hint,
   noConversationText,
@@ -129,6 +131,17 @@ function ConversationControl({
 }: ConversationControlProps) {
   if (!conversationId) {
     return <p className={cn('mt-2', hintClass)}>{noConversationText}</p>;
+  }
+  if (globallyEnabled) {
+    return (
+      <p
+        className={cn(
+          'mt-3 rounded-lg border border-emerald-300/60 bg-emerald-50/60 px-2.5 py-2 text-xs text-emerald-700 dark:border-emerald-700/50 dark:bg-emerald-950/20 dark:text-emerald-300',
+        )}
+      >
+        {noticeText}
+      </p>
+    );
   }
   if (granted) {
     if (compact) {
@@ -269,6 +282,7 @@ export function ScriptExecutionSettings({
         compact={compact}
         conversationId={conversationId}
         granted={conversationGranted}
+        globallyEnabled={globalEnabled}
         title={t('settings.security.script.conversation')}
         hint={t('settings.security.script.conversationHint')}
         noConversationText={t('settings.security.script.noConversation')}
@@ -305,6 +319,7 @@ export function ScriptExecutionSettings({
           compact={compact}
           conversationId={conversationId}
           granted={conversationNetworkGranted}
+          globallyEnabled={globalNetworkEnabled}
           title={t('settings.security.script.networkConversation')}
           hint={t('settings.security.script.networkConversationHint')}
           noConversationText={t(

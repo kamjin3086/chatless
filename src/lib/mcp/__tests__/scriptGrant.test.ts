@@ -1,7 +1,8 @@
 /**
- * The execution grant (#324): default off, two levels, and revocation that
- * cancels what is running. The conversation level is an ordinary conversation
- * tool grant, so revoking one conversation must leave the others alone.
+ * The execution grant (#324): default on for a new install, two levels, and
+ * revocation that cancels what is running. The conversation level is an
+ * ordinary conversation tool grant, so revoking one conversation must leave
+ * the others alone.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -38,7 +39,13 @@ describe('scriptGrant', () => {
     });
   });
 
-  it('is off by default and on with either level', async () => {
+  it('defaults global execution and network grants on for a fresh install', () => {
+    const initial = useScriptGrantStore.getInitialState();
+    expect(initial.globalEnabled).toBe(true);
+    expect(initial.globalNetworkEnabled).toBe(true);
+  });
+
+  it('can be disabled and enabled at either level', async () => {
     expect(isScriptConversationGranted('conv-1')).toBe(false);
     await expect(isScriptExecutionEnabled('conv-1')).resolves.toBe(false);
 
@@ -79,7 +86,7 @@ describe('scriptGrant', () => {
     });
   });
 
-  it('keeps network grants independent and default off', async () => {
+  it('keeps network grants independent and revocable', async () => {
     expect(scriptNetworkConversationGrantKey()).toBe(
       JSON.stringify(['script_network', 'run']),
     );

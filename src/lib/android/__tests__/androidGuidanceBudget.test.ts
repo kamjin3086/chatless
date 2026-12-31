@@ -14,7 +14,7 @@
  *
  * | what                                     | before  | now   |
  * |------------------------------------------|---------|-------|
- * | always-on platform block                 | 2,400   |   609 |
+ * | always-on platform block                 | 2,400   |   810 |
  * | injected Android tool descriptions       | 9,713   | 7,581 |
  * | rejection messages (4 Android adapters)  | 4,352   | 4,177 |
  * | the empty-search hint on a phone         |   845   |   430 |
@@ -100,10 +100,10 @@ function rejectionMessages(): { code: string; message: string }[] {
 }
 
 const CEILINGS = {
-  /** Measured after step 4: 5 rules, 609 chars (was 9 rules, 2,400). The block is what the
-   * model cannot know about the device; the operational half went into the skills. */
-  runtimeRulesChars: 700,
-  runtimeRulesLines: 5,
+  /** Six rules after adding the Android skill-use guidance; the block is what the model
+   * cannot know about the device; the operational half lives in the built-in skills. */
+  runtimeRulesChars: 900,
+  runtimeRulesLines: 6,
   /** Measured after step 4: 7,581 chars over the four Android servers (was 9,713). What is
    * left is the parameter contract and what each rejection code means. */
   toolGuidanceChars: 7800,

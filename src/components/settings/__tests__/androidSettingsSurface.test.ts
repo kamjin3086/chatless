@@ -299,10 +299,23 @@ describe('the phone settings surface', () => {
     );
   });
 
-  it('shows the current conversation grant action once a conversation is open', () => {
+  it('shows the default-on global allowance for the current conversation', () => {
     chat.currentConversationId = 'conv-script';
     const run = renderToStaticMarkup(surface('agentRun'));
     expect(run).toContain(
+      translate(
+        'zh',
+        'settings.security.script.conversationNotice' as TranslationKey,
+      ),
+    );
+    expect(run).toContain(
+      translate(
+        'zh',
+        'settings.security.script.networkConversationNotice' as TranslationKey,
+      ),
+    );
+    // The per-conversation grants are controlled after turning the global switch off.
+    expect(run).not.toContain(
       translate(
         'zh',
         'settings.security.script.grantConversation' as TranslationKey,
@@ -312,21 +325,6 @@ describe('the phone settings surface', () => {
       translate(
         'zh',
         'settings.security.script.revokeConversation' as TranslationKey,
-      ),
-    );
-
-    accessTools.tools['conv-script'] = [JSON.stringify(['script', 'run'])];
-    const granted = renderToStaticMarkup(surface('agentRun'));
-    expect(granted).toContain(
-      translate(
-        'zh',
-        'settings.security.script.revokeConversation' as TranslationKey,
-      ),
-    );
-    expect(granted).not.toContain(
-      translate(
-        'zh',
-        'settings.security.script.grantConversation' as TranslationKey,
       ),
     );
   });

@@ -15,6 +15,7 @@
 import type { BuiltinSkillSource } from '../types';
 import androidFileWork from './android-file-work/SKILL.md?raw';
 import androidOrganizing from './android-organizing/SKILL.md?raw';
+import androidScripting from './android-scripting/SKILL.md?raw';
 
 /**
  * The phone's own operating knowledge, which used to ride in on every step of every
@@ -35,5 +36,10 @@ export const BUILTIN_SKILL_SOURCES: readonly BuiltinSkillSource[] = [
     id: 'android-organizing',
     platforms: ['android'],
     markdown: androidOrganizing,
+  },
+  {
+    id: 'android-scripting',
+    platforms: ['android'],
+    markdown: androidScripting,
   },
 ];

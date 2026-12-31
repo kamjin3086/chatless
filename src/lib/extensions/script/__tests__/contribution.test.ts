@@ -1,9 +1,9 @@
 /**
  * The embedded script runtime as a contribution (#324).
  *
- * The grant is the availability: default off means the tool is not advertised
- * at all, which is the whole product decision - a conversation or the global
- * switch must say "yes" before a model ever sees `script__run`.
+ * The grant is the availability: it defaults on for immediate use, while a
+ * conversation or the global switch can turn it off so the model no longer sees
+ * `script__run`.
  */
 import { describe, expect, it } from 'vitest';
 import {

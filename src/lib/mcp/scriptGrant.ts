@@ -11,8 +11,8 @@ import {
 import { useScriptGrantStore } from '@/store/scriptGrantStore';
 
 /**
- * The script execution grant (#324): default off, two levels, and revocation
- * cancels what is running.
+ * The script execution grant (#324): default on for a fresh install, two levels,
+ * and revocation cancels what is running.
  *
  * The conversation level is an ordinary conversation tool grant, so it reuses
  * the existing per-conversation access machinery; the global level is its own

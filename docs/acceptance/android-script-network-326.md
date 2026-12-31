@@ -15,7 +15,7 @@ Android device was attached on 2026-12-30, so device checks remain unverified.
 
 ## Device checks
 
-1. With script execution granted but network not granted, run
+1. With script execution enabled and network turned off in settings, run
    `typeof fetch`; it must return `"undefined"` (not merely a failing call).
 2. Grant network for the current conversation only; run a synthetic
    `fetch("<test-server>/json", { method: "GET" })` and inspect status, headers
