@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
+import { revokeConversationGrantsAndCancelScripts } from '@/lib/mcp/scriptGrant';
 import { useConversationAccessStore } from '@/store/conversationAccessStore';
 import { useTranslation } from '@/i18n/useTranslation';
 
@@ -65,7 +66,9 @@ export function ConversationApprovalControl({
     if (selectedMode === currentMode) return;
     const store = useConversationAccessStore.getState();
     if (selectedMode === 'automatic') store.setAutomatic(conversationId, true);
-    else store.revoke(conversationId);
+    // Dropping to default mode clears every grant, the script grant included:
+    // cancel what the conversation started instead of leaving it running.
+    else revokeConversationGrantsAndCancelScripts(conversationId);
     changeOpen(false);
   };
 
@@ -177,7 +180,7 @@ export function ConversationApprovalControl({
               variant="outline"
               size="sm"
               onClick={() => {
-                useConversationAccessStore.getState().revoke(conversationId);
+                revokeConversationGrantsAndCancelScripts(conversationId);
                 changeOpen(false);
               }}
             >

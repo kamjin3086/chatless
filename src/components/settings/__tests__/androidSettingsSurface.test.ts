@@ -33,6 +33,46 @@ vi.mock('@/store/skillStore', () => ({
     select: (state: { skills: unknown[]; isLoading: boolean }) => unknown,
   ) => select(store),
 }));
+
+vi.mock('@/store/chatStore', () => {
+  const useChatStore = (selector?: (state: typeof chat) => unknown) =>
+    selector ? selector(chat) : chat;
+  useChatStore.getState = () => chat;
+  return { useChatStore };
+});
+
+vi.mock('@/store/conversationAccessStore', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/store/conversationAccessStore')>();
+  const useConversationAccessStore = (
+    selector?: (state: {
+      conversations: Record<
+        string,
+        {
+          automatic: boolean;
+          tools: string[];
+          directories: unknown[];
+          levels: Record<string, unknown>;
+        }
+      >;
+    }) => unknown,
+  ) => {
+    const state = {
+      conversations: Object.fromEntries(
+        Object.entries(accessTools.tools).map(([id, tools]) => [
+          id,
+          { automatic: false, tools, directories: [], levels: {} },
+        ]),
+      ),
+    };
+    return selector ? selector(state) : state;
+  };
+  useConversationAccessStore.getState = () => ({
+    conversations: {},
+    revisions: {},
+  });
+  return { ...actual, useConversationAccessStore };
+});
 vi.mock('@/components/skills/SkillDetailDialog', () => ({
   SkillDetailDialog: () => null,
 }));
@@ -56,6 +96,18 @@ vi.mock('@/lib/skills', () => ({
 const runSettingsDefaults = vi.hoisted(() => ({
   retryEnabled: true,
   autoCompact: true,
+}));
+
+// The script grant card (#324) reads the open conversation and its grants; server
+// rendering reads a store's initial-state snapshot, so both are plain objects
+// here and a test sets the state it renders from.
+const chat = vi.hoisted(() => ({
+  currentConversationId: null as string | null,
+  conversations: [] as { id: string; messages?: unknown[] }[],
+  agentRuns: {} as Record<string, unknown>,
+}));
+const accessTools = vi.hoisted(() => ({
+  tools: {} as Record<string, string[]>,
 }));
 
 vi.mock('@/lib/mcp/agentLoop/runSettings', () => ({
@@ -124,6 +176,9 @@ afterEach(() => {
   managerCalls.length = 0;
   runSettingsDefaults.retryEnabled = true;
   runSettingsDefaults.autoCompact = true;
+  chat.currentConversationId = null;
+  chat.conversations = [];
+  accessTools.tools = {};
 });
 
 // The reused desktop section renders shared components compiled with the classic JSX
@@ -214,6 +269,65 @@ describe('the phone settings surface', () => {
     // The manual action stays available regardless of the toggle.
     expect(run).toContain(
       translate('zh', 'compressionSettings.manual' as TranslationKey),
+    );
+  });
+
+  it('exposes the script execution grants in the Run settings page', () => {
+    // The grant UI used to live only in the desktop security page, which the
+    // phone surface never mounts: on Android it was unreachable. The run
+    // settings page is the existing seam, and it carries the global switch
+    // plus the current conversation's grant (#324).
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(
+      translate('zh', 'settings.security.script.title' as TranslationKey),
+    );
+    expect(run).toContain(
+      translate('zh', 'settings.security.script.global' as TranslationKey),
+    );
+    // No open conversation: the page says so instead of showing a grant.
+    expect(run).toContain(
+      translate(
+        'zh',
+        'settings.security.script.noConversation' as TranslationKey,
+      ),
+    );
+    expect(run).not.toContain(
+      translate(
+        'zh',
+        'settings.security.script.grantConversation' as TranslationKey,
+      ),
+    );
+  });
+
+  it('shows the current conversation grant action once a conversation is open', () => {
+    chat.currentConversationId = 'conv-script';
+    const run = renderToStaticMarkup(surface('agentRun'));
+    expect(run).toContain(
+      translate(
+        'zh',
+        'settings.security.script.grantConversation' as TranslationKey,
+      ),
+    );
+    expect(run).not.toContain(
+      translate(
+        'zh',
+        'settings.security.script.revokeConversation' as TranslationKey,
+      ),
+    );
+
+    accessTools.tools['conv-script'] = [JSON.stringify(['script', 'run'])];
+    const granted = renderToStaticMarkup(surface('agentRun'));
+    expect(granted).toContain(
+      translate(
+        'zh',
+        'settings.security.script.revokeConversation' as TranslationKey,
+      ),
+    );
+    expect(granted).not.toContain(
+      translate(
+        'zh',
+        'settings.security.script.grantConversation' as TranslationKey,
+      ),
     );
   });
 

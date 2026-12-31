@@ -75,6 +75,26 @@ export async function setScriptConversationEnabled(
   await cancelScriptJobs(conversationId);
 }
 
+/**
+ * Revoke every conversation grant of one conversation and cancel the script
+ * jobs it may have started (#324).
+ *
+ * The approval dialog's mode switch and revoke button, the tool card's
+ * conversation-grant undo and the conversation teardown all drop the script
+ * grant through the whole-conversation revoke instead of the script-scoped
+ * `setScriptConversationEnabled(false)`; a revoked grant must not leave the
+ * engine running until the job times out, so those paths share this helper
+ * instead of each remembering the cancel.
+ */
+export function revokeConversationGrantsAndCancelScripts(
+  conversationId: string,
+): void {
+  const id = String(conversationId || '').trim();
+  if (!id) return;
+  useConversationAccessStore.getState().revoke(id);
+  void cancelScriptJobs(id);
+}
+
 export async function setScriptGlobalEnabled(enabled: boolean): Promise<void> {
   useScriptGrantStore.getState().setGlobalEnabled(enabled);
   if (!enabled) {

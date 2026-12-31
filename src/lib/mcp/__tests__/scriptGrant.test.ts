@@ -9,6 +9,7 @@ import {
   isScriptConversationGranted,
   isScriptExecutionEnabled,
   isScriptGloballyGranted,
+  revokeConversationGrantsAndCancelScripts,
   scriptConversationGrantKey,
   setScriptConversationEnabled,
   setScriptGlobalEnabled,
@@ -80,5 +81,38 @@ describe('scriptGrant', () => {
   it('cancelScriptJobs tolerates a platform without the command', async () => {
     probes.invoke.mockRejectedValue(new Error('not available'));
     await expect(cancelScriptJobs('conv-1')).resolves.toBe(0);
+  });
+
+  // The approval dialog's mode switch and revoke button, the tool card's
+  // conversation-grant undo and the conversation teardown all drop every
+  // grant of a conversation through one whole-conversation revoke; each of
+  // those paths must not leave a running script alive until its timeout.
+  it('the whole-conversation revocation drops the grant and cancels its jobs', async () => {
+    await setScriptConversationEnabled('conv-1', true);
+    await setScriptConversationEnabled('conv-2', true);
+    probes.invoke.mockClear();
+
+    revokeConversationGrantsAndCancelScripts('conv-1');
+    await Promise.resolve();
+
+    expect(
+      useConversationAccessStore.getState().conversations['conv-1'],
+    ).toBeUndefined();
+    expect(isScriptConversationGranted('conv-1')).toBe(false);
+    expect(isScriptConversationGranted('conv-2')).toBe(true);
+    expect(probes.invoke).toHaveBeenCalledTimes(1);
+    expect(probes.invoke).toHaveBeenCalledWith('script_cancel', {
+      payload: { conversationId: 'conv-1' },
+    });
+  });
+
+  it('the whole-conversation revocation ignores an empty conversation id', () => {
+    probes.invoke.mockClear();
+
+    revokeConversationGrantsAndCancelScripts('');
+    revokeConversationGrantsAndCancelScripts('   ');
+
+    // An empty id must not cancel every job on the device.
+    expect(probes.invoke).not.toHaveBeenCalled();
   });
 });

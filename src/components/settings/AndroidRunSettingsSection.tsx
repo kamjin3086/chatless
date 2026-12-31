@@ -13,6 +13,7 @@ import {
   useRunSettingsEditor,
 } from './AgentRunSettings';
 import { AndroidLogExportButton } from './AndroidLogsSection';
+import { ScriptExecutionSettings } from './ScriptExecutionSettings';
 import { ToggleSwitch } from './ToggleSwitch';
 import { SettingsSectionHeader } from './androidSettingsChrome';
 import {
@@ -138,6 +139,12 @@ export function AndroidRunSettingsSection({
           </div>
         )}
       </section>
+
+      {/* The script execution grant (#324) lives with the run settings on the
+          phone: the desktop security page is never mounted in this surface,
+          so this card is the only place a user can grant scripts for the
+          current conversation or the whole app from Android. */}
+      <ScriptExecutionSettings compact />
 
       <section className={settingsCardClass}>
         <div className="px-4 pb-1 pt-4">
