@@ -79,6 +79,10 @@ pub fn run() {
       #[cfg(target_os = "android")]
       android_directory::revoke_android_directory_root,
       #[cfg(target_os = "android")]
+      crate::script::script_run,
+      #[cfg(target_os = "android")]
+      crate::script::script_cancel,
+      #[cfg(target_os = "android")]
       android_directory::forget_android_directory,
       #[cfg(target_os = "android")]
       android_directory::inventory_android_directory,
