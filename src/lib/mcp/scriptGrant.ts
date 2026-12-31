@@ -101,3 +101,56 @@ export async function setScriptGlobalEnabled(enabled: boolean): Promise<void> {
     await cancelScriptJobs();
   }
 }
+const SCRIPT_NETWORK_SCOPE = 'script_network';
+const SCRIPT_NETWORK_TOOL = 'run';
+
+/** The independent script-network grant key (#326). */
+export function scriptNetworkConversationGrantKey(): string {
+  return conversationToolKey(SCRIPT_NETWORK_SCOPE, SCRIPT_NETWORK_TOOL);
+}
+
+export function isScriptNetworkConversationGranted(
+  conversationId: string,
+): boolean {
+  return hasConversationToolGrant(
+    conversationId,
+    SCRIPT_NETWORK_SCOPE,
+    SCRIPT_NETWORK_TOOL,
+  );
+}
+
+export async function isScriptNetworkGloballyGranted(): Promise<boolean> {
+  const store = useScriptGrantStore.getState();
+  if (!store.initialized) await store._load();
+  return useScriptGrantStore.getState().globalNetworkEnabled;
+}
+
+/** Network is independent of script execution; both are required for fetch. */
+export async function isScriptNetworkEnabled(
+  conversationId: string,
+): Promise<boolean> {
+  return (
+    isScriptNetworkConversationGranted(conversationId) ||
+    (await isScriptNetworkGloballyGranted())
+  );
+}
+
+export async function setScriptNetworkConversationEnabled(
+  conversationId: string,
+  enabled: boolean,
+): Promise<void> {
+  const store = useConversationAccessStore.getState();
+  if (enabled) {
+    store.grantTool(conversationId, scriptNetworkConversationGrantKey());
+    return;
+  }
+  store.revokeTool(conversationId, scriptNetworkConversationGrantKey());
+  await cancelScriptJobs(conversationId);
+}
+
+export async function setScriptNetworkGlobalEnabled(
+  enabled: boolean,
+): Promise<void> {
+  useScriptGrantStore.getState().setGlobalNetworkEnabled(enabled);
+  if (!enabled) await cancelScriptJobs();
+}

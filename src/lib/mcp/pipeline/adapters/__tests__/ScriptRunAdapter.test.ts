@@ -12,12 +12,14 @@ import { SCRIPT_SERVER } from '@/lib/mcp/nativeTools/androidScript';
 const probes = vi.hoisted(() => ({
   invoke: vi.fn(),
   granted: vi.fn(),
+  network: vi.fn(),
   platform: vi.fn(),
   cancel: vi.fn(),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: probes.invoke }));
 vi.mock('@/lib/mcp/scriptGrant', () => ({
   isScriptExecutionEnabled: probes.granted,
+  isScriptNetworkEnabled: probes.network,
   cancelScriptJobs: probes.cancel,
 }));
 vi.mock('@/lib/utils/runtimePlatform', () => ({
@@ -42,10 +44,12 @@ describe('ScriptRunAdapter', () => {
   beforeEach(() => {
     probes.invoke.mockReset();
     probes.granted.mockReset();
+    probes.network.mockReset();
     probes.platform.mockReset();
     probes.cancel.mockReset();
     probes.platform.mockReturnValue(true);
     probes.granted.mockResolvedValue(true);
+    probes.network.mockResolvedValue(false);
   });
 
   it('only handles the script server on the phone', () => {
@@ -97,8 +101,39 @@ describe('ScriptRunAdapter', () => {
         conversationId: 'conv-x',
         source: '1 + 1',
         timeoutMs: 120_000,
+        networkEnabled: false,
       },
     });
+  });
+
+  it('passes the independent network grant to the engine', async () => {
+    probes.network.mockResolvedValue(true);
+    probes.invoke.mockResolvedValue({ ok: true, result: 'ok' });
+    const adapter = new ScriptRunAdapter();
+    await adapter.execute(
+      invocation({ source: 'fetch("https://example.test")' }),
+    );
+    expect(probes.invoke).toHaveBeenCalledWith('script_run', {
+      payload: {
+        conversationId: 'conv-x',
+        source: 'fetch("https://example.test")',
+        timeoutMs: undefined,
+        networkEnabled: true,
+      },
+    });
+  });
+
+  it('still requires script execution when only network is granted', async () => {
+    probes.granted.mockResolvedValue(false);
+    probes.network.mockResolvedValue(true);
+    const adapter = new ScriptRunAdapter();
+    const result = (await adapter.execute(invocation({ source: '1' }))) as {
+      ok: boolean;
+      error: { code: string };
+    };
+    expect(result.ok).toBe(false);
+    expect(result.error.code).toBe('SCRIPT_GRANT_REQUIRED');
+    expect(probes.invoke).not.toHaveBeenCalled();
   });
 
   it('cancelRunning cancels the jobs of this conversation', async () => {

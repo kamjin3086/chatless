@@ -11,7 +11,13 @@ import {
   isScriptGloballyGranted,
   revokeConversationGrantsAndCancelScripts,
   scriptConversationGrantKey,
+  scriptNetworkConversationGrantKey,
   setScriptConversationEnabled,
+  setScriptNetworkConversationEnabled,
+  setScriptNetworkGlobalEnabled,
+  isScriptNetworkEnabled,
+  isScriptNetworkGloballyGranted,
+  isScriptNetworkConversationGranted,
   setScriptGlobalEnabled,
 } from '../scriptGrant';
 import { useConversationAccessStore } from '@/store/conversationAccessStore';
@@ -27,6 +33,7 @@ describe('scriptGrant', () => {
     useConversationAccessStore.setState({ conversations: {}, revisions: {} });
     useScriptGrantStore.setState({
       globalEnabled: false,
+      globalNetworkEnabled: false,
       initialized: true,
     });
   });
@@ -67,6 +74,39 @@ describe('scriptGrant', () => {
     await setScriptGlobalEnabled(false);
 
     expect(useScriptGrantStore.getState().globalEnabled).toBe(false);
+    expect(probes.invoke).toHaveBeenCalledWith('script_cancel', {
+      payload: {},
+    });
+  });
+
+  it('keeps network grants independent and default off', async () => {
+    expect(scriptNetworkConversationGrantKey()).toBe(
+      JSON.stringify(['script_network', 'run']),
+    );
+    await expect(isScriptNetworkEnabled('conv-1')).resolves.toBe(false);
+
+    await setScriptConversationEnabled('conv-1', true);
+    await expect(isScriptNetworkEnabled('conv-1')).resolves.toBe(false);
+
+    await setScriptNetworkConversationEnabled('conv-2', true);
+    await expect(isScriptNetworkEnabled('conv-2')).resolves.toBe(true);
+    expect(isScriptNetworkConversationGranted('conv-2')).toBe(true);
+    await expect(isScriptExecutionEnabled('conv-2')).resolves.toBe(false);
+
+    probes.invoke.mockClear();
+    await setScriptNetworkConversationEnabled('conv-2', false);
+    expect(isScriptNetworkConversationGranted('conv-2')).toBe(false);
+    expect(probes.invoke).toHaveBeenCalledWith('script_cancel', {
+      payload: { conversationId: 'conv-2' },
+    });
+  });
+
+  it('network is a separate global switch that cancels jobs when revoked', async () => {
+    await setScriptNetworkGlobalEnabled(true);
+    await expect(isScriptNetworkGloballyGranted()).resolves.toBe(true);
+    probes.invoke.mockClear();
+    await setScriptNetworkGlobalEnabled(false);
+    await expect(isScriptNetworkGloballyGranted()).resolves.toBe(false);
     expect(probes.invoke).toHaveBeenCalledWith('script_cancel', {
       payload: {},
     });

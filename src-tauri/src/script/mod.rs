@@ -15,10 +15,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Manager};
 
 use crate::script::engine::{ScriptLimits, ScriptRunReceipt};
+use crate::script::net::{FetchError, FetchRequest, FetchResponse, ScriptNetworkHost};
 
 mod clock;
 mod engine;
 mod files;
+mod net;
 mod workspace;
 
 #[cfg(target_os = "android")]
@@ -102,6 +104,28 @@ fn script_file_host(
   None
 }
 
+/// The app's HTTP client is reused only as a transport; it has no cookie jar
+/// or provider credentials, and each script request applies its own limits.
+struct TauriFetchHost {
+  client: Arc<reqwest::Client>,
+}
+
+impl ScriptNetworkHost for TauriFetchHost {
+  fn fetch(
+    &self,
+    request: FetchRequest,
+    cancel: &Arc<AtomicBool>,
+  ) -> Result<FetchResponse, FetchError> {
+    tauri::async_runtime::block_on(net::fetch_with_client(&self.client, request, cancel))
+  }
+}
+
+fn script_network_host() -> Result<Arc<dyn ScriptNetworkHost>, String> {
+  let client = crate::http_client::get_minimal_client()
+    .map_err(|error| format!("script network client unavailable: {error}"))?;
+  Ok(Arc::new(TauriFetchHost { client }))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptRunPayload {
@@ -111,6 +135,10 @@ pub struct ScriptRunPayload {
   /// caller-controlled so a hostile grant cannot raise them.
   #[serde(default)]
   pub timeout_ms: Option<u64>,
+  /// The adapter checks the separate script-network grant and sets this only
+  /// when it is active; Rust then injects the `fetch` host (#326).
+  #[serde(default)]
+  pub network_enabled: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -152,6 +180,11 @@ pub async fn script_run(
     limits,
     workspace_root,
     files: script_file_host(&app, &conversation_id),
+    network: if payload.network_enabled {
+      Some(script_network_host()?)
+    } else {
+      None
+    },
   };
   let token = cancel.clone();
   let receipt = tokio::task::spawn_blocking(move || engine::run(&request, &token))
