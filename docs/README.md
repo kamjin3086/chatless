@@ -44,7 +44,7 @@ who keeps it true:
 
 ## Decisions
 
-[`adr/README.md`](adr/README.md) indexes the five ADRs and states how amendments work. Read the
+[`adr/README.md`](adr/README.md) indexes the ADRs and states how amendments work. Read the
 ones that touch the area you are in; contradicting one means surfacing it, not overriding it.
 
 ## Proposals
@@ -58,6 +58,9 @@ work lands.
 - [`session-app-plan.md`](session-app-plan.md) - joint plan, document B: the Session App - product requirements, isolated runtime, handoff seams with document A (B0-B4).
 
 ## Frozen snapshots
+
+- [Android script execution and file access](research/notes/android-script-execution.md) — embedded runtimes, SAF and shell trade-offs, December 2026.
+- [Android embedded script runtime development plan](superpowers/plans/2026-12-30-android-script-runtime.md) — decisions and implementation sequence, December 2026.
 
 - [Compaction comparison](research/notes/chatless-compaction-comparison.md) — pre-ledger research: [pi](research/notes/pi-compaction.md), [DeepSeek Harness](research/notes/deepseek-harness-compaction.md), [Anthropic](research/notes/anthropic-compaction.md), [other agents](research/notes/oss-agent-condensers.md) and [drift evidence](research/notes/compaction-drift-evidence.md). See the [subsystem guide](agents/subsystems.md) for current behavior.
 

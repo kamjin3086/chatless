@@ -17,6 +17,9 @@ when the order stops mattering.
 | [0004](0004-rust-allowlist-is-the-filesystem-enforcement-point.md) | The Rust allowlist behind the `filesystem_*` commands is the single enforcement point; plugin-fs stays inside app-owned roots. Includes the 2026-11 amendment that a skill package's own `allowed-tools` grants nothing. | Two directory lists in two languages is what this removed; a new gate that consults a second list re-opens it. |
 | [0005](0005-glass-surface-system.md) | The glass theme is one sheet, one blur, three fill levels, and a measured contrast floor (the veil values are what they are because text has to clear WCAG over a pure-white and a pure-black photograph). | "Improve" passes that add a second blur, a nested rounded surface, or a fill-level bypass break the floor the numbers pin. |
 
+| [0006](0006-android-has-no-posix-tool-surface.md) | The phone has no POSIX tool surface; Android is its own runtime and files come only from what the user handed over. | Adding desktop `filesystem_*` or shell commands to the phone re-opens the split; see the ADR-0007 amendment for the embedded script exception. |
+| [0007](0007-android-embedded-script-runtime.md) | Android runs model-written JavaScript in embedded QuickJS with SAF host bindings; execution/network grants are revocable, and scripts may delete inside a writable attached root without another approval. | Turning the script engine into a shell/Node runtime or adding a second file-permission database reverses this decision; desktop JS and Android shell are deferred. |
+
 Before working in an area, read the ADRs that touch it (see
 [`docs/agents/domain.md`](../agents/domain.md)); contradicting one means surfacing the
 conflict, not quietly overriding it.
