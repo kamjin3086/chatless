@@ -11,7 +11,11 @@ import {
   SCRIPT_RUN_TOOL_DEFINITION,
   SCRIPT_SERVER,
 } from '@/lib/mcp/nativeTools/androidScript';
-import { toolRisk } from '@/lib/mcp/pipeline/policy/toolRisk';
+import {
+  isPlanOnlyAllowed,
+  isReplayableRead,
+  toolRisk,
+} from '@/lib/mcp/pipeline/policy/toolRisk';
 import { createScriptExtension, SCRIPT_EXTENSION_ID } from '../contribution';
 
 function deps(granted: boolean, platform = true) {
@@ -41,6 +45,8 @@ describe('script contribution (#324)', () => {
     expect(declared.risk).toBe(toolRisk(SCRIPT_SERVER, 'run'));
     // Arbitrary code is not a read: plan mode and auto-replay stay closed.
     expect(declared.risk).toBe('unknown');
+    expect(isPlanOnlyAllowed(SCRIPT_SERVER, 'run')).toBe(false);
+    expect(isReplayableRead(SCRIPT_SERVER, 'run')).toBe(false);
   });
 
   it('is not offered off the phone or without the grant', async () => {
