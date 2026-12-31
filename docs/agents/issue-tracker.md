@@ -11,7 +11,7 @@ does itself inside a clone.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with the `--label` / `--state` filters you want.
 - **Comment**: `gh issue comment <number> --body "..."`.
 - **Labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`.
-- **Close**: `gh issue close <number> --comment "..."`.
+- **Close**: `gh issue close <number> --comment "..."` only when the closure rules in [`maintenance.md`](maintenance.md) allow it. Do not auto-close a fix with `Closes #N`/`Fixes #N` commit keywords merely because it merged; keep it open for the reporter.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or afterwards
   `gh issue edit <parent> --add-sub-issue <child>` (`gh` 2.94+; this host runs 2.97). On an older
   `gh`, post the link through the API:
