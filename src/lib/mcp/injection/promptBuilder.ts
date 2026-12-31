@@ -32,7 +32,7 @@ import { getSkillManager } from '@/lib/skills';
 import { skillIndexBlocks, skillIndexUsable } from '@/lib/skills/skillIndex';
 import { SKILL_SERVER_NAME, SKILL_USAGE_TOOLS } from '@/lib/mcp/nativeTools/skillUnifiedTools';
 import { isReservedMcpServerName } from '@/lib/mcp/serverNamePolicy';
-import { getRuntimePlatform, getShellGuidance } from '@/lib/utils/runtimePlatform';
+import { getRuntimePlatform, getShellGuidance, isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import { buildAgentContractBlock } from '@/lib/mcp/prompt/agentContract';
 import type { PromptBlock } from '@/lib/mcp/prompt/composition';
 import { getToolDoc } from './toolDocLoader';
@@ -100,6 +100,7 @@ export async function buildInitialPrompt(
   const providerName = context.providerName || '';
   const modelName = context.modelName || '';
   const track = resolveToolTrack(providerName, modelName);
+  const androidPlatform = isAndroidTauri();
   const useNativeTools = track === 'native';
   const toolStrategy = getToolCallStrategy(providerName, modelName);
   
@@ -167,29 +168,31 @@ export async function buildInitialPrompt(
     // 提示词缺失不应阻断对话
   }
 
-  // git / gh guidance: the tools exist on PATH, but the shell has no stdin, so
-  // a command that asks for input fails.  Say that once, in the conversation
-  // layer, instead of letting the agent discover it by hanging.
-  try {
-    const gitGuidance = [
-      '[Version control and GitHub]',
-      '- `git` and `gh` run through shell__run. Running a command still follows the shell trust setting,',
-      '  so a first command outside the trusted scope may need the user to approve it.',
-      '- Commands must be non-interactive: stdin is closed. Do not run commands that wait for input',
-      '  (a bare `git commit`, interactive rebase, a push that prompts for a password).',
-      '- Commit with `git commit -m "..."`. If a push needs credentials it fails immediately; report that to the user.',
-      '- Use a logged-in `gh` for pull requests and issues. If `gh auth status` says you are not logged in,',
-      '  ask the user to run `gh auth login` instead of retrying the same command.',
-      '- Start anything long-running (dev server, watcher) with shell__start instead of blocking on it.',
-    ].join('\n');
-    blocks.push({
-      id: 'git-guidance',
-      layer: 'conversation',
-      order: 90,
-      content: gitGuidance,
-    });
-  } catch {
-    // ignore
+  if (!androidPlatform) {
+    // git / gh guidance: the tools exist on PATH, but the shell has no stdin, so
+    // a command that asks for input fails. Say that once, in the conversation
+    // layer, instead of letting the agent discover it by hanging.
+    try {
+      const gitGuidance = [
+        '[Version control and GitHub]',
+        '- `git` and `gh` run through shell__run. Running a command still follows the shell trust setting,',
+        '  so a first command outside the trusted scope may need the user to approve it.',
+        '- Commands must be non-interactive: stdin is closed. Do not run commands that wait for input',
+        '  (a bare `git commit`, interactive rebase, a push that prompts for a password).',
+        '- Commit with `git commit -m "..."`. If a push needs credentials it fails immediately; report that to the user.',
+        '- Use a logged-in `gh` for pull requests and issues. If `gh auth status` says you are not logged in,',
+        '  ask the user to run `gh auth login` instead of retrying the same command.',
+        '- Start anything long-running (dev server, watcher) with shell__start instead of blocking on it.',
+      ].join('\n');
+      blocks.push({
+        id: 'git-guidance',
+        layer: 'conversation',
+        order: 90,
+        content: gitGuidance,
+      });
+    } catch {
+      // ignore
+    }
   }
   
   // 2. External MCP tools are only injected after an explicit mention or a
@@ -307,16 +310,27 @@ export async function buildInitialPrompt(
     // ignore
   }
 
-  // 6. 启用服务器声明
-  const allEnabled = [
+  // 6. 启用服务器声明 — only capabilities this platform can actually call.
+  // On Android the desktop fs/shell servers are filtered out of the core tool group;
+  // advertising them in the prompt too made small models try PC tools that cannot run.
+  const coreAvailableServers = new Set(getToolsForGroup('core').map(({ server }) => server));
+  const coreServers = [FILESYSTEM_SERVER_NAME, SHELL_EXECUTOR_SERVER_NAME].filter((server) =>
+    coreAvailableServers.has(server),
+  );
+  const androidExtensionServers = androidPlatform
+    ? (await getExtensionRegistry().availableGroups({
+        conversationId: context.conversationId || undefined,
+      })).map((group) => group.server)
+    : [];
+  const allEnabled = Array.from(new Set([
     ...enabled,
     ...(shouldExposeWebSearch ? [WEB_SEARCH_SERVER_NAME] : []),
-    FILESYSTEM_SERVER_NAME,
-    SHELL_EXECUTOR_SERVER_NAME,
+    ...coreServers,
+    ...androidExtensionServers,
     // On the text-tool track the index is only honest if `skill` is one of the servers the
     // protocol block advertises; naming skill__guide without it is a dead promise.
     ...(skillIndexOn && track === 'prompt' ? [SKILL_SERVER_NAME] : []),
-  ];
+  ]));
   
   if (allEnabled.length > 0) {
     const serversLine = MCPPrompts.buildEnabledServersLine(allEnabled);
