@@ -433,7 +433,7 @@ const zhCN: TranslationDict = {
   'agentProgress.compacting': '正在压缩上下文…',
   'agentProgress.compactFailed': '上下文压缩失败，原始记录已保留。',
   'agentProgress.compactSkipped': '暂无可安全压缩的内容，或模型上下文窗口未知。',
-  'chatGeneration.failed': '生成失败',
+  'chatGeneration.failed': '这次没有完成',
   'chatGeneration.retry': '重试',
   'chatGeneration.retryLabel': '重试生成',
   'chatGeneration.continue': '继续',

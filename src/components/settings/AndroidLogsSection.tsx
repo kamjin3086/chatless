@@ -11,6 +11,10 @@ import {
 import { cn } from '@/lib/utils';
 import { settingsSecondaryButtonClass } from './androidSettingsChrome';
 
+/** Inline action: the shared secondary button is full-width, which squeezes a row's filename to one character. */
+const inlineSecondaryButtonClass =
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3 text-xs font-medium text-slate-700 transition-colors active:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.045] dark:text-slate-200 dark:active:bg-white/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:focus-visible:outline-sky-400';
+
 /** Shared log-export action used by the phone's Run settings page. */
 export function AndroidLogExportButton({ className }: { className?: string }) {
   const t = useTranslation();
@@ -85,10 +89,7 @@ export function AndroidLogExportButton({ className }: { className?: string }) {
             type="button"
             disabled={sharing}
             onClick={() => void shareLogs()}
-            className={cn(
-              settingsSecondaryButtonClass,
-              'h-8 shrink-0 px-2.5 text-xs',
-            )}
+            className={inlineSecondaryButtonClass}
           >
             <Share2 aria-hidden className="size-4 shrink-0" />
             {sharing ? t('androidLogs.sharing') : t('androidLogs.share')}

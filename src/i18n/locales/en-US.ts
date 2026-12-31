@@ -467,7 +467,7 @@ const enUS: TranslationDict = {
   'agentProgress.compacting': 'Compacting context…',
   'agentProgress.compactFailed': 'Could not compact context. Original history kept.',
   'agentProgress.compactSkipped': 'Nothing can be safely compacted yet, or the context window is unknown.',
-  'chatGeneration.failed': 'Generation failed',
+  'chatGeneration.failed': 'Not completed',
   'chatGeneration.retry': 'Retry',
   'chatGeneration.retryLabel': 'Retry generation',
   'chatGeneration.continue': 'Continue',

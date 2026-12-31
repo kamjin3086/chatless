@@ -40,7 +40,7 @@ const DEFAULT_PIPELINE = new ToolExecutionPipeline({ adapters: createDefaultAdap
  * existing retry entry regenerates the answer from the durable record.
  */
 export const EMPTY_MODEL_OUTPUT_NOTICE =
-  '[模型未产生输出] 本次请求没有返回正文或工具调用（可能推理预算耗尽）。可点击“重试”重新生成。';
+  '这次没有生成内容。可以点击“重试”再试一次。';
 
 const activeLoops = new Map<string, {
   controller: AbortController;

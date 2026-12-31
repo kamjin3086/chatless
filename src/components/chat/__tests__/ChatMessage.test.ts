@@ -86,8 +86,8 @@ describe('ChatMessage retry presentation', () => {
     }
   });
   it.each([
-    ['zh', '生成失败', '重试', '重试生成'],
-    ['en', 'Generation failed', 'Retry', 'Retry generation'],
+    ['zh', '这次没有完成', '重试', '重试生成'],
+    ['en', 'Not completed', 'Retry', 'Retry generation'],
   ] as const)(
     'localizes failure and both retry controls in %s while preserving diagnostics',
     (locale, failure, retry, retryLabel) => {
