@@ -464,6 +464,29 @@ describe('skills on a phone', () => {
     expect(html).toContain('文件工作');
   });
 
+  it('groups built-in skills as read-only and localizes the scripting guide', () => {
+    store.skills = [
+      skill({
+        id: 'android-scripting',
+        name: 'Run scripts on the phone',
+        description: 'Use for JavaScript calculations on Android.',
+        source: 'builtin',
+      }),
+    ];
+    const html = renderToStaticMarkup(createElement(AndroidSkillsSection));
+    expect(html).toContain(
+      translate('zh', 'androidSettings.builtinSkills' as TranslationKey),
+    );
+    expect(html).toContain(
+      translate('zh', 'androidSettings.builtinSkillsHint' as TranslationKey),
+    );
+    expect(html).toContain(
+      translate('zh', 'skills.displayName.androidScripting' as TranslationKey),
+    );
+    expect(html).not.toContain('Run scripts on the phone');
+    expect(html).not.toContain('role="switch"');
+  });
+
   it('says when there is nothing here, instead of an empty list', () => {
     store.skills = [];
     const html = renderToStaticMarkup(createElement(AndroidSkillsSection));

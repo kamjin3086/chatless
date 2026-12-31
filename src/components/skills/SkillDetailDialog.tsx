@@ -5,6 +5,7 @@ import { getHtmlLang } from '@/i18n';
 import type { Skill } from '@/lib/skills/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { skillCapabilities } from './skillCapabilities';
+import { skillDisplayCopy } from './skillDisplay';
 import { SkillStatusBadge } from './SkillStatusBadge';
 import { SkillMdRenderer } from './SkillMdRenderer';
 import { SkillFileTree } from './SkillFileTree';
@@ -75,6 +76,8 @@ export function SkillDetailDialog({
 
   // 提前返回放在所有 Hooks 之后
   if (!skill) return null;
+
+  const displayCopy = skillDisplayCopy(skill, t);
 
   const handleUninstall = () => {
     onUninstall?.(skill);
@@ -159,7 +162,7 @@ export function SkillDetailDialog({
             {/* 标题和版本 */}
             <div className="flex-1 min-w-0 pt-0.5">
               <h2 className="text-base font-medium text-slate-800 dark:text-slate-100 truncate">
-                {skill.name}
+                {displayCopy.title}
               </h2>
               <div className="flex items-center gap-2 mt-0.5">
                 {skill.version && (
@@ -180,8 +183,13 @@ export function SkillDetailDialog({
           </div>
           
           {/* 描述 */}
-          {skill.description && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 line-clamp-2">{skill.description}</p>
+          {displayCopy.summary && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 line-clamp-2">{displayCopy.summary}</p>
+          )}
+          {caps?.isBuiltin && (
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+              {t('skills.builtinReadOnly')}
+            </p>
           )}
         </div>
 

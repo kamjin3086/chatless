@@ -22,6 +22,10 @@ const BUILTIN_COPY: Record<
     title: 'skills.displayName.androidOrganizing',
     summary: 'skills.summary.androidOrganizing',
   },
+  'android-scripting': {
+    title: 'skills.displayName.androidScripting',
+    summary: 'skills.summary.androidScripting',
+  },
 };
 
 export function skillDisplayCopy(

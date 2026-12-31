@@ -238,6 +238,7 @@ describe('a built-in skill offers nothing to uninstall and nothing to switch', (
       locale = loc;
       const builtin = detail({ ...skill, source: 'builtin', path: undefined });
       expect(builtin).toContain(translate(loc, 'skills.builtin'));
+      expect(builtin).toContain(translate(loc, 'skills.builtinReadOnly'));
       expect(builtin).not.toContain(translate(loc, 'skills.uninstall'));
       expect(builtin).not.toContain(translate(loc, 'skills.enabled'));
 
