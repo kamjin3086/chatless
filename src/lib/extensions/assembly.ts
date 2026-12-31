@@ -13,6 +13,7 @@ import { buildExtensionRegistry } from './registry';
 import { assembleBuiltinExtensions } from './builtin';
 import { ANDROID_EXTENSION_ID } from './android/contribution';
 import { normalizeServerName } from '@/lib/mcp/toolNaming';
+import { isScriptExecutionEnabled } from '@/lib/mcp/scriptGrant';
 import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import { useWebSearchStore } from '@/store/webSearchStore';
 import type { ExtensionRegistry } from './registry';
@@ -36,6 +37,10 @@ export function getExtensionRegistry(): ExtensionRegistry {
           hasAuthorizedFolders: hasAndroidAuthorizedFolders,
           hasAttachedDocument: hasAndroidAttachedDocument,
           hasSelectedPhotos: hasAndroidSelectedPhotos,
+        },
+        script: {
+          isAndroidPlatform: () => isAndroidTauri(),
+          isScriptExecutionEnabled,
         },
       }),
       { isEnabled: isExtensionEnabled },

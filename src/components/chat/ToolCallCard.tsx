@@ -6,7 +6,7 @@ import { Check, X, Globe, Loader2, ChevronRight } from 'lucide-react';
 import { WEB_SEARCH_SERVER_NAME } from '@/lib/mcp/nativeTools/webSearch';
 import { isFilesystemServer } from '@/lib/mcp/toolNaming';
 import { useAuthorizationStore } from '@/store/authorizationStore';
-import { useConversationAccessStore } from '@/store/conversationAccessStore';
+import { revokeConversationGrantsAndCancelScripts } from '@/lib/mcp/scriptGrant';
 import { useChatStore } from '@/store/chatStore';
 import { toast } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
@@ -143,7 +143,10 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
         ? {
             label: t('toolCallApproval.revokeConversationGrant'),
             onClick: () => {
-              useConversationAccessStore.getState().revoke(conversationId);
+              // The undo drops every grant of the conversation, the script
+              // grant included, so it cancels the conversation's script jobs
+              // too instead of leaving them running until timeout.
+              revokeConversationGrantsAndCancelScripts(conversationId);
               const currentLocale = useLocaleStore.getState().locale;
               toast.info(translate(currentLocale, 'toolCallApproval.conversationGrantRevoked'));
             },

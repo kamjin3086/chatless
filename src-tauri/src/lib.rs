@@ -85,6 +85,11 @@ mod android_document_text;
 #[path = "mobile/android_plugin.rs"]
 mod android_plugin;
 
+/// Embedded script runtime (ADR-0007 / #324). Compiled on every platform so
+/// its tests run on the host; only the mobile composition root registers its
+/// commands, and only Android exposes the tool to the model.
+pub mod script;
+
 #[path = "lib/document_structured.rs"]
 pub mod document_structured;
 

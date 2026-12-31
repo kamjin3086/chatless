@@ -17,11 +17,14 @@ import { createWebSearchExtension } from './websearch/contribution';
 import type { WebSearchDeps } from './websearch/contribution';
 import { createAndroidExtension } from './android/contribution';
 import type { AndroidExtensionDeps } from './android/contribution';
+import { createScriptExtension } from './script/contribution';
+import type { ScriptExtensionDeps } from './script/contribution';
 import type { BuiltinExtension } from './contracts';
 
 export interface ExtensionAssemblyDeps extends KnowledgeAssemblyDeps {
   web: WebSearchDeps;
   android: AndroidExtensionDeps;
+  script: ScriptExtensionDeps;
 }
 
 export function assembleBuiltinExtensions(
@@ -46,5 +49,9 @@ export function assembleBuiltinExtensions(
     // are claimed on every platform - a desktop must not send a call for a phone tool to an
     // external MCP server, and a synced configuration cannot take a name the phone needs.
     createAndroidExtension(deps.android),
+    // The embedded runtime (#324) joins last: it is the only built-in whose
+    // availability is a user grant rather than a platform fact, so it sits
+    // apart from the four phone capabilities above.
+    createScriptExtension(deps.script),
   ];
 }

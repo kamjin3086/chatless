@@ -479,7 +479,29 @@ export class ToolExecutionPipeline {
         this.coordinator.markToolCallComplete(callKey, 'failed');
         return { skipped: true, reason: 'CANCELLED', messageId: assistantMessageId };
       }
-      const raw = await withExecutionDeadline(adapter.execute(execInvocation), deadlineMs, params.signal);
+      // A stopped run must not leave native work running: adapters that own
+      // background jobs (#324 scripts) get told to stop it (#324).
+      const onAbort = adapter.cancelRunning
+        ? () => {
+            void Promise.resolve(adapter.cancelRunning?.(execInvocation)).catch(() => undefined);
+          }
+        : undefined;
+      if (onAbort && params.signal) {
+        if (params.signal.aborted) onAbort();
+        else params.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      let raw: unknown;
+      try {
+        raw = await withExecutionDeadline(
+          adapter.execute(execInvocation),
+          deadlineMs,
+          params.signal,
+        );
+      } finally {
+        if (onAbort && params.signal) {
+          params.signal.removeEventListener('abort', onAbort);
+        }
+      }
       const result: any = raw as any;
 
       // ok=false 但包含部分失败细节：不异常重试；直接标记为 error 并把细节回灌给模型/用户

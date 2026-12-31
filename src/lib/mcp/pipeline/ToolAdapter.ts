@@ -17,5 +17,12 @@ export interface ToolAdapter {
    * native deadline": the run-settings tool timeout applies instead.
    */
   executionDeadlineMs?(invocation: ToolInvocation): number | Promise<number | undefined>;
+  /**
+   * Optional: stop this adapter's in-flight native work when the run is
+   * stopped. The pipeline calls it on abort so a stopped message cannot
+   * leave background work running (#324: a stopped script must not finish).
+   * Adapters without it are unaffected.
+   */
+  cancelRunning?(invocation: ToolInvocation): void | Promise<void>;
 }
 

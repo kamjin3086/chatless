@@ -59,7 +59,15 @@ tokenizers = { version = "0.19.1", default-features = false, features = ["onig"]
 ndarray = { version = "0.15", features = ["serde"] }
 ndarray-stats = "0.5.1"
 once_cell = "1.19.0"
-time = "0.3"
+# local-offset: `clock.now()` reports the device's local time zone (ADR-0007).
+time = { version = "0.3", features = ["local-offset"] }
+# —— Android embedded script runtime (ADR-0007 / #324) ——
+# QuickJS-NG. The `bindgen` feature is mandatory for aarch64-linux-android:
+# rquickjs ships no bundled bindings for that target, so cross builds regenerate
+# them against the NDK sysroot (BINDGEN_EXTRA_CLANG_ARGS, see
+# docs/research/notes/android-script-execution.md). Host builds use the bundled
+# x86_64 bindings and never run bindgen.
+rquickjs = { version = "0.15", features = ["bindgen"] }
 rayon = "1.10.0"
 # Command line interface helper
 clap = { version = "4", features = ["derive"] }

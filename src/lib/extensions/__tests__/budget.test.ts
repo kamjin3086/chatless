@@ -99,6 +99,7 @@ describe('extension performance budgets (PR C / plan §11.2)', () => {
           },
         },
         android: phoneAssemblyDeps().android,
+        script: phoneAssemblyDeps().script,
         web: { isWebSearchEnabled: () => true },
       }),
     );

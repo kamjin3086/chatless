@@ -14,6 +14,7 @@
 
 import { ModelParametersService } from '@/lib/model-parameters';
 import { AgentLoopRunner } from '@/lib/mcp/agentLoop/AgentLoopRunner';
+import { revokeConversationGrantsAndCancelScripts } from '@/lib/mcp/scriptGrant';
 import { useAuthorizationStore } from '@/store/authorizationStore';
 import { useChatStore } from '@/store/chatStore';
 import { useConversationAccessStore } from '@/store/conversationAccessStore';
@@ -173,11 +174,14 @@ export async function clearConversationInMemoryState(
   }
 
   // 3) Conversation grants (per-conversation auto-approval and directory/tool
-  // grants) only mean something inside that conversation.
+  // grants) only mean something inside that conversation. The whole-conversation
+  // revoke also cancels the conversation's script jobs (#324): cancelConversationWork
+  // above stops runs it can see, but a grant dropped here must not leave a
+  // registered job alive on its own.
   try {
     const access = useConversationAccessStore.getState();
     const targets = ids === null ? Object.keys(access.conversations) : [...ids];
-    for (const id of targets) access.revoke(id);
+    for (const id of targets) revokeConversationGrantsAndCancelScripts(id);
   } catch (error) {
     console.warn(
       '[conversationTeardown] failed to clear conversation grants:',

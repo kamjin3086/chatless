@@ -83,6 +83,14 @@ migration, no new Android manifest permission, no local model calls.
   shell. If it fails, stop and report the exact upstream/toolchain blocker
   before changing the architecture; do not silently substitute Node/Termux.
 
+  > **Verified build prerequisite (2026-12-31):** the Android cross-build needs
+  > `BINDGEN_EXTRA_CLANG_ARGS` (target + NDK sysroot + clang resource dir) on
+  > top of what `cargo-ndk` sets; without it the build dies with a misleading
+  > missing-headers error. The exact working command, the failure it prevents
+  > and the portable derivation of the resource dir are recorded in the
+  > [research note](../../research/notes/android-script-execution.md#verified-android-cross-build-prerequisites-bindgen).
+  > The on-device smoke test of this task is still open.
+
 - [ ] **Task 2 — Rust script engine core and reliability limits.**
   Add a platform-neutral Rust script runtime module with a worker-run QuickJS
   runtime. Define a single runner contract for input
