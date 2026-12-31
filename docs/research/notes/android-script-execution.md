@@ -120,7 +120,9 @@ QuickJS-NG lists Android NDK 26+ as "limited testing"; rquickjs ships no
 prebuilt Android bindings, so a build uses its `bindgen` feature with the NDK,
 `cargo-ndk` and libclang. An open upstream rquickjs PR (Dec 2026) is fixing
 Android target/API handling. Treat the Android toolchain spike as a real gate,
-not a formality.
+not a formality. The verified `bindgen` invocation for the Fedora build host,
+including the exact failure it prevents, is recorded under
+[Verified Android cross-build prerequisites](#verified-android-cross-build-prerequisites-bindgen).
 
 1. **The interrupt hook is not a complete hard kill.** At research time
    QuickJS-NG had open reports that some Array built-ins and long BigInt
@@ -261,6 +263,73 @@ device in an isolated worktree:
 If the prototype passes, implement the grant UI, host API and persistent script
 library. Defer Node/Python, Termux integration, Shizuku, all-files access and a
 separate engine process until a concrete workload justifies them.
+
+## Verified Android cross-build prerequisites (bindgen)
+
+Verified 2026-12-31 on the Fedora 44 build host: NDK 27.0.12077973,
+`rquickjs-sys` 0.15.0 with the `bindgen` feature, host `clang-libs` 22.1.8
+(`/usr/lib64/libclang.so.22.1`), rustup toolchain with the
+`aarch64-linux-android` target installed.
+
+**The failure without the environment variable.** `cargo ndk` (via `tauri
+android build`) sets `CC`/`AR`/`RANLIB`/linker to the NDK toolchain, but it
+does not set `BINDGEN_EXTRA_CLANG_ARGS`, and rquickjs's build script adds no
+sysroot or target flags for Android. bindgen then runs the host libclang with
+neither: libclang loaded as a library has an empty `InstalledDir`, so clang
+cannot derive its resource directory (the builtin headers such as
+`stdbool.h`), and without a sysroot the NDK target headers are invisible. The
+build dies in `rquickjs-sys`'s build script with
+`fatal error: 'stdbool.h' file not found` / "Unable to generate bindings" -
+which reads like a missing package, not a missing flag. Host (`x86_64`) builds
+never hit this: rquickjs ships bundled x86_64 bindings and does not run
+bindgen.
+
+**The fix.** Export three clang arguments before the Android build; all three
+are required:
+
+- `--target=aarch64-linux-android24` - pins NDK API 24, matching the
+  `aarch64-linux-android24-clang` driver `cargo-ndk` sets as `CC`. bindgen's
+  default, taken from cargo's `TARGET`, has no API suffix. The x86_64 emulator
+  build needs `x86_64-linux-android24` instead (no Android bindings are
+  bundled for any target).
+- `--sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot` - the NDK
+  target headers.
+- `-resource-dir=<clang resource dir>` - the builtin headers. Pass the parent
+  directory: clang appends `include` itself, so pointing this at an
+  `.../include` directory fails with the same missing-header error.
+
+libclang itself needs no configuration on this host: clang-sys finds the
+system `/usr/lib64/libclang.so.22.1` from the `clang-libs` package. On a host
+where detection fails, set `LIBCLANG_PATH` to the directory containing
+`libclang.so`.
+
+**Deriving the resource dir without brittle absolute paths.** Where the clang
+driver is on PATH, `clang -print-resource-dir` prints it. Host quirk on this
+Fedora machine: only `clang-libs` is installed, there is no driver binary, and
+that command is unavailable - the directory is `/usr/lib/clang/<major>` and can
+be globbed (`ls -d /usr/lib/clang/*/`); the version number moves with clang
+upgrades, so derive it rather than hardcoding `22`. The portable alternative,
+verified here, is the resource dir the NDK ships next to the sysroot
+(`<NDK>/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18` for r27), which
+keeps the whole flag set derived from `$NDK` - a path the build already
+requires. Nothing host-specific belongs in repo build scripts; the host tooling
+outside the repo (`chatless-android-apk`) supplies `JAVA_HOME`/`ANDROID_HOME`/
+`NDK_HOME` and runs `pnpm tauri android build`.
+
+Exact working command (device build; the export must happen in the same shell
+as the build, and `~/.cargo/bin` must precede `/usr/bin` on PATH per the
+Android build notes in `AGENTS.md`):
+
+```bash
+NDK="${NDK_HOME:-$HOME/Android/Sdk/ndk/27.0.12077973}"
+export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android24 \
+--sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot \
+-resource-dir=$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/18"
+chatless-android-apk device
+```
+
+The Cargo comment on the `rquickjs` dependency in `src-tauri/Cargo.toml` points
+here; keep the two in sync when either changes.
 
 ## Primary sources
 
