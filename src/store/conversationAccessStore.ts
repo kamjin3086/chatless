@@ -36,6 +36,7 @@ interface State {
   revisions: Record<string, number>;
   setAutomatic: (id: string, value: boolean) => void;
   grantTool: (id: string, key: string, revision?: number) => void;
+  revokeTool: (id: string, key: string) => void;
   grantDirectory: (
     id: string,
     grant: DirectoryGrant,
@@ -71,6 +72,11 @@ export const useConversationAccessStore = create<State>((set, get) => {
         tools: [...new Set([...current.tools, key])],
       }));
     },
+    revokeTool: (id, key) =>
+      update(id, (current) => ({
+        ...current,
+        tools: current.tools.filter((tool) => tool !== key),
+      })),
     grantDirectory: (id, grant, revision) => {
       if (revision !== undefined && revision !== (get().revisions[id] || 0))
         return;

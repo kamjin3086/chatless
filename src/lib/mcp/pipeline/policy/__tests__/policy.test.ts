@@ -145,6 +145,22 @@ describe('decideServerCall reproduces needsAuthorization', () => {
   });
 });
 
+describe('the script server gates on the execution grant, not a card (#324)', () => {
+  // Availability hides the tool when the grant is off and the adapter refuses
+  // stale calls with SCRIPT_GRANT_REQUIRED, so a per-call card would ask a
+  // question nobody can answer twice.
+  it('never asks for a per-call confirmation, on any spelling', () => {
+    for (const autoAuthorize of [false, true]) {
+      expect(
+        decideServerCall({ server: 'script', tool: 'run', autoAuthorize }),
+      ).toBe('allow');
+      expect(
+        decideServerCall({ server: 'Script', tool: 'RUN', autoAuthorize }),
+      ).toBe('allow');
+    }
+  });
+});
+
 describe('the built-in skill row asks the risk table, not a second name list (#242)', () => {
   const READS = ['list', 'guide', 'list_resources', 'get_template', 'check_deps'];
   const MANAGEMENT = ['edit_resource', 'create', 'update', 'delete', 'import', 'export',

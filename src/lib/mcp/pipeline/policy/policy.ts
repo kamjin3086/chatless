@@ -1,6 +1,7 @@
 import type { ApprovalDecision } from '@/store/authorizationStore';
 import type { AllowlistDirectory } from '@/lib/filesystemAllowlist';
 import { dirnameOf } from './resolveCall';
+import { isScriptServer } from '@/lib/mcp/nativeTools/androidScript';
 import { isFilesystemServer, isShellServer, normalizeServerName } from '@/lib/mcp/toolNaming';
 import { toolRisk } from './toolRisk';
 
@@ -158,6 +159,11 @@ export function decideServerCall(params: {
 
   // 文件系统由允许名单门禁单独管，这里不参与，免得全局自动授权绕过它。
   if (isFilesystemServer(srv)) return 'allow';
+
+  // script 的门是执行授权（会话或全局开关，#324），不是每次调用一张卡片：
+  // 授权关闭时贡献的 availability 根本不会广告这个工具，过期的调用由
+  // ScriptRunAdapter 以 SCRIPT_GRANT_REQUIRED 拒绝，所以这里没有可问的东西。
+  if (isScriptServer(srv)) return 'allow';
 
   return params.autoAuthorize ? 'allow' : 'ask';
 }

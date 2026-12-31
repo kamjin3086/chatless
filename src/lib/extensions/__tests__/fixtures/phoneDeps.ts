@@ -18,5 +18,11 @@ export function phoneAssemblyDeps(mounted = false) {
       hasAttachedDocument: async () => mounted,
       hasSelectedPhotos: async () => mounted,
     },
+    script: {
+      isAndroidPlatform: () => true,
+      // The patrol walks the manifest, not a granted conversation: answer
+      // yes so the script tool is cross-checked like every other tool.
+      isScriptExecutionEnabled: async () => true,
+    },
   };
 }
