@@ -21,8 +21,8 @@ import type { ToolInvocation } from '../ToolInvocation';
  * availability already hides the tool when it is off: a grant revoked while a
  * step was in flight must not execute, and a stale tool list must not either.
  * A missing receipt is an unknown side effect - the snippet may have written
- * workspace files - so it throws into the pipeline's unknown-effect path
- * instead of reporting a failure the engine never gave us.
+ * workspace or attached-root files (#325) - so it throws into the pipeline's
+ * unknown-effect path instead of reporting a failure the engine never gave us.
  */
 export class ScriptRunAdapter implements ToolAdapter {
   readonly server = SCRIPT_SERVER;
@@ -89,7 +89,7 @@ export class ScriptRunAdapter implements ToolAdapter {
     }).catch(() => undefined);
     if (receipt === undefined) {
       throw new Error(
-        'The script run could not be confirmed. It may have written workspace files; do not retry automatically.',
+        'The script run could not be confirmed. It may have written files; do not retry automatically.',
       );
     }
     return receipt;

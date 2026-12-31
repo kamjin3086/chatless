@@ -232,7 +232,9 @@ pub(super) struct AuthorizedRoots {
   roots: Vec<AuthorizedRoot>,
 }
 
-pub(super) struct AndroidDirectory(PluginHandle<Wry>);
+// `pub(crate)` so the script file host (#325) can reach the plugin handle
+// from `crate::script`; the mobile composition root still owns registration.
+pub(crate) struct AndroidDirectory(pub(crate) PluginHandle<Wry>);
 
 pub(super) fn init() -> TauriPlugin<Wry> {
   android_plugin::init(

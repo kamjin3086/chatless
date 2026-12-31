@@ -150,6 +150,23 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
     }
 
     /**
+     * The roots this conversation's scripts may use, by name only. A script
+     * never sees a tree URI: the name is what every file operation accepts,
+     * and the writable flag is the live grant that operation re-checks.
+     */
+    @Command
+    fun listRoots(invoke: Invoke) = runInBackground(invoke) { conversationId ->
+        JSObject().apply {
+            put("roots", JSONArray(agentRoots(conversationId).map { entry ->
+                JSObject().apply {
+                    put("name", entry.name)
+                    put("writable", hasWriteGrant(entry.selection.uri))
+                }
+            }))
+        }
+    }
+
+    /**
      * Whether the Agent may read one authorized folder.
      *
      * Two different questions get two answers here: what Android lets this app touch, and what
@@ -1176,6 +1193,191 @@ class AndroidDirectoryPlugin(private val activity: Activity) : Plugin(activity) 
             put("path", path)
             put("to", to)
             put("directory", located.row.directory)
+        }
+    }
+
+    /**
+     * The one root a file operation may act on, or the receipt that says why
+     * there is none. The script-facing commands share this so the root
+     * resolution rules - and their order - cannot drift between them.
+     */
+    private fun resolveTarget(
+        conversationId: String,
+        rootSelector: String,
+        under: String,
+        requirePath: Boolean,
+    ): TargetResolution {
+        val all = agentRoots(conversationId)
+        val targets = if (rootSelector.isEmpty()) all else matched(all, rootSelector)
+        return when {
+            all.isEmpty() -> TargetResolution.Failure(status("none"))
+            targets.isEmpty() -> TargetResolution.Failure(
+                status("root_not_found").apply { put("roots", JSONArray(all.map { it.name })) }
+            )
+            requirePath && under.isEmpty() -> TargetResolution.Failure(status("no_path"))
+            targets.size != 1 -> TargetResolution.Failure(
+                status("ambiguous").apply { put("roots", JSONArray(targets.map { it.name })) }
+            )
+            else -> TargetResolution.Target(targets.first())
+        }
+    }
+
+    private sealed class TargetResolution {
+        data class Target(val root: RootEntry) : TargetResolution()
+        data class Failure(val receipt: JSObject) : TargetResolution()
+    }
+
+    /**
+     * The direct children of one folder, by name path. A script organizing a
+     * folder needs that folder's children, not the recursive inventory the
+     * metadata tools walk; the same live grant and name resolution apply.
+     */
+    @Command
+    fun list(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val conversationId = args.getString("conversationId")
+        val rootSelector = rootName(args.optString("root"))
+        val path = pathSelector(args.optString("under"))
+        executor.execute {
+            val reply = try {
+                when (val resolution = resolveTarget(conversationId, rootSelector, path, requirePath = false)) {
+                    is TargetResolution.Failure -> resolution.receipt
+                    is TargetResolution.Target -> listOne(resolution.root, path)
+                }
+            } catch (_: Exception) {
+                status("unavailable")
+            }
+            invoke.resolve(reply)
+        }
+    }
+
+    private fun listOne(target: RootEntry, path: String): JSObject {
+        val selection = target.selection
+        val located = if (path.isEmpty()) {
+            openRoot(selection) ?: return status("unavailable")
+        } else {
+            locate(selection, path)?.row ?: return status("no_such_path").apply { put("path", path) }
+        }
+        if (!located.directory) return status("not_a_folder").apply { put("path", path) }
+        val entries = JSONArray()
+        queryChildren(selection, located.documentId) { row ->
+            if (row != null) {
+                entries.put(JSObject().apply {
+                    put("name", row.name)
+                    put("kind", if (row.directory) "directory" else "file")
+                    put("mimeType", row.mimeType ?: JSONObject.NULL)
+                    put("sizeBytes", row.sizeBytes ?: JSONObject.NULL)
+                    put("modifiedAt", row.modifiedAt ?: JSONObject.NULL)
+                })
+            }
+            true
+        }
+        return status("ready").apply { put("path", path); put("entries", entries) }
+    }
+
+    /**
+     * Creating a folder inside an authorized tree. The live write-grant check
+     * guards it exactly like a write - the grant the user gave for the folder
+     * already covers changing it, so there is no second prompt - and an
+     * existing folder is reported, never duplicated.
+     */
+    @Command
+    fun mkdir(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val conversationId = args.getString("conversationId")
+        val rootSelector = rootName(args.optString("root"))
+        val path = pathSelector(args.optString("under"))
+        executor.execute {
+            val reply = try {
+                when (val resolution = resolveTarget(conversationId, rootSelector, path, requirePath = true)) {
+                    is TargetResolution.Failure -> resolution.receipt
+                    is TargetResolution.Target -> mkdirOne(resolution.root, path)
+                }
+            } catch (_: Exception) {
+                status("unavailable")
+            }
+            invoke.resolve(reply)
+        }
+    }
+
+    private fun mkdirOne(target: RootEntry, path: String): JSObject {
+        val selection = target.selection
+        if (!hasWriteGrant(selection.uri)) return status("read_only")
+        val segments = path.split('/', '\\', '／').map(String::trim).filter(String::isNotEmpty)
+        if (segments.isEmpty()) return status("no_path")
+        val located = locate(selection, path)
+        if (located != null) {
+            return if (located.row.directory) {
+                status("exists").apply { put("path", path) }
+            } else {
+                status("is_a_file").apply { put("path", path) }
+            }
+        }
+        // Folders along the way are created, the same way writeFile creates them for a nested file.
+        val walked = mutableListOf<String>()
+        var parent = DocumentsContract.buildDocumentUriUsingTree(
+            selection.uri, DocumentsContract.getTreeDocumentId(selection.uri)
+        )
+        for (segment in segments.dropLast(1)) {
+            walked.add(segment)
+            val found = locate(selection, walked.joinToString("/"))
+            parent = if (found != null) {
+                if (!found.row.directory) {
+                    return status("is_a_file").apply { put("path", walked.joinToString("/")) }
+                }
+                DocumentsContract.buildDocumentUriUsingTree(selection.uri, found.row.documentId)
+            } else {
+                DocumentsContract.createDocument(resolver, parent, Document.MIME_TYPE_DIR, segment)
+                    ?: return status("refused").apply { put("path", path) }
+            }
+        }
+        val created = DocumentsContract.createDocument(resolver, parent, Document.MIME_TYPE_DIR, segments.last())
+        return if (created != null) {
+            status("created").apply { put("path", path) }
+        } else {
+            status("refused").apply { put("path", path) }
+        }
+    }
+
+    /**
+     * Deleting one file or folder inside an authorized tree. The write grant
+     * guards it exactly like a write - deleting inside a folder the user handed
+     * over needs no second prompt - and the provider owns the recursion: a
+     * folder delete removes its contents and reports what kind it was.
+     */
+    @Command
+    fun delete(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val conversationId = args.getString("conversationId")
+        val rootSelector = rootName(args.optString("root"))
+        val path = pathSelector(args.optString("under"))
+        executor.execute {
+            val reply = try {
+                when (val resolution = resolveTarget(conversationId, rootSelector, path, requirePath = true)) {
+                    is TargetResolution.Failure -> resolution.receipt
+                    is TargetResolution.Target -> deleteOne(resolution.root, path)
+                }
+            } catch (_: Exception) {
+                status("unavailable")
+            }
+            invoke.resolve(reply)
+        }
+    }
+
+    private fun deleteOne(target: RootEntry, path: String): JSObject {
+        val selection = target.selection
+        if (!hasWriteGrant(selection.uri)) return status("read_only")
+        val located = locate(selection, path) ?: return status("no_such_path").apply { put("path", path) }
+        val uri = DocumentsContract.buildDocumentUriUsingTree(selection.uri, located.row.documentId)
+        val deleted = try {
+            DocumentsContract.deleteDocument(resolver, uri)
+        } catch (_: Exception) {
+            false
+        }
+        if (!deleted) return status("refused").apply { put("path", path) }
+        return status("deleted").apply {
+            put("path", path)
+            put("kind", if (located.row.directory) "directory" else "file")
         }
     }
 
