@@ -1,8 +1,7 @@
 "use client"
 
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, ToasterProps, toast as sonnerToast } from "sonner"
-import React, { useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import { Check, Copy, X } from "lucide-react"
 import { useTranslation } from "@/i18n/useTranslation"
 
@@ -329,8 +328,27 @@ export const toast = {
   raw: sonnerToast,
 };
 
+// 主题由 ThemeInitializer 直接写在 <html> 的 dark/light 类上（没有挂载
+// next-themes 的 Provider）。直接观察这个类，避免 Sonner 退回按系统配色判断，
+// 导致应用主题与系统不一致时提示框文字与固定背景对比错误。
+function useDocumentTheme(): 'light' | 'dark' {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const root = document.documentElement
+    const sync = () => setTheme(root.classList.contains('dark') ? 'dark' : 'light')
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
+
+  return theme
+}
+
 const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  const theme = useDocumentTheme()
   const t = useTranslation()
 
   return (
@@ -342,10 +360,9 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
         position={props.position || "bottom-right"}
         expand
         // 显式开启四个方向的滑动关闭（sonner 对 bottom-right 默认只允许 bottom/right，
-        // Android 上用户无法左滑关闭）；closeButton 提供可访问的关闭按钮，
-        // 否则长时长的错误 toast 在触摸端没有任何关闭途径。
+        // Android 上用户无法左滑关闭）。不启用内置 closeButton：它偏移贴在左上角
+        // 边框外，视觉上很突兀；长错误详情自带“关闭”按钮，其余可用滑动、外部点击或 ESC 关闭。
         swipeDirections={["top", "bottom", "left", "right"]}
-        closeButton
         containerAriaLabel={t('toast.notifications')}
         toastOptions={{
           classNames: {
@@ -364,7 +381,6 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
             cancelButton: "text-[12px]",
           },
           ...toastOptions,
-          closeButtonAriaLabel: toastOptions?.closeButtonAriaLabel ?? t('toast.closeNotification'),
         }}
         {...props}
       />
@@ -380,6 +396,21 @@ const Toaster = ({ toastOptions, ...props }: ToasterProps) => {
           border-left-style: solid;
           /* 禁止横向滚动条导致高度跳动 */
           overflow-x: hidden;
+        }
+
+        /* 提示框背景由 opaque-surface 固定为实色，文字颜色也直接跟随 html.dark，
+           不依赖 sonner 的主题变量，保证亮/暗两套配色下都清晰可读。 */
+        .toaster [data-sonner-toast][data-styled='true'] {
+          color: #1e293b;
+        }
+        html.dark .toaster [data-sonner-toast][data-styled='true'] {
+          color: #f1f5f9;
+        }
+        .toaster [data-sonner-toast][data-styled='true'] [data-description] {
+          color: #475569;
+        }
+        html.dark .toaster [data-sonner-toast][data-styled='true'] [data-description] {
+          color: #cbd5e1;
         }
 
         /* touch-action 必须允许横向手势交给指针事件处理（sonner 的滑动关闭依赖
