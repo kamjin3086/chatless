@@ -1560,6 +1560,7 @@ mod tests {
       limits: ScriptLimits::default(),
       workspace_root: std::env::temp_dir().join("chatless-script-files-test"),
       files: host,
+      network: None,
     }
   }
 

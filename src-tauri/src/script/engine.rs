@@ -16,6 +16,7 @@ use rquickjs::promise::MaybePromise;
 
 use crate::script::clock;
 use crate::script::files::{self, ScriptFileHost};
+use crate::script::net::{self, ScriptNetworkHost};
 use crate::script::workspace::{self, WorkspaceError};
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
@@ -113,6 +114,9 @@ pub struct ScriptRunRequest {
   /// `None` installs no `files` global: desktop and ungranted conversations
   /// run without it, and a revoked conversation simply stops seeing roots.
   pub files: Option<Arc<dyn ScriptFileHost>>,
+  /// The network host is installed only when the separate script-network
+  /// grant is active (#326); otherwise no `fetch` global exists.
+  pub network: Option<Arc<dyn ScriptNetworkHost>>,
 }
 
 // The host is a trait object, so Debug is written by hand: it reports the
@@ -124,6 +128,7 @@ impl std::fmt::Debug for ScriptRunRequest {
       .field("limits", &self.limits)
       .field("workspace_root", &self.workspace_root)
       .field("files", &self.files.is_some())
+      .field("network", &self.network.is_some())
       .finish()
   }
 }
@@ -202,8 +207,15 @@ pub fn run(request: &ScriptRunRequest, cancel: &Arc<AtomicBool>) -> ScriptRunRec
   };
 
   let outcome = context.with(|ctx| {
-    let installed =
-      install_host_bindings(&ctx, &output, &request.workspace_root, request.files.as_ref());
+    let installed = install_host_bindings(
+      &ctx,
+      &output,
+      &request.workspace_root,
+      request.files.as_ref(),
+      request.network.as_ref(),
+      cancel,
+      deadline,
+    );
     match installed.and_then(|()| eval_source(&ctx, &request.source, limits.max_output_bytes)) {
       Ok(value) => Ok(value),
       Err(err) => {
@@ -425,6 +437,9 @@ fn install_host_bindings<'js>(
   output: &Arc<Mutex<OutputBuffer>>,
   workspace_root: &std::path::Path,
   file_host: Option<&Arc<dyn ScriptFileHost>>,
+  network_host: Option<&Arc<dyn ScriptNetworkHost>>,
+  cancel: &Arc<AtomicBool>,
+  deadline: Instant,
 ) -> rquickjs::Result<()> {
   let globals = ctx.globals();
 
@@ -496,6 +511,9 @@ fn install_host_bindings<'js>(
   if let Some(host) = file_host {
     files::install_bindings(ctx, host)?;
   }
+  if let Some(host) = network_host {
+    net::install_bindings(ctx, host, cancel, deadline)?;
+  }
   Ok(())
 }
 
@@ -509,6 +527,7 @@ mod tests {
       limits: ScriptLimits::default(),
       workspace_root: std::env::temp_dir().join("chatless-script-engine-test"),
       files: None,
+      network: None,
     }
   }
 
@@ -654,6 +673,60 @@ mod tests {
     );
     assert!(!root.join("../escape.txt").exists());
     std::fs::remove_dir_all(&root).ok();
+  }
+
+  struct FakeNetworkHost {
+    response: crate::script::net::FetchResponse,
+  }
+
+  impl crate::script::net::ScriptNetworkHost for FakeNetworkHost {
+    fn fetch(
+      &self,
+      request: crate::script::net::FetchRequest,
+      cancel: &Arc<AtomicBool>,
+    ) -> Result<crate::script::net::FetchResponse, crate::script::net::FetchError> {
+      assert!(!cancel.load(Ordering::Relaxed));
+      assert_eq!(request.method, "POST");
+      assert_eq!(request.url, "https://example.test/items");
+      assert_eq!(request.body.as_deref(), Some("raw-body"));
+      assert_eq!(request.headers, vec![("X-Test".to_string(), "yes".to_string())]);
+      Ok(self.response.clone())
+    }
+  }
+
+  #[test]
+  fn fetch_is_absent_without_a_network_host() {
+    let receipt = run(&request("typeof fetch"), &no_cancel());
+    assert!(receipt.ok, "{receipt:?}");
+    assert_eq!(receipt.result, Some(serde_json::json!("undefined")));
+  }
+
+  #[test]
+  fn fetch_returns_an_async_response_with_json_and_headers_when_granted() {
+    let mut request = request(
+      "(async () => { const r = await fetch('https://example.test/items', { method: 'POST', headers: { 'X-Test': 'yes' }, body: 'raw-body' }); return { status: r.status, ok: r.ok, body: await r.text(), json: await r.json(), header: r.headers['x-test'] }; })()",
+    );
+    request.network = Some(Arc::new(FakeNetworkHost {
+      response: crate::script::net::FetchResponse {
+        status: 201,
+        ok: true,
+        headers: vec![("x-test".to_string(), "yes".to_string())],
+        body: "{\"a\":1}".to_string(),
+        body_truncated: false,
+      },
+    }));
+    let receipt = run(&request, &no_cancel());
+    assert!(receipt.ok, "{receipt:?}");
+    assert_eq!(
+      receipt.result,
+      Some(serde_json::json!({
+        "status": 201,
+        "ok": true,
+        "body": "{\"a\":1}",
+        "json": { "a": 1 },
+        "header": "yes"
+      }))
+    );
   }
 
   #[test]

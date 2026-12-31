@@ -34,6 +34,7 @@ const settings = vi.hoisted(() => ({
   locale: 'zh' as Locale,
   currentConversationId: null as string | null,
   globalEnabled: false,
+  globalNetworkEnabled: false,
   conversationTools: {} as Record<string, string[]>,
 }));
 
@@ -62,11 +63,15 @@ vi.mock('@/store/scriptGrantStore', () => {
   const useScriptGrantStore = (
     selector?: (state: { globalEnabled: boolean }) => unknown,
   ) => {
-    const state = { globalEnabled: settings.globalEnabled };
+    const state = {
+      globalEnabled: settings.globalEnabled,
+      globalNetworkEnabled: settings.globalNetworkEnabled,
+    };
     return selector ? selector(state) : state;
   };
   useScriptGrantStore.getState = () => ({
     globalEnabled: settings.globalEnabled,
+    globalNetworkEnabled: settings.globalNetworkEnabled,
     _load: vi.fn().mockResolvedValue(undefined),
   });
   return { useScriptGrantStore };
@@ -104,6 +109,7 @@ afterEach(() => {
   settings.locale = 'zh';
   settings.currentConversationId = null;
   settings.globalEnabled = false;
+  settings.globalNetworkEnabled = false;
   settings.conversationTools = {};
 });
 
@@ -190,8 +196,9 @@ describe('ScriptExecutionSettings', () => {
 
     settings.globalEnabled = true;
     const on = render();
-    expect(on).toContain('bg-blue-600 text-white">开启');
-    expect(on).not.toContain('bg-blue-600 text-white">关闭');
+    expect(on.match(/bg-blue-600 text-white">开启/g)?.length).toBe(1);
+    // The network switch is independent and remains off.
+    expect(on).toContain('bg-blue-600 text-white">关闭');
     // The conversation row keeps its own state while the global switch is on.
     expect(on).toContain(zh('settings.security.script.revokeConversation'));
   });
@@ -222,6 +229,36 @@ describe('ScriptExecutionSettings', () => {
     const enNone = render();
     expect(enNone).toContain('Open a conversation to manage its script grant.');
     expect(zhNone).toContain('打开一个对话后，才能为它授权脚本执行。');
+  });
+
+  it('renders independent network controls and conversation network grant', () => {
+    settings.currentConversationId = 'conv-1';
+    const html = render();
+    expect(html).toContain(zh('settings.security.script.network'));
+    expect(html).toContain(
+      zh('settings.security.script.grantNetworkConversation'),
+    );
+    expect(html).not.toContain(
+      zh('settings.security.script.revokeNetworkConversation'),
+    );
+    settings.conversationTools['conv-1'] = [
+      JSON.stringify(['script', 'run']),
+      JSON.stringify(['script_network', 'run']),
+    ];
+    const granted = render();
+    expect(granted).toContain(
+      zh('settings.security.script.networkConversationNotice'),
+    );
+    expect(granted).toContain(
+      zh('settings.security.script.revokeNetworkConversation'),
+    );
+    expect(granted).not.toContain(
+      zh('settings.security.script.grantNetworkConversation'),
+    );
+    settings.currentConversationId = null;
+    expect(render()).toContain(
+      zh('settings.security.script.networkNoConversation'),
+    );
   });
 
   it('mounts a phone-compatible compact card with a switch control', () => {

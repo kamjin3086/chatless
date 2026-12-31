@@ -9,6 +9,7 @@ import {
 import {
   cancelScriptJobs,
   isScriptExecutionEnabled,
+  isScriptNetworkEnabled,
 } from '@/lib/mcp/scriptGrant';
 import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import type { ToolAdapter } from '../ToolAdapter';
@@ -73,6 +74,9 @@ export class ScriptRunAdapter implements ToolAdapter {
         },
       };
     }
+    const networkEnabled = await isScriptNetworkEnabled(
+      invocation.conversationId,
+    );
     const timeoutMs =
       typeof args.timeoutMs === 'number' &&
       Number.isInteger(args.timeoutMs) &&
@@ -85,6 +89,7 @@ export class ScriptRunAdapter implements ToolAdapter {
         conversationId: invocation.conversationId,
         source: args.source,
         timeoutMs,
+        networkEnabled,
       },
     }).catch(() => undefined);
     if (receipt === undefined) {
