@@ -6,7 +6,10 @@ import {
   SCRIPT_SERVER,
   type ScriptRunReceipt,
 } from '@/lib/mcp/nativeTools/androidScript';
-import { isScriptExecutionEnabled } from '@/lib/mcp/scriptGrant';
+import {
+  cancelScriptJobs,
+  isScriptExecutionEnabled,
+} from '@/lib/mcp/scriptGrant';
 import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
 import type { ToolAdapter } from '../ToolAdapter';
 import type { ToolInvocation } from '../ToolInvocation';
@@ -26,6 +29,14 @@ export class ScriptRunAdapter implements ToolAdapter {
 
   canHandle(invocation: ToolInvocation): boolean {
     return isScriptTool(invocation.server, invocation.tool) && isAndroidTauri();
+  }
+
+  /**
+   * A stopped message must not leave the engine running: the registry holds
+   * one cancel token per active job for this conversation.
+   */
+  cancelRunning(invocation: ToolInvocation): Promise<void> {
+    return cancelScriptJobs(invocation.conversationId).then(() => undefined);
   }
 
   async execute(invocation: ToolInvocation): Promise<unknown> {

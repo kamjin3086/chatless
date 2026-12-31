@@ -13,10 +13,12 @@ const probes = vi.hoisted(() => ({
   invoke: vi.fn(),
   granted: vi.fn(),
   platform: vi.fn(),
+  cancel: vi.fn(),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: probes.invoke }));
 vi.mock('@/lib/mcp/scriptGrant', () => ({
   isScriptExecutionEnabled: probes.granted,
+  cancelScriptJobs: probes.cancel,
 }));
 vi.mock('@/lib/utils/runtimePlatform', () => ({
   isAndroidTauri: probes.platform,
@@ -41,6 +43,7 @@ describe('ScriptRunAdapter', () => {
     probes.invoke.mockReset();
     probes.granted.mockReset();
     probes.platform.mockReset();
+    probes.cancel.mockReset();
     probes.platform.mockReturnValue(true);
     probes.granted.mockResolvedValue(true);
   });
@@ -96,6 +99,13 @@ describe('ScriptRunAdapter', () => {
         timeoutMs: 120_000,
       },
     });
+  });
+
+  it('cancelRunning cancels the jobs of this conversation', async () => {
+    probes.cancel.mockResolvedValue(1);
+    const adapter = new ScriptRunAdapter();
+    await adapter.cancelRunning!(invocation({ source: '1 + 1' }));
+    expect(probes.cancel).toHaveBeenCalledWith('conv-x');
   });
 
   it('throws on an unconfirmable run so the pipeline pauses on unknown effect', async () => {
