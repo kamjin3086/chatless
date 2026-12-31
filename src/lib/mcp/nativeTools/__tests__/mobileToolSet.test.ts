@@ -63,11 +63,13 @@ describe('the Android guard', () => {
     vi.mocked(platform).mockReturnValue('android');
 
     expect(mobileUnsupportedReason('fs', 'list_dir')).toMatch(
-      /filesystem backend/,
+      /not available on this Android phone/,
     );
-    expect(mobileUnsupportedReason('shell', 'run')).toMatch(/shell backend/);
     expect(mobileUnsupportedReason('fs', 'list_dir')).toContain(
-      'android_directory__inventory',
+      'Use the Android folder tools',
+    );
+    expect(mobileUnsupportedReason('shell', 'run')).toMatch(
+      /not available on this Android phone/,
     );
     expect(mobileUnsupportedReason('web_search', 'search')).toBeUndefined();
     expect(

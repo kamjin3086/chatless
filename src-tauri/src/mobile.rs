@@ -110,6 +110,8 @@ pub fn run() {
       android_export::create_android_pdf,
       #[cfg(target_os = "android")]
       android_export::share_android_export_file,
+      #[cfg(target_os = "android")]
+      android_export::save_android_export_file,
       sse::start_sse,
       sse::stop_sse,
       http_client::get_http_client_info,

@@ -13,14 +13,18 @@ import StorageUtil from '@/lib/storage';
 const STORE_KEY = 'script_grant_config';
 const STORE_FILE = 'script-settings.json';
 
+const DEFAULTS_VERSION = 2;
+
 interface ScriptGrantConfig {
   globalEnabled: boolean;
   globalNetworkEnabled: boolean;
+  defaultsVersion?: number;
 }
 
 const DEFAULT_CONFIG: ScriptGrantConfig = {
   globalEnabled: true,
   globalNetworkEnabled: true,
+  defaultsVersion: DEFAULTS_VERSION,
 };
 
 interface ScriptGrantState extends ScriptGrantConfig {
@@ -46,6 +50,7 @@ export const useScriptGrantStore = create<ScriptGrantState>((set, get) => ({
     const config: ScriptGrantConfig = {
       globalEnabled: get().globalEnabled,
       globalNetworkEnabled: get().globalNetworkEnabled,
+      defaultsVersion: DEFAULTS_VERSION,
     };
     await StorageUtil.setItem<ScriptGrantConfig>(STORE_KEY, config, STORE_FILE);
   },
@@ -55,10 +60,19 @@ export const useScriptGrantStore = create<ScriptGrantState>((set, get) => ({
       null,
       STORE_FILE,
     );
+    // Older builds saved the old default-off choice without a version. Reset that
+    // one legacy shape to the current immediate-use defaults; choices made after
+    // this migration carry the version and remain user-controlled.
+    const legacy =
+      !!saved &&
+      typeof saved === 'object' &&
+      saved.defaultsVersion !== DEFAULTS_VERSION;
     set({
       ...DEFAULT_CONFIG,
-      ...(saved && typeof saved === 'object' ? saved : {}),
+      ...(legacy || !saved || typeof saved !== 'object' ? {} : saved),
+      defaultsVersion: DEFAULTS_VERSION,
       initialized: true,
     });
+    if (legacy) await get()._save();
   },
 }));

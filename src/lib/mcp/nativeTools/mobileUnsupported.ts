@@ -28,10 +28,12 @@ export function mobileUnsupportedReason(
   const kind = isShellServer(normalizeServerName(server))
     ? 'shell'
     : 'filesystem';
+  // Model-facing, but also repeated by small models to the person. Keep the fact
+  // and the next step plain; never make the user read a backend/error-code name.
   return (
-    `This is an Android device: the ${kind} backend (${server}__${tool}) is not part of this build. ` +
-    'Do not retry it with another path. Ask the user to attach the folder from the attachment ' +
-    'menu, then read it with android_directory__inventory; photos and documents the chat ' +
-    'already holds are under android_photos__group and android_document__search / __excerpt.'
+    'This action is not available on this Android phone. Do not use desktop shell or ' +
+    'filesystem tools here. Use the Android folder tools for folders the user attached, ' +
+    'and the built-in calculation tool for computing. Reply in plain language and do not ' +
+    'mention tool names, error codes or backend details.'
   );
 }

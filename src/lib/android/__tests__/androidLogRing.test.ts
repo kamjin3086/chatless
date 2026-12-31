@@ -20,6 +20,11 @@ vi.mock('@tauri-apps/plugin-os', () => ({
   platform: () => 'android',
   arch: () => 'aarch64',
 }));
+const tauriMock = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => true,
+  invoke: tauriMock.invoke,
+}));
 vi.mock('@/store/chatStore', () => ({
   useChatStore: {
     getState: () => ({ currentConversationId: null, conversations: [] }),
@@ -38,6 +43,16 @@ vi.mock('@/store/providerMetaStore', () => ({
 async function fresh(globals: Record<string, unknown> = {}) {
   vi.resetModules();
   stored.clear();
+  tauriMock.invoke.mockReset();
+  tauriMock.invoke.mockImplementation(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'save_android_export_file') {
+        return { status: 'saved', name: args?.name || 'chatless-android.txt' };
+      }
+      if (command === 'share_android_export_file') return { status: 'shared' };
+      return { status: 'failed' };
+    },
+  );
   vi.unstubAllGlobals();
   vi.stubGlobal('window', { addEventListener: vi.fn() });
   vi.stubGlobal('document', {
@@ -115,7 +130,7 @@ describe('android log ring', () => {
 });
 
 describe('android log export', () => {
-  it('hands the file to the share sheet when the WebView can', async () => {
+  it('saves the log to Downloads and returns its filename without opening the share sheet', async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     const { ring, exported } = await fresh({
       canShare: (data: { files?: unknown[] }) => Boolean(data?.files),
@@ -124,37 +139,62 @@ describe('android log export', () => {
     ring.installAndroidLogRing();
     console.warn('要导的就是这条');
 
-    expect((await exported.exportAndroidLogs()).kind).toBe('shared');
-    const sent = share.mock.calls[0][0] as { files: File[] };
-    expect(sent.files[0].name).toMatch(/^chatless-android-\d{8}-\d{6}\.txt$/);
-    expect(await sent.files[0].text()).toContain('要导的就是这条');
+    const outcome = await exported.exportAndroidLogs();
+    expect(outcome.kind).toBe('saved');
+    if (outcome.kind !== 'saved') throw new Error('expected saved');
+    expect(outcome.name).toMatch(/^chatless-android-\d{8}-\d{6}\.txt$/);
+    expect(share).not.toHaveBeenCalled();
+    expect(tauriMock.invoke).toHaveBeenCalledWith(
+      'save_android_export_file',
+      expect.objectContaining({
+        name: outcome.name,
+        mimeType: 'text/plain;charset=utf-8',
+        text: expect.stringContaining('要导的就是这条'),
+      }),
+    );
   });
 
-  it('falls back to the save dialog, then to the clipboard', async () => {
+  it('shares the latest log as a file only when the share action is requested', async () => {
+    const { ring, exported } = await fresh();
+    ring.installAndroidLogRing();
+    console.warn('第一行日志');
+    console.warn('第二行日志');
+
+    const outcome = await exported.shareAndroidLogs(
+      'chatless-android-test.txt',
+    );
+    expect(outcome).toBe('shared');
+    const call = tauriMock.invoke.mock.calls.find(
+      ([command]) => command === 'share_android_export_file',
+    );
+    expect(call).toBeTruthy();
+    const args = call![1] as {
+      name: string;
+      mimeType: string;
+      base64: string;
+    };
+    expect(args.name).toBe('chatless-android-test.txt');
+    expect(args.mimeType).toBe('text/plain;charset=utf-8');
+    const sharedText = Buffer.from(args.base64, 'base64').toString('utf8');
+    expect(sharedText).toContain('第一行日志');
+    expect(sharedText).toContain('第二行日志');
+  });
+
+  it('falls back to the save dialog, then to the clipboard when native save fails', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const downloadText = vi.fn().mockResolvedValue(false);
     vi.doMock('@/lib/utils/downloadService', () => ({
       downloadService: { downloadText },
     }));
     const { ring, exported } = await fresh({ clipboard: { writeText } });
+    tauriMock.invoke.mockReset();
+    tauriMock.invoke.mockRejectedValue(new Error('native save unavailable'));
     ring.installAndroidLogRing();
     console.warn('保存对话框不可用');
 
     expect((await exported.exportAndroidLogs()).kind).toBe('clipboard');
     expect(downloadText).toHaveBeenCalled();
     expect(writeText).toHaveBeenCalled();
-  });
-
-  it('stops at the share sheet when the user cancels it', async () => {
-    const abort = Object.assign(new Error('cancelled'), { name: 'AbortError' });
-    const { ring, exported } = await fresh({
-      canShare: () => true,
-      share: vi.fn().mockRejectedValue(abort),
-    });
-    ring.installAndroidLogRing();
-    console.warn('用户按了取消');
-
-    expect((await exported.exportAndroidLogs()).kind).toBe('cancelled');
   });
 
   it('says so when nothing has been logged yet', async () => {

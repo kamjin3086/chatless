@@ -1,8 +1,13 @@
 package com.kamjin.chatless
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -55,6 +60,73 @@ class AndroidExportPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         }
+    }
+
+    @Command
+    fun saveTextFile(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val name = args.optString("name").trim()
+        val mimeType = args.optString("mimeType").ifBlank { "text/plain;charset=utf-8" }
+        val text = args.optString("text")
+        if (name.isEmpty() || name.length > 180 || !name.endsWith(".txt") || name.contains('/') || name.contains('\\') || name == "." || name == "..") {
+            invoke.reject("Invalid text export file name.")
+            return
+        }
+        if (text.length > 4_000_000) {
+            invoke.reject("Text export is too large.")
+            return
+        }
+        thread(name = "chatless-text-export") {
+            val saved = try {
+                saveTextToDownloads(name, mimeType, text)
+            } catch (_: Exception) {
+                null
+            }
+            activity.runOnUiThread {
+                if (saved == null) {
+                    invoke.reject("Could not save export file")
+                } else {
+                    invoke.resolve(JSObject().apply {
+                        put("status", "saved")
+                        put("name", saved.first)
+                        put("location", saved.second)
+                    })
+                }
+            }
+        }
+    }
+
+    /** Save to the shared Downloads collection on Android 10+, where no permission is needed. */
+    private fun saveTextToDownloads(name: String, mimeType: String, text: String): Pair<String, String>? {
+        val resolver = activity.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: return null
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (error: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            }
+            val actualName = runCatching {
+                resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else name
+                } ?: name
+            }.getOrDefault(name)
+            return Pair(actualName, "下载/$actualName")
+        }
+        val dir = File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Chatless")
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val file = File(dir, name)
+        file.writeText(text, Charsets.UTF_8)
+        MediaScannerConnection.scanFile(activity, arrayOf(file.absolutePath), null, null)
+        return Pair(file.name, file.absolutePath)
     }
 
     @Command

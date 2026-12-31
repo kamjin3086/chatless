@@ -406,8 +406,16 @@ export function presentToolCard(locale: Locale, params: {
     if (tl === 'list_available_skills' || tl === 'list') {
       return { titleLine: t('toolCall.listSkills'), kind: 'generic' };
     }
+    const BUILTIN_SKILL_LABELS: Record<string, TranslationKey> = {
+      'android-file-work': 'skills.displayName.androidFileWork',
+      'android-organizing': 'skills.displayName.androidOrganizing',
+      'android-scripting': 'skills.displayName.androidScripting',
+    };
+    const skillDisplayLabel = BUILTIN_SKILL_LABELS[skillLabel]
+      ? t(BUILTIN_SKILL_LABELS[skillLabel])
+      : skillLabel;
     if (tl === 'get_skill_instructions' || tl === 'guide' || tl === 'use' || tl === 'get') {
-      return { titleLine: t('toolCall.getSkillGuide'), detailLineLabel: t('toolCall.detail.skill'), detailLineFull: skillLabel, detailLineShort: truncate(skillLabel, 20), kind: 'generic' };
+      return { titleLine: t('toolCall.getSkillGuide'), detailLineLabel: t('toolCall.detail.skill'), detailLineFull: skillDisplayLabel, detailLineShort: truncate(skillDisplayLabel, 20), kind: 'generic' };
     }
     if (tl === 'list_resources' || tl === 'list_files') {
       return { titleLine: t('toolCall.listSkillResources'), detailLineLabel: t('toolCall.detail.skill'), detailLineFull: skillLabel, detailLineShort: truncate(skillLabel, 20), kind: 'generic' };

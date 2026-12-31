@@ -1,9 +1,11 @@
 /**
- * 把 `androidLogRing` 里的现场送出手机。
+ * Export and share the Android log ring.
  *
- * 手机没接 adb 时，日志只有离开设备才有用。三条路按可用性排：
- * 系统的分享面板（最合手，直接发到微信/文件/邮件）→ Tauri 保存对话框 → 剪贴板。
- * 三条都不通才算失败。
+ * Export saves a real `.txt` file to the shared Downloads folder first (through
+ * the native Android exporter); only if that is unavailable does it fall back
+ * to the download dialog or clipboard. Sharing is an explicit second action:
+ * the UI shows the saved filename and a share button that opens the Android
+ * share sheet with the latest log content as a file.
  */
 import {
   buildLogExportText,
@@ -18,6 +20,8 @@ export type LogExportOutcome =
   | { kind: 'clipboard' }
   | { kind: 'empty' }
   | { kind: 'failed' };
+
+export type LogShareOutcome = 'shared' | 'cancelled' | 'empty' | 'failed';
 
 function isAbort(error: unknown): boolean {
   return (
@@ -36,6 +40,38 @@ function fileName(): string {
   return `chatless-android-${stamp}.txt`;
 }
 
+function base64FromText(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function saveNativeLog(
+  name: string,
+  text: string,
+): Promise<string | null> {
+  try {
+    const { isAndroidRuntime } = await import('@/lib/utils/runtimePlatform');
+    if (!isAndroidRuntime()) return null;
+    const { invoke } = await import('@tauri-apps/api/core');
+    const receipt = await invoke<{ status?: string; name?: string }>(
+      'save_android_export_file',
+      {
+        name,
+        mimeType: 'text/plain;charset=utf-8',
+        text,
+      },
+    );
+    if (receipt?.status === 'saved') return receipt.name || name;
+  } catch {
+    // Older hosts without the native save command fall through to the dialog/clipboard.
+  }
+  return null;
+}
+
 export async function exportAndroidLogs(): Promise<LogExportOutcome> {
   await flushLogRing();
   if (readLogRing().length === 0) return { kind: 'empty' };
@@ -43,27 +79,15 @@ export async function exportAndroidLogs(): Promise<LogExportOutcome> {
   const text = await buildLogExportText();
   const name = fileName();
 
-  // 分享面板是手机上最直白的一条路：选个应用就发出去了。
-  try {
-    const file = new File([text], name, { type: 'text/plain' });
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.canShare?.({ files: [file] })
-    ) {
-      await navigator.share({ files: [file], title: name });
-      return { kind: 'shared' };
-    }
-  } catch (error) {
-    // 用户按下取消，就别再拿别的弹窗去追他。
-    if (isAbort(error)) return { kind: 'cancelled' };
-  }
+  const nativeName = await saveNativeLog(name, text);
+  if (nativeName) return { kind: 'saved', name: nativeName };
 
   try {
     const { downloadService } = await import('@/lib/utils/downloadService');
     if (await downloadService.downloadText(name, text))
       return { kind: 'saved', name };
   } catch {
-    // 保存对话框在手机上不一定可用，下面还有剪贴板
+    // No save dialog on this host; clipboard is the last resort.
   }
 
   try {
@@ -72,4 +96,47 @@ export async function exportAndroidLogs(): Promise<LogExportOutcome> {
   } catch {
     return { kind: 'failed' };
   }
+}
+
+/** Open the system share sheet for the latest log content as a file. */
+export async function shareAndroidLogs(
+  name?: string,
+): Promise<LogShareOutcome> {
+  await flushLogRing();
+  if (readLogRing().length === 0) return 'empty';
+
+  const text = await buildLogExportText();
+  const filename = name || fileName();
+
+  try {
+    const { isAndroidRuntime } = await import('@/lib/utils/runtimePlatform');
+    if (isAndroidRuntime()) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const receipt = await invoke<{ status?: string }>(
+        'share_android_export_file',
+        {
+          name: filename,
+          mimeType: 'text/plain;charset=utf-8',
+          base64: base64FromText(text),
+        },
+      );
+      if (receipt?.status === 'shared') return 'shared';
+      return 'failed';
+    }
+  } catch {
+    // Fall through to Web Share on hosts without the native exporter.
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof File !== 'undefined') {
+      const file = new File([text], filename, { type: 'text/plain' });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return 'shared';
+      }
+    }
+  } catch (error) {
+    if (isAbort(error)) return 'cancelled';
+  }
+  return 'failed';
 }

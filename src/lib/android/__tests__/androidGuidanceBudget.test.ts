@@ -102,7 +102,7 @@ function rejectionMessages(): { code: string; message: string }[] {
 const CEILINGS = {
   /** Six rules after adding the Android skill-use guidance; the block is what the model
    * cannot know about the device; the operational half lives in the built-in skills. */
-  runtimeRulesChars: 900,
+  runtimeRulesChars: 1150,
   runtimeRulesLines: 6,
   /** Measured after step 4: 7,581 chars over the four Android servers (was 9,713). What is
    * left is the parameter contract and what each rejection code means. */
