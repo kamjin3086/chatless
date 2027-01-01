@@ -31,7 +31,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isTauri } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
-import { getShellGuidance } from '@/lib/utils/runtimePlatform';
+import { platformContext } from '@/lib/mcp/prompt/platformContext';
+import { builtinSkillsForPlatform } from '@/lib/skills/builtin';
 import { mobileUnsupportedReason } from '@/lib/mcp/nativeTools/mobileUnsupported';
 import { ANDROID_COUNTDOWN_TOOL } from '@/lib/mcp/nativeTools/androidCountdown';
 import { ANDROID_DIRECTORY_TOOLS } from '@/lib/mcp/nativeTools/androidDirectory';
@@ -63,7 +64,12 @@ function guidanceChars(node: unknown): number {
 
 /** The block `promptBuilder` writes into every step's system prompt on a phone. */
 function runtimeBlock(): { label: string; rules: string[] } {
-  const g = getShellGuidance('android');
+  const g = platformContext('android', {
+    entries: builtinSkillsForPlatform('android').map(
+      ({ id, name, description }) => ({ id, name, description, builtin: true }),
+    ),
+    rung: 'full',
+  });
   return { label: g.platformLabel, rules: g.rules };
 }
 

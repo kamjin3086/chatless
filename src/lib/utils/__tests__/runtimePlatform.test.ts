@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { platform } from '@tauri-apps/plugin-os';
-import { getRuntimePlatform, getShellGuidance } from '../runtimePlatform';
+import { getRuntimePlatform } from '../runtimePlatform';
+import { platformContext } from '@/lib/mcp/prompt/platformContext';
 
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: vi.fn() }));
 
@@ -37,14 +38,14 @@ describe('getRuntimePlatform', () => {
   });
 });
 
-describe('getShellGuidance', () => {
+describe('platformContext', () => {
   it('tells the phone there is no shell to call', () => {
-    const g = getShellGuidance('android');
+    const g = platformContext('android');
 
     expect(g.platformLabel).toBe('Android');
     expect(g.preferredShell).toBeUndefined();
     expect(g.toolNote).toBeUndefined();
-    expect(Object.keys(g.commandExamples)).toHaveLength(0);
+    expect(g.rules.join(' ')).not.toContain('skill__guide');
 
     const text = g.rules.join('\n');
     expect(text).toContain('Android phone');
@@ -54,14 +55,15 @@ describe('getShellGuidance', () => {
     expect(text).not.toContain('shell__run({');
   });
 
-  it('leaves the desktop guidance as it was', () => {
+  it('keeps first-call constraints even when no guide is available', () => {
     for (const p of ['windows', 'macos', 'linux'] as const) {
-      const g = getShellGuidance(p);
+      const g = platformContext(p);
       expect(g.preferredShell).toContain('shell__run');
       expect(g.toolNote).toBe(
         'Prefer fs__mkdir over a shell command when creating a directory.',
       );
-      expect(Object.keys(g.commandExamples).length).toBeGreaterThan(0);
+      expect(g.rules.join(' ')).toContain('stdin is closed');
+      expect(g.rules.join(' ')).not.toContain('skill__guide');
     }
   });
 });

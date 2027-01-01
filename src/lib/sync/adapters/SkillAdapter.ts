@@ -71,7 +71,9 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
     const liveIds = new Set<string>();
 
     for (const skill of skills) {
+      // A shadowed user tombstone must not reappear in the second pass.
       liveIds.add(skill.id);
+      if (skill.source === 'builtin') continue;
       items.push(this.toLocalSyncItem(
         skill.id,
         skill.enabled,
@@ -100,6 +102,7 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
     const meta = readSkillSyncMeta(syncMeta, id);
     const skill = skills.find((s) => s.id === id);
 
+    if (skill?.source === 'builtin') return null;
     if (skill) {
       return this.toLocalSyncItem(skill.id, skill.enabled, skill.installedAt, meta);
     }
@@ -117,7 +120,7 @@ export class SkillAdapter extends BaseSyncAdapter<SkillSyncItem, SkillSyncDoc> {
    */
   async localItemExists(id: string): Promise<boolean> {
     const store = useSkillStore.getState();
-    return store.skills.some(s => s.id === id);
+    return store.skills.some(s => s.id === id && s.source !== 'builtin');
   }
 
   /**

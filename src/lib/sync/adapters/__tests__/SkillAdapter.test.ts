@@ -86,6 +86,39 @@ describe('getLocalItems', () => {
     });
   });
 
+  it('hides bundled skills and shadowed tombstones even after rehydration', async () => {
+    const store = useSkillStore.getState();
+    store.setSkills([skill('folder-work'), skill('alpha')]);
+    store.recordSkillDeletion('folder-work', 5_000);
+    store.recordSkillDeletion('alpha', 6_000);
+    store.setSkills([
+      skill('folder-work', { source: 'builtin' }),
+      skill('beta'),
+    ]);
+    const adapter = createSkillAdapter();
+    const check = async () => {
+      expect(useSkillStore.getState().syncMeta['folder-work'].deletedAt).toBe(
+        5_000,
+      );
+      expect((await adapter.getLocalItems()).map((item) => item.id)).toEqual([
+        'beta',
+        'alpha',
+      ]);
+      expect(await adapter.getLocalItem('folder-work')).toBeNull();
+      expect(await adapter.localItemExists('folder-work')).toBe(false);
+      expect(await adapter.localItemExists('beta')).toBe(true);
+      expect(await adapter.getLocalItem('alpha')).toMatchObject({
+        deleted_at: 6_000,
+      });
+    };
+    await check();
+    const saved = localStorage.getItem('skill-store')!;
+    store.reset();
+    localStorage.setItem('skill-store', saved);
+    await useSkillStore.persist.rehydrate();
+    await check();
+  });
+
   it('never reads the clock while enumerating', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(999_999_999_999);
     try {

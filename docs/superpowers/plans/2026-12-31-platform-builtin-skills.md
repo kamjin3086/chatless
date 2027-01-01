@@ -1,81 +1,65 @@
-# Platform-selected built-in skills refactor plan
+# Platform-selected built-in skills implementation plan
 
-Date: 2026-12-31
-Status: proposed for implementation (not started)
-Review: GO with revisions — reviewed against the current codebase; the revisions below are folded in.
+> **For agentic workers:** Use superpowers:subagent-driven-development or superpowers:executing-plans. Work through the checkboxes and record evidence. Keep changes uncommitted unless authorized.
 
-## Goal
+**Goal:** Give each platform a coherent, reliable assistant. Share prompt assembly and the skill lifecycle, not the assumption that every device is a desktop.
 
-Make desktop platforms use the same built-in Skill mechanism that Android already uses, so task guidance is selected by platform and loaded on demand instead of living in PC-specific blocks of the shared prompt builder.
+**Architecture:** A shared composer combines the agent contract, a platform-owned description of the device, the current session, callable tools and a platform-filtered skill index. Platform-specific procedures ship as bundled skills. First-action constraints remain visible even when no guide can be read.
 
-Keep platform behavior consistent at the architecture level:
+**Tech stack:** TypeScript, Next.js raw Markdown imports, Tauri, Zustand, Vitest.
 
-```text
-platform facts + mandatory contract (always on)
-        ↓
-platform-filtered built-in skill index (small, stable)
-        ↓
-skill__guide(id) loads the matching workflow on demand
-        ↓
-tool definitions, permissions and runtime checks stay authoritative
-```
+**Design basis:** [Skills architecture](../../skills-architecture.md), [product constraints](../../agents/constraints.md), [prompt language](../../prompt-language.md). Baseline `17cb5d8`, 2026-12-31. The maintainer approved architecture and reliability over prompt savings. This supersedes the earlier cost-based hold.
 
-Android prompt isolation is already pinned in `src/lib/mcp/injection/__tests__/runtimeEnvironmentBlock.test.ts`; this refactor extends the same model to desktop and removes the remaining desktop hardcoded guidance without adding more `if (platform)` branches.
+## Execution record
 
-## Current implementation seams
+Implemented on the working branch. The [platform matrix](../../acceptance/desktop-skills.audit.test.ts) exercises the real composer and manifest with stubbed disk and platform inputs, including an unavailable index and both overflow levels. The adapter test in `src/lib/mcp/pipeline/__tests__/desktopSkillGuide.test.ts` passes the IDs returned by list into guide. English and Chinese card and detail checks use server rendering; they are not device tests. The earlier simulation is superseded by real composition. Set `DESKTOP_SKILL_AUDIT=1` when running the matrix to print measurements without changing the verdict.
 
-- Built-in manifest: `src/lib/skills/builtin/sources.ts` plus `SKILL.md` files under `src/lib/skills/builtin/*/`.
-- Platform filtering: `BuiltinSkillSource.platforms` in `src/lib/skills/types.ts` and `builtinSkillsForPlatform()` in `src/lib/skills/builtin/index.ts`. `SkillManager.builtinsHere()` already asks for the current platform on every platform, and `skillIndexBlocks()` is already injected into desktop prompts.
-- Prompt assembly: `src/lib/mcp/injection/promptBuilder.ts`:
-  - `runtime-environment` comes from `getShellGuidance()` in `src/lib/utils/runtimePlatform.ts`.
-  - `git-guidance` is a separate hardcoded conversation block currently guarded away from Android.
-  - `session-workspace` combines the dynamic selected path with static working-directory rules.
-  - `capabilities` and `tool-channel` must list only platform-available servers (already platform-filtered for Android; keep this invariant).
-- Fixed contract: `src/lib/mcp/prompt/agentContract.ts` holds cross-platform mandatory behavior and a small platform-specific location/background note.
-- Skill display: `src/components/skills/skillDisplay.ts`, `src/components/skills/SkillCard.tsx`, `SkillDetailDialog.tsx`, `AndroidSkillsSection.tsx`; i18n keys live in `src/i18n/types.ts`, `src/i18n/locales/zh-CN.ts`, and `src/i18n/locales/en-US.ts`. **Desktop `SkillCard` currently renders raw `skill.name`/`skill.description`; it must use `skillDisplayCopy` before desktop built-ins are added.**
-- Android guidance and budgets are pinned in `src/lib/android/__tests__/androidGuidanceBudget.test.ts`; manifest/index budgets are pinned in `src/lib/skills/__tests__/builtinSkills.test.ts`.
+`pnpm verify:fast` and `pnpm build` passed. Live model routing, approval interactions and physical devices remain unverified. A test reading a guide by ID does not establish that a particular model will choose it unaided.
 
-## Proposed built-in skills
+## Decision rules
 
-Use `platforms: ['windows', 'macos', 'linux']` for desktop-only guidance. Keep bodies concise and model-facing English; the UI gets localized titles/summaries through `skillDisplayCopy`.
+1. Correctness, safety, usability and cross-platform consistency decide acceptance. If a model misses a guide, it must still have enough information to avoid an invalid or unsafe first action. Keep useful repetition across contract, platform facts, tool schema and guide.
+2. The platform supplies knowledge, not permission. Never infer an installed executable, login, workspace, grant or server from an OS or skill. A guide cannot authorize a write or override plan-only mode. No new tools, dependencies, permissions, settings or automatic Git actions.
+3. Measure size to detect surprises, not to veto a platform. The previous empty-library native simulation added 614 serialized characters on Linux/macOS and 160 on Windows. Those estimates are neither token counts nor quality measurements. Do not trade guidance for a smaller number. Keep the existing index fallback mechanism, not a requirement that the whole request shrink.
 
-1. **`desktop-git`** — migrate the workflow portion of the current `git-guidance` block: `git`/`gh` through `shell__run`, authentication failure handling, commits and pull requests. The block should disappear from `promptBuilder`; only a short always-on fact that stdin is closed (commands that wait for input hang/fail) remains in the runtime environment block, so the agent does not have to discover that by hanging before it reads the skill.
-2. **`desktop-shell`** — move desktop *workflow* guidance out of `getShellGuidance()`: shell selection/quoting examples, `shell__run` versus background `shell__start`, and reading long-running logs. Keep only the minimal platform fact/required shell binding in the always-on runtime block and tool schema.
+## Responsibilities and review focus
 
-Do **not** add `desktop-workspace`. The existing `session-workspace` block is conditional on a real attached working directory, is short, and contains permission-adjacent facts; a platform-scoped skill cannot be gated on that condition and would add always-on index noise. Leave `session-workspace` as-is; keep `@WorkDir`/path rules in the prompt and runtime checks.
+| Layer | Owner | Required behavior |
+| --- | --- | --- |
+| Shared contract | `src/lib/mcp/prompt/agentContract.ts` | Truthfulness, respecting user limits, denied operations, verification. Device identity and execution constraints come from platform context, including a neutral unknown fallback. |
+| Platform context | `src/lib/utils/runtimePlatform.ts` and a platform prompt module beside the contract | Resolve content from `getRuntimePlatform()`; render each device's facts and guide routing. Do not confuse UA fallback with native capability detection (`isAndroidTauri()`). |
+| Session and tools | `src/lib/mcp/injection/promptBuilder.ts` | Assemble blocks; keep real workspaces, attachments, plan-only, approval and tool disclosure dynamic. No Git tutorial or command cookbook in the shared builder. |
+| Procedures | `src/lib/skills/builtin/sources.ts` and bundled Markdown | Android file work, organization and scripting; desktop Git/GitHub and shell operations. A new workflow normally needs a guide, manifest metadata, display copy and tests, not another builder branch. |
+| Discovery | `SkillManager` and `src/lib/skills/skillIndex.ts` | Use the same inventory snapshot for discovery and routing. Prefer the matching guide for relevant work, not ordinary chat. Handle names-only, list-only, missing index and disabled tools without inventing calls. |
+| User data and display | Skill manager, store, sync adapter and skill surfaces | Built-ins are read-only, localized and not synced. A same-ID user skill on another platform is still user-owned. |
 
-Do not create a new skill for every tool. Tool schemas, permission rules, approval behavior, dynamic paths/mount state and critical truthfulness/contract rules stay in runtime/tool definitions. A skill is justified when it carries multi-step workflow guidance or replaces a repeated unconditional prompt block.
+## Task 1 — Protect user data and preserve the baseline
 
-## Tasks
+- [x] Capture the original focused baseline (10 files, 82 tests). In `src/lib/skills/__tests__/builtinSkills.test.ts` validate every source on its declared platforms, not just Android. Keep an unrestricted fixture and an explicit unknown case.
+- [x] In `src/lib/skills/SkillManager.ts` distinguish global reservation for new installs from active ownership of existing records. Test platform collision, stale store protection, inactive local toggle/uninstall and recovery of a shadowed disk copy.
+- [x] In `src/lib/sync/adapters/SkillAdapter.ts` exclude built-ins from collection, individual and existence reads without leaking same-ID tombstones. In `src/store/skillStore.ts` retain ownership across rehydration. Preserve normal user deletions and existing inbound protection.
+- [x] In `src/components/skills/skillDisplay.ts` require built-in provenance before translating a known ID. Verify both local and remote collisions.
 
-- [ ] **Task 1 — Pin the *current* platform matrix and budgets before moving text.**
-  Extend `src/lib/skills/__tests__/builtinSkills.test.ts` with the current platform matrix: Android gets only Android skills; Windows/macOS/Linux get only sources declared for those platforms; unknown gets none unless declared without `platforms`. Pin the built-ins-only index budget per platform against `SKILL_INDEX_BUDGET_CHARS` (currently Android's three; desktop's two after this refactor). Do not pin post-refactor skill names/body content yet; those assertions belong with Tasks 2–3. Also pin current Android prompt isolation and current desktop prompt expectations in `src/lib/mcp/injection/__tests__/runtimeEnvironmentBlock.test.ts`; note that removing `git-guidance`/shell examples will require updating the existing assertions in that file and `src/lib/utils/__tests__/runtimePlatform.test.ts`.
+## Task 2 — Deliver platform workflows and localized discovery
 
-- [ ] **Task 2 — Add desktop built-in skill sources and localize desktop cards.**
-  Create `desktop-git/SKILL.md` and `desktop-shell/SKILL.md` under `src/lib/skills/builtin/`, with concise routing descriptions and bodies migrated from the existing prompt blocks. Register them in `BUILTIN_SKILL_SOURCES` with desktop-only `platforms`. Add `skillDisplayCopy` entries and zh-CN/en-US keys for their titles/summaries. Route `SkillCard` (and confirm `SkillsPage`/`SkillGrid`) through `skillDisplayCopy` so zh-CN users do not see raw English frontmatter; keep the existing per-card built-in badge and read-only behavior (no desktop built-in grouping UI is required by this plan; Android already has its grouped settings view). Keep model-facing skill bodies English.
+- [x] Promote the two audit drafts into `src/lib/skills/builtin/` as `chatless-desktop-git` and `chatless-desktop-shell`, with one English `SKILL.md` each. Register raw imports only for Windows, macOS and Linux. Keep all three Android IDs and their workflows. No duplicate fixture source.
+- [x] Git guide: inspect repository and user scope first, preserve unrelated changes, require authorization for commits/push/PRs, use non-interactive messages, distinguish missing programs, denial and credentials, direct login outside the tool and verify outcomes. A Git task should not require reading both guides.
+- [x] Shell guide: distinguish Windows cmd and PowerShell from Bash, quote spaces correctly, avoid nested interpreters, prefer available file tools and use the selected workspace. Cover bounded foreground jobs and background start, execution ID, log tail, readiness, failures and intentional stop.
+- [x] Add English and Simplified Chinese titles/summaries in `src/i18n/`. Make `SkillCard` and detail use the same copy. Search displayed text alongside raw name, ID, description and tags without storing translations. Preserve filters, counts and read-only behavior. Verify a locale switch and installed same-ID records.
 
-- [ ] **Task 3 — Remove desktop prompt hardcoding (ship together with Task 2).**
-  Delete the standalone `git-guidance` block from `promptBuilder.ts` and trim desktop `getShellGuidance()` to minimal platform facts plus the required shell binding. Preserve a one-line always-on stdin-closed fact in the runtime block for desktop (`stdin is closed; commands that wait for input hang or fail`). Leave `session-workspace`, `agent-contract` invariants, and permission/approval text in runtime prompts. Keep Android runtime facts and the pinned Android skill-use rule working. The shared `skills-index` standing line already tells desktop models to read a guide before acting; do not add a second desktop skill-use line or force artificial symmetry with Android's pinned rule.
+## Task 3 — Assemble platform prompts consistently
 
-  Tasks 2 and 3 must land together: between them desktop would briefly have both the hardcoded block and the new skill guidance, violating the no-duplication constraint. Removing `git-guidance` also means the `unknown` platform loses desktop git/shell workflow guidance because it is not in `platforms: ['windows','macos','linux']`; state this consequence in the docs/tests and keep only runtime facts there.
+- [x] Write failures against composed blocks before changing the builder. Take one platform reading for the contract and runtime block. Keep only the assembly call in the builder. Move platform-specific identity, shell and background facts out of the shared contract text. Preserve block order, workspace and time behavior.
+- [x] On Windows keep explicit cmd/PowerShell choice, syntax distinctions, path quoting and no extra wrapper; on macOS/Linux retain explicit Bash. Preserve closed stdin, approval, non-interactive commands, authentication fallback, and long-running job rules without relying on the model reading a guide. Do not change the schema's optional `auto` semantics.
+- [x] On Android preserve phone limits, no desktop paths, attachment requirements, and proactive guidance when callable. On unknown, identify the OS before choosing a shell; no desktop guide, desktop identity or assumed device capabilities. Do not grant native tools based on UA.
+- [x] Couple guide hints to available, model-invocable built-ins on the current platform and a usable track. For a crowded index preserve a reliable route to matching guides without excluding user skills. Suppress dead hints on disabled or missing index. Keep normal questions free of forced tool calls.
+- [x] Remove `git-guidance` and the command example renderer together with registration. Do not create a parallel skills registry, workspace guide or second tool selection policy.
 
-- [ ] **Task 4 — Keep capability disclosure platform-accurate.**
-  Preserve the fixed `capabilities` and `tool-channel` server derivation: never list `fs`/`shell` on Android, and list only actual available extension servers. Ensure desktop capability disclosure still includes its core servers and no Android servers. Add/retain tests for both native and prompt tracks; skills must not be used to hide missing tools.
+## Task 4 — Acceptance and evidence
 
-- [ ] **Task 5 — Update docs and verify read-only display.**
-  Update `docs/skills-architecture.md` (manifest list, count, desktop/Android split) and relevant maintenance notes. Confirm the desktop detail/card surfaces and Android grouped section display built-ins read-only with localized copy and no enable/edit/delete controls. No new toggle is added.
+- [x] Exercise the real manifest, manager and `SkillUnifiedAdapter` list → guide path. Verify distinct bodies, unavailable-platform lookups, immutable writes, explicit requests, and user inventory overflow. The existing 1,200-character index should fit each bundled-only inventory with descriptions.
+- [x] Replace the simulated hold audit with a real-composition matrix. Cover Windows, macOS, Linux, Android Tauri and unknown; native, prompt and disabled; clean and user-populated inventories. Check protocol and actual tool names, not just substring matches. The capability summary can abbreviate; the protocol must still route calls. Report size separately if useful.
+- [x] Run focused skill, UI, sync, runtime, Android budget and prompt-language tests; `pnpm verify:fast`, `pnpm build`, `git diff --check`. Update `docs/skills-architecture.md` and `docs/README.md` with the shipped inventory and verification paths.
+- [ ] When devices and a configured model are available, check ordinary chat, read-only Git status, a quoted path, background readiness, Android folder attachment, permission denial and both display locales. Include a small model. Record actual guide selection, first action, outcome and any limitations. Never substitute prompt tests for device or model evidence.
 
-- [ ] **Task 6 — Verification and review.**
-  Run targeted skill/prompt tests including `src/lib/skills/__tests__/builtinSkills.test.ts`, `src/lib/mcp/injection/__tests__/runtimeEnvironmentBlock.test.ts`, `src/lib/utils/__tests__/runtimePlatform.test.ts`, `src/lib/android/__tests__/androidGuidanceBudget.test.ts`, and skill localization/display tests. Run `pnpm verify:fast`, `pnpm check:docs-symbols`, `pnpm check:i18n-unused`, and `git diff --check`. Inspect actual composed blocks for Android, Linux, Windows and macOS, not only helper outputs. Update the plan checkboxes with evidence; leave implementation uncommitted unless separately authorized.
-
-## Out of scope
-
-Moving tool schemas, approval/permission logic, runtime availability checks, provider protocol details or critical truthfulness/contract rules into skills. Adding desktop tool functionality, changing Android behavior/tool names, adding remote MCP server documentation to built-in skills, adding desktop grouping UI, or translating model-facing prompts away from English.
-
-## Risks and mitigations
-
-- **Skill index budget:** only two desktop built-ins and three Android built-ins are visible per platform, so the built-ins-only budget is bounded; user-installed skills still share `SKILL_INDEX_BUDGET_CHARS` (1200) and may trigger the names-only rung on any platform. Pin the built-ins-only budget per platform; do not claim a static total budget for user-installed skills.
-- **Model skips a guide:** keep short routing descriptions in the index and critical failure facts (including stdin-closed on desktop) in always-on runtime/contract blocks; add platform prompt tests verifying both triggers and fallback facts.
-- **Behavior drift:** Tasks 2 and 3 ship together; never keep a rule in both a skill and the prompt builder. Preserve the existing `session-workspace` dynamic block and runtime permission enforcement.
-- **UI leakage:** desktop `SkillCard` currently bypasses `skillDisplayCopy`; localize it first, test both locales and inherited read-only controls.
-- **Unknown/platform fallback:** desktop skills are intentionally absent on `unknown`; runtime platform facts remain, and the docs/tests should state the behavior rather than silently relying on desktop-only platforms.
+A behavior regression calls for correcting the affected context or skill and rechecking the workflow. A larger request by itself is not a regression in usability, accuracy or reliability.

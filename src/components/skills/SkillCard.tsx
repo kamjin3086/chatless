@@ -5,6 +5,7 @@ import type { Skill } from '@/lib/skills/types';
 import { useLocaleStore } from '@/store/localeStore';
 import { SkillStatusBadge } from './SkillStatusBadge';
 import { skillCapabilities } from './skillCapabilities';
+import { skillDisplayCopy } from './skillDisplay';
 import { invocationFacts } from './invocationFacts';
 import { Sparkles, User, Tag, FolderOpen } from 'lucide-react';
 
@@ -23,6 +24,8 @@ export function SkillCard({
 }: SkillCardProps) {
   const { t } = useLocaleStore();
   const invocation = invocationFacts(skill.invocation);
+  const copy = skillDisplayCopy(skill, t);
+  const { isBuiltin } = skillCapabilities(skill);
 
   return (
     <button
@@ -52,7 +55,7 @@ export function SkillCard({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
             <h3 className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
-              {skill.name}
+              {copy.title}
             </h3>
             {skill.version && (
               <span className="flex-shrink-0 text-[10px] text-slate-400 dark:text-slate-500">
@@ -62,14 +65,18 @@ export function SkillCard({
           </div>
           {/* 来源标识 */}
           <div className="flex items-center gap-1 mt-0.5">
-            <FolderOpen className="h-2.5 w-2.5 text-slate-400" />
-            <span className="text-[10px] text-slate-400">{t('skills.local')}</span>
+            {!isBuiltin && (
+              <>
+                <FolderOpen className="h-2.5 w-2.5 text-slate-400" />
+                <span className="text-[10px] text-slate-400">{t(skill.source === 'local' ? 'skills.local' : 'skills.online')} ·</span>
+              </>
+            )}
             {/* 触发方式（作者声明，只读）：它只说谁会开始，不说能做什么 */}
             <span
               className="text-[10px] text-slate-400 truncate"
               title={t(invocation.hintKey)}
             >
-              · {t(invocation.labelKey)}
+              {t(invocation.labelKey)}
             </span>
           </div>
         </div>
@@ -77,7 +84,7 @@ export function SkillCard({
 
       {/* 描述 */}
       <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mb-2 flex-1">
-        {skill.description || t('skills.noDescription')}
+        {copy.summary || t('skills.noDescription')}
       </p>
 
       {/* 标签 */}
@@ -111,7 +118,7 @@ export function SkillCard({
         <div className="flex items-center gap-1.5">
           {/* A built-in skill is visible but not movable: say where it comes from next to
               the status, before the reader reaches for a switch that is not there. */}
-          {skillCapabilities(skill).isBuiltin && (
+          {isBuiltin && (
             <span className="text-[10px] px-1.5 py-0.5 rounded-md border border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400">
               {t('skills.builtin')}
             </span>

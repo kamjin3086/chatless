@@ -59,6 +59,8 @@ work lands.
 
 - [`runtime-self-management.md`](runtime-self-management.md) - proposed built-in Chatless Skill, existing approval and settings flows, resource management and safety boundaries.
 
+- [Platform-selected built-in skills implementation plan](superpowers/plans/2026-12-31-platform-builtin-skills.md) and [platform composition tests](acceptance/desktop-skills.audit.test.ts) - platform facts, workflow discovery and fallback behavior.
+
 ## Frozen snapshots
 
 - [Android script execution and file access](research/notes/android-script-execution.md) — embedded runtimes, SAF and shell trade-offs, December 2026.

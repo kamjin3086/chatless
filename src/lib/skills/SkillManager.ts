@@ -26,6 +26,8 @@ export class SkillManager {
   // another one so the name-collision and no-switch rules can be written as a table.
   private builtinSources: readonly BuiltinSkillSource[];
   private initialized = false;
+  // Before the first inventory load, fail closed for every reserved id.
+  private activeBuiltinIds?: Set<string>;
   // 防重复：同一 skill 同一时间只允许一个更新/导入任务
   private _opLocks = new Map<string, Promise<unknown>>();
 
@@ -101,7 +103,7 @@ export class SkillManager {
         // A built-in skill's enabled state comes from the platform, not from a persisted
         // user switch: after an upgrade, one stale `enabled: false` must not be able to
         // switch off the application's own knowledge.
-        if (persisted && skill.source !== 'builtin') {
+        if (persisted && persisted.source !== 'builtin' && skill.source !== 'builtin') {
           return {
             ...skill,
             enabled: (persisted as any).enabled ?? skill.enabled,
@@ -112,6 +114,7 @@ export class SkillManager {
       });
 
       // 更新 store
+      this.activeBuiltinIds = new Set(finalSkills.filter(s => s.source === 'builtin').map(s => s.id));
       store.setSkills(finalSkills);
 
       return finalSkills;
@@ -191,6 +194,11 @@ export class SkillManager {
   /**
    * 这个名字属于应用自带的技能：不能装到它头上，也不用启用/停用。
    */
+  private ownsInstalledId(id: string): boolean {
+    return this.activeBuiltinIds?.has(id) ?? this.isBuiltinId(id);
+  }
+
+  // New installs reserve the whole manifest, not just this platform's ids.
   private isBuiltinId(id: string): boolean {
     return builtinSkillIds(this.builtinSources).has(id);
   }
@@ -376,7 +384,7 @@ export class SkillManager {
 
     // The platform owns its built-ins: an id that resolves to a built-in is
     // never deleted, whatever a stale store record says.
-    if (this.isBuiltinId(id)) {
+    if (this.ownsInstalledId(id)) {
       console.warn(`[SkillManager] Cannot uninstall built-in skill: ${id}`);
       return false;
     }
@@ -836,7 +844,7 @@ export class SkillManager {
   // (`builtin/index.ts`). Refusing the write here is what keeps the interface's switch and
   // `skill__enable` from being wired to a path nobody can explain.
   enableSkill(id: string): void {
-    if (this.isBuiltinId(id)) return;
+    if (this.ownsInstalledId(id)) return;
     useSkillStore.getState().enableSkill(id);
   }
 
@@ -844,7 +852,7 @@ export class SkillManager {
    * 禁用技能
    */
   disableSkill(id: string): void {
-    if (this.isBuiltinId(id)) return;
+    if (this.ownsInstalledId(id)) return;
     useSkillStore.getState().disableSkill(id);
   }
 
@@ -852,7 +860,7 @@ export class SkillManager {
    * 切换技能启用状态
    */
   toggleSkill(id: string): void {
-    if (this.isBuiltinId(id)) return;
+    if (this.ownsInstalledId(id)) return;
     useSkillStore.getState().toggleSkill(id);
   }
 
@@ -957,6 +965,7 @@ export class SkillManager {
         name: skill.name,
         description: skill.description,
         invocation: skill.invocation,
+        builtin: skill.source === 'builtin',
       }));
       return buildSkillIndex(entries, facts);
     } catch (error) {

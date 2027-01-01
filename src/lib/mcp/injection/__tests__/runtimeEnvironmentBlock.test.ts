@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildInitialPrompt } from '../promptBuilder';
+import { SkillManager } from '@/lib/skills/SkillManager';
+import { useSkillStore } from '@/store/skillStore';
 
 const mocks = vi.hoisted(() => ({
   isTauri: vi.fn(),
@@ -14,6 +16,12 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   isTauri: mocks.isTauri,
 }));
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: mocks.platform }));
+vi.mock('@/lib/skills', () => ({
+  getSkillManager: () =>
+    Object.assign(new SkillManager({ autoCheckUpdates: false }), {
+      localLoader: { loadAll: async () => [] },
+    }),
+}));
 vi.mock('@/lib/mcp/chatIntegration', () => ({
   getEnabledConfiguredServers: mocks.configuredServers,
 }));
@@ -53,6 +61,7 @@ async function runtimeBlock(userAgent?: string) {
 }
 
 beforeEach(() => {
+  useSkillStore.getState().reset();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   mocks.isTauri.mockReturnValue(true);
@@ -82,7 +91,8 @@ describe('the runtime environment block', () => {
 
     expect(content).toContain('[Runtime environment - Linux (binding)]');
     expect(content).toContain('Shell: shell__run uses shell: "bash"');
-    expect(content).toContain('Common commands:');
+    expect(content).not.toContain('Common commands:');
+    expect(content).toContain('stdin is closed');
     expect(content).toContain('Prefer fs__mkdir over a shell command');
   });
 });
@@ -116,7 +126,7 @@ describe('platform-specific capabilities on the phone', () => {
 });
 
 describe('Android prompt keeps desktop-only guidance out', () => {
-  it('omits git/shell guidance and the desktop contract on Android, while Linux keeps them', async () => {
+  it('selects distinct Android and Linux contracts without a standalone Git tutorial', async () => {
     const build = async (platformName: 'android' | 'linux') => {
       mocks.platform.mockReturnValue(platformName);
       return buildInitialPrompt(
@@ -157,9 +167,7 @@ describe('Android prompt keeps desktop-only guidance out', () => {
       id: string;
       content: string;
     }>;
-    expect(
-      desktopBlocks.find((b) => b.id === 'git-guidance')?.content || '',
-    ).toContain('shell__run');
+    expect(desktopBlocks.find((b) => b.id === 'git-guidance')).toBeUndefined();
     expect(
       desktopBlocks.find((b) => b.id === 'capabilities')?.content || '',
     ).toContain('fs');

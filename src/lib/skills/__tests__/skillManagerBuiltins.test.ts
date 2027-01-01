@@ -14,6 +14,8 @@ const runtime = vi.hoisted(() => ({
   platform: 'android' as 'android' | 'windows',
 }));
 
+vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn() }));
+
 vi.mock('@/lib/utils/runtimePlatform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/utils/runtimePlatform')>()),
   getRuntimePlatform: async () => runtime.platform,
@@ -135,9 +137,59 @@ describe('built-in skills in the manager', () => {
     ).toBe(false);
   });
 
-  it('cannot be installed over', async () => {
-    // Remote catalog is off, which is the same answer for the wrong reason; the guard is what
-    // is being pinned: the name belongs to the application.
-    expect(await manager().installSkill('folder-work')).toBe(false);
+  it('keeps an older local install manageable outside the built-in platform', async () => {
+    runtime.platform = 'windows';
+    const disk = [diskSkill('photo-work')];
+    const m = manager(disk);
+    await m.loadAllSkills();
+    m.disableSkill('photo-work');
+    expect(
+      useSkillStore.getState().skills.find((s) => s.id === 'photo-work')
+        ?.enabled,
+    ).toBe(false);
+    m.toggleSkill('photo-work');
+    expect(
+      useSkillStore.getState().skills.find((s) => s.id === 'photo-work')
+        ?.enabled,
+    ).toBe(true);
+    const installer = new SkillManager({
+      builtinSources: sources,
+      enableRemoteCatalog: true,
+    });
+    expect(await installer.installSkill('photo-work')).toBe(false);
+    const { remove } = await import('@tauri-apps/plugin-fs');
+    vi.mocked(remove).mockImplementationOnce(async () => {
+      disk.length = 0;
+    });
+    expect(await m.uninstallSkill('photo-work')).toBe(true);
+    expect(remove).toHaveBeenCalledWith('/skills/photo-work', {
+      recursive: true,
+    });
+  });
+
+  it('protects reserved ids before loading and after a stale local record replaces an active built-in', async () => {
+    const m = manager();
+    const store = useSkillStore.getState();
+    const stale = diskSkill('photo-work');
+    store.setSkills([stale]);
+    m.disableSkill(stale.id);
+    expect(useSkillStore.getState().skills[0].enabled).toBe(true);
+    await m.loadAllSkills();
+    store.setSkills([stale]);
+    expect(await m.uninstallSkill(stale.id)).toBe(false);
+    m.toggleSkill(stale.id);
+    expect(useSkillStore.getState().skills[0].enabled).toBe(true);
+  });
+
+  it('does not transfer the built-in enabled state to an uncovered disk copy', async () => {
+    const disk = [{ ...diskSkill('photo-work'), enabled: false }];
+    const m = manager(disk);
+    await m.loadAllSkills();
+    expect((await m.getSkill('photo-work'))?.source).toBe('builtin');
+    runtime.platform = 'windows';
+    const uncovered = (await m.loadAllSkills()).find(
+      (s) => s.id === 'photo-work',
+    );
+    expect(uncovered).toMatchObject({ source: 'local', enabled: false });
   });
 });

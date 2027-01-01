@@ -32,7 +32,8 @@ import { getSkillManager } from '@/lib/skills';
 import { skillIndexBlocks, skillIndexUsable } from '@/lib/skills/skillIndex';
 import { SKILL_SERVER_NAME, SKILL_USAGE_TOOLS } from '@/lib/mcp/nativeTools/skillUnifiedTools';
 import { isReservedMcpServerName } from '@/lib/mcp/serverNamePolicy';
-import { getRuntimePlatform, getShellGuidance, isAndroidTauri } from '@/lib/utils/runtimePlatform';
+import { getRuntimePlatform, isAndroidTauri } from '@/lib/utils/runtimePlatform';
+import { platformContext, runtimeEnvironmentBlock } from '@/lib/mcp/prompt/platformContext';
 import { buildAgentContractBlock } from '@/lib/mcp/prompt/agentContract';
 import type { PromptBlock } from '@/lib/mcp/prompt/composition';
 import { getToolDoc } from './toolDocLoader';
@@ -119,33 +120,6 @@ export async function buildInitialPrompt(
   // 1. 时间上下文：唯一允许每轮变化的块，排在最后
   await injectTimeContext(blocks, context.userContent, signals.isTimeRelated);
 
-  // 1.1 运行平台上下文（用于生成稳定可执行的命令）
-  try {
-    const p = await getRuntimePlatform();
-    const g = getShellGuidance(p);
-    
-    // 构建命令示例表
-    const cmdExamples = Object.entries(g.commandExamples || {})
-      .map(([op, cmd]) => `  ${op}: ${cmd}`)
-      .join('\n');
-    
-    // 手机没有 shell 可说，也没有 fs__mkdir 可用，所以那两行只在桌面端出现。
-    const pieces = [`[Runtime environment - ${g.platformLabel} (binding)]`, ''];
-    if (g.preferredShell) pieces.push(`Shell: ${g.preferredShell}`, '');
-    pieces.push('Rules:', ...g.rules.map((r) => `- ${r}`), '');
-    pieces.push(cmdExamples ? `Common commands:\n${cmdExamples}` : '', '');
-    if (g.toolNote) pieces.push(g.toolNote);
-
-    blocks.push({
-      id: 'runtime-environment',
-      layer: 'conversation',
-      order: 10,
-      content: pieces.join('\n').replace(/\s+$/, ''),
-    });
-  } catch {
-    // ignore
-  }
-
   // 1.2 用户为该会话选择的系统提示词：属于会话层，仍然是同一个 system 消息里的块
   try {
     const convId = context.conversationId || '';
@@ -168,33 +142,6 @@ export async function buildInitialPrompt(
     // 提示词缺失不应阻断对话
   }
 
-  if (!androidPlatform) {
-    // git / gh guidance: the tools exist on PATH, but the shell has no stdin, so
-    // a command that asks for input fails. Say that once, in the conversation
-    // layer, instead of letting the agent discover it by hanging.
-    try {
-      const gitGuidance = [
-        '[Version control and GitHub]',
-        '- `git` and `gh` run through shell__run. Running a command still follows the shell trust setting,',
-        '  so a first command outside the trusted scope may need the user to approve it.',
-        '- Commands must be non-interactive: stdin is closed. Do not run commands that wait for input',
-        '  (a bare `git commit`, interactive rebase, a push that prompts for a password).',
-        '- Commit with `git commit -m "..."`. If a push needs credentials it fails immediately; report that to the user.',
-        '- Use a logged-in `gh` for pull requests and issues. If `gh auth status` says you are not logged in,',
-        '  ask the user to run `gh auth login` instead of retrying the same command.',
-        '- Start anything long-running (dev server, watcher) with shell__start instead of blocking on it.',
-      ].join('\n');
-      blocks.push({
-        id: 'git-guidance',
-        layer: 'conversation',
-        order: 90,
-        content: gitGuidance,
-      });
-    } catch {
-      // ignore
-    }
-  }
-  
   // 2. External MCP tools are only injected after an explicit mention or a
   //    tools__search result. The search itself covers every enabled server,
   //    without dumping that entire directory into each model request.
@@ -254,7 +201,8 @@ export async function buildInitialPrompt(
 
   // Keep the default contract small. Native schemas carry the detailed
   // operation surface; prompt text must not become a second tool protocol.
-  blocks.push(buildAgentContractBlock());
+  const device = platformContext(await getRuntimePlatform(), skillIndexOn ? skillIndexView : undefined);
+  blocks.push(runtimeEnvironmentBlock(device), buildAgentContractBlock(device));
 
   // Models without native tool support remain chat-only. Do not inject a
   // textual fallback protocol that can be mistaken for an executable call.

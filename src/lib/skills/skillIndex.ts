@@ -53,6 +53,8 @@ export interface SkillIndexEntryView {
   name: string;
   description: string;
   invocation?: SkillInvocationPolicy;
+  /** Only the manager can mark a bundled workflow for platform routing. */
+  builtin?: boolean;
 }
 
 export interface SkillIndexFacts {
