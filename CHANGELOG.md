@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2027-01-02
+
+### zh-CN
+
+- 自定义模型服务现在分别保存工具调用方式。可以查看当前模型实际使用的方式，也可以在支持的兼容接口上手动测试原生工具调用。旧设置无法确定归属时，需为该服务重新选择。
+- 修复部分流式回复中工具调用消失、Qwen 文本格式无法识别和思考后没有正文的问题。无法解析的调用会明确显示为未执行，不再把协议内容直接铺在聊天里。
+- 桌面端新增 Git 和 Shell 内置指南。手机和桌面会根据任务和可用工具提前提供对应指南，部分工具报错后也会补充缺失的说明，不自动重放失败操作。
+- 输入框的网络搜索可以选择关闭、智能联网或优先联网。已有搜索开关会保留，首次使用需主动选择。开启后搜索词可能发送给所选搜索服务。
+- Android 预览版新增 QuickJS 脚本工具，可用于计算、处理文本和操作已授权文件夹。脚本执行和脚本联网是两个独立设置，新安装和旧版未标记的脚本设置迁移时默认开启。关闭网络搜索不会关闭脚本联网；如需限制，请分别在运行设置中关闭。
+- 改善手机多行输入、附件菜单和日志分享。一次性图片在消息保存后移出输入框，发送失败时不会覆盖新草稿；会话文档和文件夹授权继续保留。
+
+### en-US
+
+- Tool-call preferences now stay with each configured service. See the effective mode and optionally test native tools on supported compatible endpoints. Ambiguous legacy settings require a new choice for that service.
+- Fixed lost streaming tool calls, some unrecognized Qwen text formats and empty answers after reasoning. Unreadable calls are marked as not executed, with protocol details collapsed.
+- Added desktop Git and shell guides. On both platforms, matching tasks and selected tool failures can bring in relevant built-in instructions without automatically replaying an action.
+- Choose Off, Smart or Prefer Web from the composer. Existing search choices are preserved; new users opt in. Search terms may be sent to the selected provider.
+- Android preview adds QuickJS for calculations, text processing and work in granted folders. Script execution and script network access are independent and default to on for new installs and migration of unversioned script settings. Turning off web search does not disable script networking. Disable them separately in runtime settings if needed.
+- Improved mobile multiline input, attachments and log sharing. One-shot images leave the composer when the message is stored. Failed sends do not overwrite newer drafts, and conversation documents and folder grants remain available.
+
 ## [0.9.2] - 2026-12-30
 
 ### zh-CN
