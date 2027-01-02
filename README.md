@@ -58,7 +58,7 @@ chatless 是一个桌面 AI 聊天客户端，支持接入多种云端 AI 服务
 - **Windows** - `.exe` 或 `.msi` 安装包
 - **macOS** - 根据处理器选择 `aarch64`（Apple Silicon）或 `x64`（Intel）版本
 - **Linux** - `.deb`、`.rpm` 或 `.AppImage` 格式
-- **Android** - [下载最新 `.apk`（ARM64 预览版）](https://github.com/kamjin3086/chatless/releases/download/v0.9.0/Chatless_0.9.0_android_arm64-v8a_preview.apk)
+- **Android** - [下载最新 `.apk`（ARM64 预览版）](https://github.com/kamjin3086/chatless/releases/download/v0.9.3/Chatless_0.9.3_android_arm64-v8a_preview.apk)
 
 > 详细安装步骤请参考 [安装指南](INSTALLATION_INSTRUCTIONS.md)
 

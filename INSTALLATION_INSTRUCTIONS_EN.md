@@ -20,7 +20,7 @@ Choose your operating system and click the corresponding link to download the la
 - **Universal**: [Chatless-x.x.x-x86_64.AppImage](https://github.com/kamjin3086/chatless/releases/latest)
 
 ### Android
-- **Preview**: [Download the latest Android APK (ARM64 preview)](https://github.com/kamjin3086/chatless/releases/download/v0.9.0/Chatless_0.9.0_android_arm64-v8a_preview.apk) - arm64 devices only
+- **Preview**: [Download the latest Android APK (ARM64 preview)](https://github.com/kamjin3086/chatless/releases/download/v0.9.3/Chatless_0.9.3_android_arm64-v8a_preview.apk) - arm64 devices only
 
 ---
 

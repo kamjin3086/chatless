@@ -20,7 +20,7 @@
 - **通用**: [Chatless-x.x.x-x86_64.AppImage](https://github.com/kamjin3086/chatless/releases/latest)
 
 ### Android
-- **预览版**: [下载最新 Android APK（ARM64 预览版）](https://github.com/kamjin3086/chatless/releases/download/v0.9.0/Chatless_0.9.0_android_arm64-v8a_preview.apk) - 仅 arm64 设备
+- **预览版**: [下载最新 Android APK（ARM64 预览版）](https://github.com/kamjin3086/chatless/releases/download/v0.9.3/Chatless_0.9.3_android_arm64-v8a_preview.apk) - 仅 arm64 设备
 
 ---
 
