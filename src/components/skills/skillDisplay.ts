@@ -14,6 +14,14 @@ const BUILTIN_COPY: Record<
   string,
   { title: TranslationKey; summary: TranslationKey }
 > = {
+  'chatless-desktop-git': {
+    title: 'skills.displayName.desktopGit',
+    summary: 'skills.summary.desktopGit',
+  },
+  'chatless-desktop-shell': {
+    title: 'skills.displayName.desktopShell',
+    summary: 'skills.summary.desktopShell',
+  },
   'android-file-work': {
     title: 'skills.displayName.androidFileWork',
     summary: 'skills.summary.androidFileWork',
@@ -29,10 +37,10 @@ const BUILTIN_COPY: Record<
 };
 
 export function skillDisplayCopy(
-  skill: Pick<Skill, 'id' | 'name' | 'description'>,
+  skill: Pick<Skill, 'id' | 'source' | 'name' | 'description'>,
   t: (key: TranslationKey) => string,
 ): { title: string; summary: string } {
-  const copy = BUILTIN_COPY[skill.id];
+  const copy = skill.source === 'builtin' && BUILTIN_COPY[skill.id];
   return copy
     ? { title: t(copy.title), summary: t(copy.summary) }
     : { title: skill.name || skill.id, summary: skill.description };

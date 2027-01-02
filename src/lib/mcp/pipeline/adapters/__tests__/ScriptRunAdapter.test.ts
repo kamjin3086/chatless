@@ -6,6 +6,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolInvocation } from '../../ToolInvocation';
+import { decodeTextCall } from '@/lib/llm/adapters/decodeTextCall';
+import { CLOCK_BODY } from '@/lib/llm/providers/__tests__/clockFrames';
+import { SCRIPT_RUN_TOOL_DEFINITION } from '@/lib/mcp/nativeTools/androidScript';
 import { ScriptRunAdapter } from '../ScriptRunAdapter';
 import { SCRIPT_SERVER } from '@/lib/mcp/nativeTools/androidScript';
 
@@ -51,6 +54,46 @@ describe('ScriptRunAdapter', () => {
     probes.granted.mockResolvedValue(true);
     probes.network.mockResolvedValue(false);
   });
+
+  it.each([
+    CLOCK_BODY,
+    '<use_mcp_tool><server_name>script</server_name><tool_name>script__run</tool_name><arguments>{"code":"clock.now()"}</arguments></use_mcp_tool>',
+  ])(
+    'routes the phone text protocol into script_run only after a grant check: %s',
+    async (raw) => {
+      const calls = decodeTextCall(raw, [
+        {
+          name: 'script__run',
+          parameters: (
+            SCRIPT_RUN_TOOL_DEFINITION.input_schema as { schema: unknown }
+          ).schema,
+        },
+      ]);
+      expect(calls).toEqual([
+        { server: 'script', tool: 'run', args: { source: 'clock.now()' } },
+      ]);
+      const request = invocation(calls[0].args!, calls[0].tool);
+      const adapter = new ScriptRunAdapter();
+      expect(adapter.canHandle(request)).toBe(true);
+      probes.granted.mockResolvedValueOnce(false);
+      expect(await adapter.execute(request)).toMatchObject({
+        ok: false,
+        error: { code: 'SCRIPT_GRANT_REQUIRED' },
+      });
+      expect(probes.invoke).not.toHaveBeenCalled();
+      probes.invoke.mockResolvedValue({ ok: true, result: { unixMs: 42 } });
+      expect(await adapter.execute(request)).toMatchObject({
+        ok: true,
+        result: { unixMs: 42 },
+      });
+      expect(probes.invoke).toHaveBeenCalledWith('script_run', {
+        payload: expect.objectContaining({
+          source: 'clock.now()',
+          networkEnabled: false,
+        }),
+      });
+    },
+  );
 
   it('only handles the script server on the phone', () => {
     const adapter = new ScriptRunAdapter();

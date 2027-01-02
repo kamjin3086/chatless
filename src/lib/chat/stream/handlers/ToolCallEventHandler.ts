@@ -144,7 +144,7 @@ export class ToolCallEventHandler implements EventHandler {
 
     if (!lockResult.acquired) {
 
-      console.debug('[ToolCallHandler] 跳过重复工具调用 (协调器):', lockResult.key);
+      console.debug('[ToolCallHandler] duplicate call suppressed');
       return;
     }
 

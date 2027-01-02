@@ -7,6 +7,7 @@ import { useLocaleStore } from '@/store/localeStore';
 import { getSkillManager } from '@/lib/skills';
 import type { Skill } from '@/lib/skills/types';
 import { SkillGrid } from './SkillGrid';
+import { skillDisplayCopy } from './skillDisplay';
 import { SkillDetailDialog } from './SkillDetailDialog';
 import {
   RefreshCw,
@@ -160,7 +161,7 @@ export function SkillsPage({ className }: SkillsPageProps) {
   const selectedSkill = skills.find(s => s.id === selectedSkillId) || null;
 
   // 获取筛选后的技能列表
-  const filteredSkills = getFilteredSkills();
+  const filteredSkills = getFilteredSkills((skill) => skillDisplayCopy(skill, t));
   const enabledCount = skills.filter((skill) => skill.enabled).length;
 
   return (

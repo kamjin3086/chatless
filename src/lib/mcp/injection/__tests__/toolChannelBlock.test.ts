@@ -27,6 +27,16 @@ describe('the prompt-track tool protocol', () => {
     expect(block.toLowerCase()).toContain('one tool per turn');
   });
 
+  it('explains split names and available script arguments without advertising disabled servers', () => {
+    const phone = buildToolChannelBlock(['skill', 'script']);
+    expect(phone).toContain('skill__guide');
+    expect(phone).toContain('<tool_name>guide</tool_name>');
+    expect(phone).toContain('<tool_name>run</tool_name>');
+    expect(phone).toContain('{"source":"clock.now()"}');
+    expect(buildToolChannelBlock(['skill'])).not.toContain('clock.now');
+    expect(buildToolChannelBlock(['script'])).not.toContain('skill__guide');
+  });
+
   it('is empty when there is nothing to call', () => {
     expect(buildToolChannelBlock([])).toBe('');
   });

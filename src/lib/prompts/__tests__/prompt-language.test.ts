@@ -5,7 +5,8 @@ import { buildAgentContractBlock } from '@/lib/mcp/prompt/agentContract';
 import { MCPPrompts, RAGPrompts, DocumentPrompts, ConversationPrompts } from '@/lib/prompts/SystemPrompts';
 import { DEFAULT_RAG_TEMPLATES } from '@/lib/rag/PromptTemplate';
 import { buildTimeContextMessage, buildSimpleTimeContext } from '@/lib/prompts/TimeContext';
-import { getShellGuidance, type RuntimePlatform } from '@/lib/utils/runtimePlatform';
+import type { RuntimePlatform } from '@/lib/utils/runtimePlatform';
+import { platformContext } from '@/lib/mcp/prompt/platformContext';
 import { MCP_FILESYSTEM_TOOLS } from '@/lib/mcp/nativeTools/mcpFilesystem';
 import { SHELL_EXECUTOR_TOOLS } from '@/lib/mcp/nativeTools/shellExecutor';
 import { WEB_SEARCH_TOOLS } from '@/lib/mcp/nativeTools/webSearch';
@@ -67,9 +68,9 @@ describe('prompt language', () => {
   it('keeps time and platform context English', () => {
     expectAllEnglish('time context', [buildTimeContextMessage(false), buildTimeContextMessage(true), buildSimpleTimeContext()]);
 
-    const platforms: RuntimePlatform[] = ['windows', 'macos', 'linux', 'unknown'];
+    const platforms: RuntimePlatform[] = ['windows', 'macos', 'linux', 'android', 'unknown'];
     for (const platform of platforms) {
-      expectAllEnglish(`shell guidance (${platform})`, getShellGuidance(platform));
+      expectAllEnglish(`shell guidance (${platform})`, platformContext(platform));
     }
   });
 

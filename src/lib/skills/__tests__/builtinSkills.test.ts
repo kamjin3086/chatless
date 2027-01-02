@@ -111,6 +111,8 @@ describe('built-in skills, as the bundle declares them', () => {
  * now so that the skills added in step 4 are checked the day they appear rather than the day
  * a user finds a built-in skill that reads as nothing.
  */
+const platforms = ['android', 'windows', 'macos', 'linux', 'unknown'] as const;
+
 describe('the manifest that ships', () => {
   it('declares each built-in skill once, with an id that can be a folder name', () => {
     const seen = new Set<string>();
@@ -130,16 +132,23 @@ describe('the manifest that ships', () => {
       expect(source.markdown.length, `${source.id} is empty`).toBeGreaterThan(
         200,
       );
-      const [skill] = builtinSkillsForPlatform('android', [source]);
-      expect(skill, `${source.id} does not parse`).toBeDefined();
-      expect(
-        skill!.description.length,
-        `${source.id} has no description`,
-      ).toBeGreaterThan(0);
-      expect(
-        skill!.skillMdContent!.replace(/^---[\s\S]*?---/, '').trim().length,
-        `${source.id} has no body`,
-      ).toBeGreaterThan(100);
+      const targets = source.platforms ?? platforms;
+      expect(targets.length).toBeGreaterThan(0);
+      for (const platform of targets) {
+        const [skill] = builtinSkillsForPlatform(platform, [source]);
+        expect(
+          skill,
+          `${source.id} does not parse on ${platform}`,
+        ).toBeDefined();
+        expect(
+          skill!.description.length,
+          `${source.id} has no description`,
+        ).toBeGreaterThan(0);
+        expect(
+          skill!.skillMdContent!.replace(/^---[\s\S]*?---/, '').trim().length,
+          `${source.id} has no body`,
+        ).toBeGreaterThan(100);
+      }
     }
   });
 
@@ -149,20 +158,30 @@ describe('the manifest that ships', () => {
    * become two words the model cannot route with. Against the manifest that ships, so the
    * next skill added here is what fails, not a user on a phone.
    */
-  it('fits the index budget a phone sends every step', () => {
-    const skills = builtinSkillsForPlatform('android');
-    expect(skills.length).toBeGreaterThan(0);
-    const view = buildSkillIndex(
-      skills.map((s) => ({
-        id: s.id,
-        name: s.name,
-        description: s.description,
-        invocation: s.invocation,
-      })),
-    );
-    expect(view.rung).toBe('full');
-    expect((view.indexText || '').length).toBeLessThanOrEqual(
-      SKILL_INDEX_BUDGET_CHARS,
-    );
-  });
+  it.each(platforms)(
+    'keeps the shipping inventory routable on %s',
+    (platform) => {
+      const skills = builtinSkillsForPlatform(platform);
+      const expected =
+        platform === 'android'
+          ? ['android-file-work', 'android-organizing', 'android-scripting']
+          : platform === 'unknown'
+            ? []
+            : ['chatless-desktop-git', 'chatless-desktop-shell'];
+      expect(skills.map((skill) => skill.id).sort()).toEqual(expected);
+      if (!skills.length) return;
+      const view = buildSkillIndex(
+        skills.map((s) => ({
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          invocation: s.invocation,
+        })),
+      );
+      expect(view.rung).toBe('full');
+      expect((view.indexText || '').length).toBeLessThanOrEqual(
+        SKILL_INDEX_BUDGET_CHARS,
+      );
+    },
+  );
 });

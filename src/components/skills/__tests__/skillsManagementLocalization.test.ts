@@ -5,6 +5,7 @@ import ExtensionsPage from '@/app/extensions/page';
 import { translate } from '@/i18n';
 import type { Locale, TranslationKey } from '@/i18n/types';
 import type { Skill } from '@/lib/skills/types';
+import { builtinSkillsForPlatform } from '@/lib/skills/builtin';
 import { SkillDetailDialog } from '../SkillDetailDialog';
 import { SkillFileTree } from '../SkillFileTree';
 import { SkillGrid } from '../SkillGrid';
@@ -231,6 +232,31 @@ describe('a built-in skill offers nothing to uninstall and nothing to switch', (
         onOpenChange: noop,
       }),
     );
+
+  it.each(['zh', 'en'] as const)(
+    '%s: the desktop grid and details agree on bundled workflows',
+    (loc) => {
+      locale = loc;
+      const skills = builtinSkillsForPlatform('windows');
+      const cards = renderToStaticMarkup(createElement(SkillGrid, { skills }));
+      expect(cards).toContain(translate(loc, 'skills.builtin'));
+      expect(cards).not.toContain(`>${translate(loc, 'skills.local')}<`);
+      for (const item of skills) {
+        const key =
+          item.id === 'chatless-desktop-git' ? 'desktopGit' : 'desktopShell';
+        const dialog = detail(item);
+        for (const surface of [cards, dialog]) {
+          expect(surface).toContain(
+            translate(loc, `skills.displayName.${key}`),
+          );
+          expect(surface).toContain(translate(loc, `skills.summary.${key}`));
+        }
+        expect(dialog).toContain(translate(loc, 'skills.builtinReadOnly'));
+        expect(dialog).not.toContain(translate(loc, 'skills.uninstall'));
+        expect(dialog).not.toContain(translate(loc, 'skills.enabled'));
+      }
+    },
+  );
 
   it.each(['zh', 'en'] as const)(
     '%s: the folder affordances stay where they belong',

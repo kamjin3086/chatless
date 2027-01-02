@@ -14,7 +14,11 @@ import {
 } from "lucide-react";
 import type { ProviderWithStatus } from "@/hooks/useProviderManagement";
 import { useToolCallPreferences } from "@/store/toolCallPreferences";
-import { getProviderConfig, inferProviderId, type ToolCallStrategy } from "@/lib/llm/config/tool-call-config";
+import {useRef} from 'react';
+import {toolRoute} from '@/lib/llm/toolRoute';
+import {probeNativeTools,probeEvidence,type ProbeResult} from '@/lib/llm/nativeProbe';
+import {decideProtocol,type ProtocolDecision} from '@/lib/mcp/agentLoop/resolveAgentToolCapability';
+import { type ToolCallStrategy } from "@/lib/llm/config/tool-call-config";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n/useTranslation";
 import type { TranslationKey } from "@/i18n/types";
@@ -50,26 +54,163 @@ const STRATEGY_OPTIONS: { value: ToolCallStrategy; labelKey: TranslationKey; ico
   },
 ];
 
-// 能力标签
-function CapabilityBadge({ capability }: { capability: string }) {
+const scopes = {
+  model: 'settings.protocol.scope.model',
+  provider: 'settings.protocol.scope.provider',
+  global: 'settings.protocol.scope.global',
+  legacy: 'settings.protocol.scope.legacy',
+  auto: 'settings.protocol.scope.auto',
+} as const;
+export function ProtocolStatus({
+  decision: d,
+}: { decision: ProtocolDecision }) {
   const t = useTranslation();
-  const styles: Record<string, string> = {
-    native: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-    prompt: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-    experimental: 'bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400',
-    none: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-  };
-  const labelKeys: Record<string, TranslationKey> = {
-    native: 'settings.advancedProvider.capability.native',
-    prompt: 'settings.advancedProvider.capability.prompt',
-    experimental: 'settings.advancedProvider.capability.experimental',
-    none: 'settings.advancedProvider.capability.none',
-  };
-  const labelKey = labelKeys[capability];
   return (
-    <span className={cn('inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium', styles[capability] || styles.none)}>
-      {labelKey ? t(labelKey) : capability}
-    </span>
+    <div role="status" className="text-xs leading-5 break-words">
+      <p>
+        {t('settings.protocol.effective')}{' '}
+        <strong>{t(`settings.advancedProvider.strategy.${d.track}`)}</strong> ·{' '}
+        {t(scopes[d.scope])}
+      </p>
+      <p className="text-muted-foreground">
+        {d.adapter} ·{' '}
+        {d.verification === 'verified'
+          ? t('settings.protocol.verified')
+          : d.verification === 'unsupported'
+            ? t('settings.protocol.unsupported')
+            : t('settings.protocol.unverified')}
+      </p>
+      {d.reason === 'model_rule' && <p>{t('settings.protocol.exception')}</p>}
+    </div>
+  );
+}
+
+const outcomes = {
+  verified: 'settings.protocol.verified',
+  unsupported: 'settings.protocol.unsupported',
+  partial: 'settings.protocol.partial',
+  inconclusive: 'settings.protocol.inconclusive',
+} as const;
+function ToolProtocolPreview({
+  provider,
+  models,
+}: { provider: string; models: string[] }) {
+  const t = useTranslation();
+  const prefs = useToolCallPreferences();
+  const [model, setModel] = useState('');
+  const selected = models.includes(model) ? model : '';
+  const [route, setRoute] = useState<Awaited<
+    ReturnType<typeof toolRoute>
+  > | null>();
+  const [result, setResult] = useState<ProbeResult>();
+  const active = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (selected)
+      void toolRoute(provider, selected, {}).then(
+        (next) => {
+          if (live) setRoute(next);
+        },
+        () => {
+          if (live) setRoute(null);
+        },
+      );
+    return () => {
+      live = false;
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [provider, selected]);
+  const preference = prefs.resolvePreference(provider, selected);
+  let decision;
+  try {
+    if (route)
+      decision = decideProtocol(
+        route.adapter,
+        route.wireModel,
+        preference,
+        probeEvidence(provider, route),
+      );
+  } catch {
+    /* Show an unavailable route, not a downgraded preference. */
+  }
+  const test = async () => {
+    if (!route || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setResult(undefined);
+    try {
+      const outcome = await probeNativeTools(
+        provider,
+        selected,
+        route,
+        controller.signal,
+      );
+      if (active.current === controller) setResult(outcome);
+    } catch {
+      if (active.current === controller) setResult('inconclusive');
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  return (
+    <div className="space-y-2 min-w-0 text-xs">
+      {preference.scope === 'legacy' && !decision && (
+        <p role="alert">{t('settings.protocol.scope.legacy')}</p>
+      )}
+      {models.length > 0 && (
+        <select
+          aria-label={t('settings.protocol.model')}
+          value={selected}
+          disabled={busy}
+          className="w-full min-w-0 h-11 px-2 rounded-md border bg-background"
+          onChange={(e) => {
+            setRoute(undefined);
+            setResult(undefined);
+            setModel(e.target.value);
+          }}
+        >
+          <option value="">{t('settings.protocol.model')}</option>
+          {models.map((id) => (
+            <option key={id} value={id}>
+              {id}
+            </option>
+          ))}
+        </select>
+      )}
+      {selected &&
+        route !== undefined &&
+        (decision ? (
+          <ProtocolStatus decision={decision} />
+        ) : (
+          <p role="alert">{t('settings.protocol.blocked')}</p>
+        ))}
+      {selected &&
+        route?.adapter === 'openai-compatible' &&
+        decision &&
+        decision.track !== 'disabled' && (
+          <>
+            <p className="text-muted-foreground break-all">
+              {t('settings.protocol.warning').replace('{host}', route.host)}
+            </p>
+            <button
+              type="button"
+              className="border rounded-md min-h-11 px-3"
+              onClick={() => (busy ? active.current?.abort() : void test())}
+            >
+              {busy
+                ? t('settings.protocol.cancel')
+                : t('settings.protocol.probe')}
+            </button>
+            {result && <p role="status">{t(outcomes[result])}</p>}
+          </>
+        )}
+    </div>
   );
 }
 
@@ -85,29 +226,39 @@ export function AdvancedSettingsDialog({
 
   // 工具调用偏好
   const { 
-    providerOverrides, 
+    providerOverrides, resolvePreference,
     setProviderOverride, 
     removeProviderOverride,
-    initialized: prefsInitialized 
+    status, ensureReady, initialized: prefsInitialized
   } = useToolCallPreferences();
 
-  const providerId = inferProviderId(provider.name);
-  const providerConfig = getProviderConfig(provider.name);
+  const providerId = provider.name;
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const currentOverride = providerOverrides[providerId];
   const hasOverride = currentOverride?.enabled;
-  const effectiveStrategy = hasOverride ? currentOverride.strategy : 'auto';
+  const basePreference = resolvePreference(providerId);
+  const effectiveStrategy = basePreference.scope === 'legacy' ? undefined : basePreference.strategy;
 
   useEffect(() => {
     if (open) {
+      void ensureReady();
       setBrowserMode(provider.preferences?.useBrowserRequest ?? false);
     }
-  }, [open, provider.preferences?.useBrowserRequest]);
+  }, [open, provider.preferences?.useBrowserRequest, providerId, ensureReady]);
 
-  const handleStrategyChange = (strategy: ToolCallStrategy) => {
-    if (strategy === 'auto') {
-      removeProviderOverride(providerId);
-    } else {
-      setProviderOverride(providerId, { strategy, enabled: true });
+  const handleStrategyChange = async (strategy?: ToolCallStrategy) => {
+    if (saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const ok = strategy
+        ? await setProviderOverride(providerId, { strategy, enabled: true })
+        : await removeProviderOverride(providerId);
+      setFailed(!ok);
+      console.debug('[ToolPreferences] save',{acknowledged:ok,scope:'provider'});
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -132,7 +283,7 @@ export function AdvancedSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px] max-h-[85dvh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Globe className="w-5 h-5 text-slate-500 dark:text-slate-400" />
@@ -192,21 +343,20 @@ export function AdvancedSettingsDialog({
                   <Wrench className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                   <h3 className="text-sm font-medium text-slate-800 dark:text-slate-100">{t('settings.advancedProvider.toolCallStrategy')}</h3>
                 </div>
-                <CapabilityBadge capability={providerConfig.defaultCapability} />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {providerConfig.note || t('settings.advancedProvider.defaultNote')
-                  .replace('{name}', provider.name)
-                  .replace('{strategy}', providerConfig.defaultCapability === 'native' ? t('settings.advancedProvider.defaultStrategyNative') : t('settings.advancedProvider.defaultStrategyPrompt'))}
-              </p>
+              <p className="text-xs text-muted-foreground">{t('settings.protocol.default')}</p>
+              {status==='error'&&<button onClick={()=>void ensureReady()}>{t('settings.protocol.readFailed')}</button>}
+              {failed&&<p role="alert">{t('settings.protocol.saveFailed')}</p>}
             </div>
 
             {/* 策略选择器 */}
             {prefsInitialized && (
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {STRATEGY_OPTIONS.map((option) => (
                   <button
                     key={option.value}
+                    disabled={saving}
+                    aria-pressed={effectiveStrategy === option.value}
                     onClick={() => handleStrategyChange(option.value)}
                     className={cn(
                       'flex flex-col items-center p-2 rounded-lg border text-center transition-all',
@@ -236,6 +386,7 @@ export function AdvancedSettingsDialog({
               </div>
             )}
 
+            {open&&prefsInitialized&&<ToolProtocolPreview key={providerId} provider={providerId} models={(provider.models??[]).map(model=>model.name)}/>}
             {/* 覆盖提示 */}
             {hasOverride && (
               <div className="flex items-center justify-between p-2 rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200/70 dark:border-sky-800/40">
@@ -244,7 +395,7 @@ export function AdvancedSettingsDialog({
                   <span>{t('settings.advancedProvider.overridden')}</span>
                 </div>
                 <button
-                  onClick={() => removeProviderOverride(providerId)}
+                  disabled={saving} onClick={() => void handleStrategyChange()}
                   className="flex items-center gap-1 text-xs text-sky-600 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-200"
                 >
                   <RotateCcw className="w-3 h-3" />

@@ -78,7 +78,9 @@ export class InjectionManager {
       // Even when no tooling is injected the contract still has to reach the
       // model, so the chat-only path renders the stable contract plus time.
       const { buildAgentContractBlock } = await import('@/lib/mcp/prompt/agentContract');
-      const blocks: PromptBlock[] = [buildAgentContractBlock()];
+      const { getRuntimePlatform } = await import('@/lib/utils/runtimePlatform');
+      const { platformContext } = await import('@/lib/mcp/prompt/platformContext');
+      const blocks: PromptBlock[] = [buildAgentContractBlock(platformContext(await getRuntimePlatform()))];
       try {
         const { buildTimeContextMessage, isTimeRelatedQuery } = await import('@/lib/prompts/TimeContext');
         const isTimeRelated = isTimeRelatedQuery(context.userContent);

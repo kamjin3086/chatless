@@ -21,11 +21,12 @@ import {
  * - ✅ 支持结构化事件输出（onEvent优先）
  */
 export class DeepSeekProvider extends BaseProvider {
+  readonly toolAdapter = 'deepseek' as const;
   private sseClient: SSEClient;
   private thinkingStrategy: ThinkingModeStrategy;
 
-  constructor(baseUrl: string, apiKey?: string) {
-    super('DeepSeek', baseUrl, apiKey);
+  constructor(baseUrl: string, apiKey?: string, instanceName = 'DeepSeek') {
+    super(instanceName, baseUrl, apiKey);
     this.sseClient = new SSEClient('DeepSeekProvider');
     // DeepSeek使用专门的Reasoning策略（新架构）
     this.thinkingStrategy = ThinkingStrategyFactory.createDeepSeekStrategy();
@@ -77,6 +78,8 @@ export class DeepSeekProvider extends BaseProvider {
       if (parallelToolCalls !== undefined) (body as any).parallel_tool_calls = parallelToolCalls;
     }
 
+    const wire = body as Record<string, unknown>;
+    cb.onToolWire?.(Array.isArray(wire.tools) ? wire.tools.length : 0, wire.tool_choice);
     // 准备请求头
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',

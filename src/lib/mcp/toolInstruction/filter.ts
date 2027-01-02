@@ -27,6 +27,7 @@ import {
   MIN_INCOMPLETE_PREFIX_LENGTH,
 } from './patterns';
 import { getDefaultPipeline } from './formats';
+import { ToolSpans } from '@/lib/llm/adapters/toolSpans';
 import { ToolCallDetector } from '../ToolCallDetector';
 import { containsTemplateTokens, stripTemplateTokens } from '@/lib/llm/chatTemplateTokens';
 
@@ -74,6 +75,13 @@ export function filterToolInstructions(
     return text;
   }
   
+  // Do not let the legacy history cleaner erase examples already classified
+  // as literal by the stream framer. This path never decodes or invokes tools.
+  if (!text.includes('__tool_call_card__') && /<use_mcp_tool>|<tool_call>|<function=|\[\[calling|<\|tool_call>|<｜DSML｜/.test(text)) {
+    const spans = new ToolSpans();
+    if (spans.push(text).every(span => span.kind === 'text') &&
+        spans.finish().every(span => span.kind === 'text')) return text;
+  }
   let result = text;
   const { mode, preserveNewlines = true } = options;
   

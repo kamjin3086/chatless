@@ -37,12 +37,14 @@
 import type { McpTool } from '@/lib/mcp/McpClient';
 
 export const SKILL_SERVER_NAME = 'skill';
+export const SKILL_CHANNEL_HINT =
+  'For skill__guide use <server_name>skill</server_name><tool_name>guide</tool_name> with arguments {"id":"the exact listed skill id"}. To search, use tool_name list with {"query":"keywords"}.';
 
 // ============ 列表和查询 ============
 
 export const SKILL_LIST_TOOL: McpTool = {
   name: 'list',
-  description: 'List the installed skills (names and ids only, no usage). Call skill__guide before using one.',
+  description: 'List the installed skills (names and ids only, no usage). Call skill__guide before using one unless the full guide is already supplied.',
   input_schema: {
     schema: {
       type: 'object',

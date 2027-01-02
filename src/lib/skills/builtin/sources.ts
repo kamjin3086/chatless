@@ -17,15 +17,10 @@ import androidFileWork from './android-file-work/SKILL.md?raw';
 import androidOrganizing from './android-organizing/SKILL.md?raw';
 import androidScripting from './android-scripting/SKILL.md?raw';
 
-/**
- * The phone's own operating knowledge, which used to ride in on every step of every
- * conversation as platform rules and tool descriptions (#269 step 4). It is a skill now: the
- * index line costs a fraction of what the always-on block used to, and the body is read by
- * the model when the job is actually a file job.
- *
- * English like every other model-facing prompt (`docs/prompt-language.md`); the interface
- * around it stays localized.
- */
+import desktopGit from './chatless-desktop-git/SKILL.md?raw';
+import desktopShell from './chatless-desktop-shell/SKILL.md?raw';
+
+/** Platform workflows are model-facing English. Only their UI labels are localized. */
 export const BUILTIN_SKILL_SOURCES: readonly BuiltinSkillSource[] = [
   {
     id: 'android-file-work',
@@ -41,5 +36,15 @@ export const BUILTIN_SKILL_SOURCES: readonly BuiltinSkillSource[] = [
     id: 'android-scripting',
     platforms: ['android'],
     markdown: androidScripting,
+  },
+  {
+    id: 'chatless-desktop-git',
+    platforms: ['windows', 'macos', 'linux'],
+    markdown: desktopGit,
+  },
+  {
+    id: 'chatless-desktop-shell',
+    platforms: ['windows', 'macos', 'linux'],
+    markdown: desktopShell,
   },
 ];

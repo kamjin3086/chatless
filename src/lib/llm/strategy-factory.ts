@@ -33,6 +33,7 @@ export function createProviderInstance(
     url: baseUrl || def.defaultUrl,
   }).requiresKey;
   class InlineMultiStrategyProvider extends BaseProvider {
+    readonly toolAdapter = 'multi' as const;
     constructor(displayName: string, base: string, key?: string | null) {
       super(displayName, base, key);
     }
@@ -68,16 +69,9 @@ export function createProviderInstance(
         }
       }
     }
-    private async getModelStrategy(model: string): Promise<'openai'|'openai-responses'|'openai-compatible'|'anthropic'|'gemini'|'deepseek'> {
-      try {
-        const { specializedStorage } = await import('@/lib/storage');
-        const override = await specializedStorage.models.getModelStrategy(this.name, model);
-        if (override && (['openai','openai-responses','openai-compatible','anthropic','gemini','deepseek'] as string[]).includes(override)) return override as any;
-        // 移除Provider默认策略的回退，因为聚合型提供商应该为每个模型单独设置策略
-        // const def = await specializedStorage.models.getProviderDefaultStrategy(this.name);
-        // if (def && (['openai','openai-responses','openai-compatible','anthropic','gemini','deepseek'] as string[]).includes(def)) return def as any;
-      } catch (_) {}
-      return 'openai-compatible';
+    private async getModelStrategy(model: string) {
+      const { multiDelegate } = await import('@/lib/llm/toolRoute');
+      return multiDelegate(this.name, model);
     }
     private async createDelegate(strategy: string) {
       const key = await this.getApiKey();
@@ -102,6 +96,7 @@ export function createProviderInstance(
       const strat = await this.getModelStrategy(model);
       const delegate = await this.createDelegate(strat);
       (delegate as any).baseUrl = this.baseUrl;
+      callbacks.assertToolRoute?.(delegate,model);
       return delegate.chatStream(model, messages, callbacks, options);
     }
   }
@@ -125,13 +120,13 @@ export function createProviderInstance(
           def.name
         ); (inst as any).requiresKey = requiresKey; return inst; }
     case 'anthropic':
-      { const inst = new AnthropicProvider(baseUrl || def.defaultUrl || 'https://api.anthropic.com/v1', apiKey || undefined); (inst as any).requiresKey = requiresKey; return inst; }
+      { const inst = new AnthropicProvider(baseUrl || def.defaultUrl || 'https://api.anthropic.com/v1', apiKey || undefined, def.name); (inst as any).requiresKey = requiresKey; return inst; }
     case 'gemini':
-      { const inst = new GoogleAIProvider(baseUrl || def.defaultUrl || 'https://generativelanguage.googleapis.com/v1beta', apiKey || undefined); (inst as any).requiresKey = requiresKey; return inst; }
+      { const inst = new GoogleAIProvider(baseUrl || def.defaultUrl || 'https://generativelanguage.googleapis.com/v1beta', apiKey || undefined, def.name); (inst as any).requiresKey = requiresKey; return inst; }
     case 'deepseek':
-      { const inst = new DeepSeekProvider(baseUrl || def.defaultUrl || 'https://api.deepseek.com', apiKey || undefined); (inst as any).requiresKey = requiresKey; return inst; }
+      { const inst = new DeepSeekProvider(baseUrl || def.defaultUrl || 'https://api.deepseek.com', apiKey || undefined, def.name); (inst as any).requiresKey = requiresKey; return inst; }
     case 'ollama':
-      { const inst = new OllamaProvider(baseUrl || 'http://localhost:11434'); (inst as any).requiresKey = requiresKey; return inst; }
+      { const inst = new OllamaProvider(baseUrl || 'http://localhost:11434', def.name); (inst as any).requiresKey = requiresKey; return inst; }
     case 'multi':
       { const inst = new InlineMultiStrategyProvider(def.name, baseUrl || def.defaultUrl || '', apiKey || undefined); (inst as any).requiresKey = requiresKey; return inst; }
     default:

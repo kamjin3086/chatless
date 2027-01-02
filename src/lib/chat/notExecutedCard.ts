@@ -11,13 +11,24 @@
  * timing rules: no store, no handler.
  */
 
+/**
+ * Stable first line of a not-executed card's stored message. The card parses it
+ * (see `parseNotExecutedError`) to show a localized non-execution summary with
+ * the raw text collapsed, instead of rendering the stored message verbatim.
+ */
+export const NOT_EXECUTED_MARKER = 'chatless:not-executed';
+
 export interface NotExecutedCardState {
   /** Best effort from the markup (`knowledge__search`); neutral when it names none. */
   server: string;
   tool: string;
+  /** The model's own text, kept verbatim for the collapsed protocol details. */
+  rawText: string;
   /**
-   * The row's message: `未执行` first, the model's own text, then the remedy. The
-   * card collapses this and shows the first line; expanding shows all of it.
+   * The stored message: the marker, then the raw text. No summary and no
+   * remedy here - the card localizes the summary at render time, so a card
+   * stored in one locale reads correctly in another and never advises a
+   * protocol the caller may already have requested.
    */
   errorMessage: string;
 }
@@ -28,8 +39,7 @@ export function notExecutedCardState(rawText: string): NotExecutedCardState {
   return {
     server: named ? named[1] : '未知服务',
     tool: named ? named[2] : '工具调用',
-    errorMessage:
-      `未执行：模型把工具调用写成了文字，应用没有执行。\n\n${text}\n\n` +
-      '开启该服务的「原生API」，或换一个支持工具调用的模型。',
+    rawText: text,
+    errorMessage: `${NOT_EXECUTED_MARKER}\n\n${text}`,
   };
 }

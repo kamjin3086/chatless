@@ -49,6 +49,7 @@ export function useAndroidPhotoDraft(
   handoff: AndroidPhotoDraftHandoff | undefined,
   restoreText: (text: string) => void,
   clearText: (id: string) => void,
+  hasOtherAttachment = false,
 ) {
   const [draft, setDraft] = useState<{
     conversationId: string | null;
@@ -65,7 +66,7 @@ export function useAndroidPhotoDraft(
   } | null>(null);
   const [acquiring, setAcquiring] = useState(false);
   const [sending, setSending] = useState(false);
-  const pending = useRef(false);
+  const pending = useRef<object | null>(null);
   const readHandoff = useCallback(
     () => handoff?.read(conversationId) ?? null,
     [handoff, conversationId],
@@ -75,10 +76,7 @@ export function useAndroidPhotoDraft(
     readHandoff,
     noHandoffSnapshot,
   );
-  const photo =
-    draft?.conversationId === conversationId
-      ? draft.photo
-      : (incoming?.photo ?? null);
+  const photo = draft?.conversationId === conversationId ? draft.photo : null;
   const textRevision = useMemo(() => ({}), [conversationId, text]);
   const snapshot = photo ? { photo, textRevision } : null;
   const checked =
@@ -87,47 +85,30 @@ export function useAndroidPhotoDraft(
       : null;
   const recipient = photo ? (checked?.recipient ?? null) : null;
   const current = useRef({ conversationId, snapshot, recipient, text });
-  const initialRevision = useRef(textRevision);
   useLayoutEffect(() => {
-    if (current.current.conversationId !== conversationId) {
-      initialRevision.current = textRevision;
-    }
     current.current = { conversationId, snapshot, recipient, text };
   });
 
-  const adopted = useRef<{
-    submission: object;
-    revision: object | null;
-    restoring: boolean;
-  } | null>(null);
-  useEffect(() => {
-    if (!handoff || !incoming || photo !== incoming.photo) {
-      adopted.current = null;
+  useLayoutEffect(() => {
+    if (!handoff || !incoming || handoff.read(conversationId) !== incoming)
       return;
-    }
-    if (adopted.current?.submission !== incoming.submission) {
-      // The newly mounted composer may already have been edited by the time creation resolves.
-      const untouched =
-        handoff.claim(incoming) &&
-        !text &&
-        initialRevision.current === textRevision;
-      const restoring =
-        untouched && Boolean(incoming.text) && !incoming.accepted;
-      adopted.current = {
-        submission: incoming.submission,
-        revision: untouched && !restoring ? textRevision : null,
-        restoring,
-      };
-      if (restoring) restoreText(incoming.text);
-    } else if (adopted.current.restoring && text) {
-      adopted.current.restoring = false;
-      if (text === incoming.text) adopted.current.revision = textRevision;
-    }
-    if (incoming.accepted && adopted.current.revision === textRevision) {
-      handoff.remove(incoming);
-      clearText(incoming.conversationId);
-    }
-  }, [clearText, handoff, incoming, photo, restoreText, text, textRevision]);
+    handoff.remove(incoming);
+    // A replacement draft belongs to the user, not the failed request.
+    if (photo || text || hasOtherAttachment || acquiring) return;
+    setDraft({ conversationId, photo: incoming.photo });
+    if (incoming.text) restoreText(incoming.text);
+    if (incoming.feedback)
+      setFeedback({ conversationId, message: incoming.feedback });
+  }, [
+    handoff,
+    incoming,
+    conversationId,
+    photo,
+    text,
+    hasOtherAttachment,
+    acquiring,
+    restoreText,
+  ]);
 
   useEffect(() => {
     if (!photo || !providerName || !modelId) return;
@@ -151,20 +132,19 @@ export function useAndroidPhotoDraft(
 
   async function acquire(source: AndroidPhotoSource) {
     if (pending.current) return;
-    pending.current = true;
+    pending.current = {};
     setAcquiring(true);
     setFeedback(null);
     try {
       const result = await acquireAndroidPhoto(source);
       if (current.current.conversationId !== conversationId) return;
       if (result.status === 'selected') {
-        if (incoming) handoff?.remove(incoming);
         setDraft({ conversationId, photo: result.photo });
       } else if (result.status !== 'cancelled') {
         setFeedback({ conversationId, message: result.status });
       }
     } finally {
-      pending.current = false;
+      pending.current = null;
       setAcquiring(false);
     }
   }
@@ -179,13 +159,18 @@ export function useAndroidPhotoDraft(
   ) {
     if (
       pending.current ||
-      incoming?.sending ||
       !recipient ||
       current.current.recipient !== recipient ||
       !shouldClearPhotoDraft(current.current.snapshot, submitted)
     )
       return;
-    pending.current = true;
+    const token = {};
+    pending.current = token;
+    const release = () => {
+      if (pending.current !== token) return;
+      pending.current = null;
+      setSending(false);
+    };
     setSending(true);
     setFeedback(null);
     try {
@@ -195,19 +180,21 @@ export function useAndroidPhotoDraft(
         content,
         send,
         readCurrent: () => current.current,
-        handoff: conversationId === null ? handoff : undefined,
+        handoff,
         acknowledge: (id) => {
-          if (incoming) handoff?.remove(incoming);
-          setDraft(null);
-          clearText(id);
+          setDraft((previous) =>
+            previous?.photo === submitted.photo ? null : previous,
+          );
+          if (shouldClearPhotoDraft(current.current.snapshot, submitted))
+            clearText(id);
+          release();
         },
       });
       if (rejection && current.current.snapshot?.photo === submitted.photo) {
         setFeedback({ conversationId, message: rejection });
       }
     } finally {
-      pending.current = false;
-      setSending(false);
+      release();
     }
   }
 
@@ -215,18 +202,15 @@ export function useAndroidPhotoDraft(
     snapshot,
     recipient,
     acquiring,
-    sending: sending || Boolean(incoming?.sending),
+    sending,
     acquire,
     submit,
     remove: () => {
-      if (incoming) handoff?.remove(incoming);
       setDraft(null);
       setFeedback(null);
     },
     feedback:
-      feedback?.conversationId === conversationId
-        ? feedback.message
-        : (incoming?.feedback ?? null),
+      feedback?.conversationId === conversationId ? feedback.message : null,
     support: checked?.recipient
       ? 'supported'
       : checked || !modelId || !providerName

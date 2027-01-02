@@ -14,6 +14,20 @@ const def = (over: Record<string, unknown> = {}) =>
   }) as any;
 
 describe('the key requirement travels with the provider', () => {
+  it.each([
+    'openai',
+    'openai-compatible',
+    'deepseek',
+    'anthropic',
+    'gemini',
+    'ollama',
+    'openai-responses',
+    'multi',
+  ])('keeps instance identity independent from %s', (strategy) => {
+    const created = createProviderInstance(def({ strategy }), LAN, null);
+    expect(created.name).toBe('LAN Gateway');
+    expect(created.toolAdapter).toBe(strategy);
+  });
   it('reads a private-network address as needing no key', () => {
     expect((createProviderInstance(def(), LAN, null) as any).requiresKey).toBe(
       false,

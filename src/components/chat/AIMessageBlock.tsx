@@ -353,10 +353,16 @@ export function AIMessageBlock({
       }
       if (group.seg?.type === 'think') {
         const d = Number(group.seg.duration);
-        if (Number.isFinite(d) && d > 0) thinkSeconds += Math.round(d);
+        // Floor per segment, matching ThinkingBar's formatDuration, so the
+        // summary never shows a duration its bars would not.
+        if (Number.isFinite(d) && d > 0) thinkSeconds += Math.floor(d);
         hidden.add(gIdx);
       }
     });
+    // A lone think segment with no tools is the whole process: render its
+    // single expandable ThinkingBar directly instead of wrapping it in a
+    // summary row that would duplicate the same duration.
+    if (tools === 0 && hidden.size === 1) hidden.clear();
     return { hidden, tools, failures, thinkSeconds };
   }, [groupedSegments]);
 

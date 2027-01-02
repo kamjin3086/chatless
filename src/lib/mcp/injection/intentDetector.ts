@@ -16,6 +16,8 @@
 
 import type { InjectionSignals, InjectionDecision } from './types';
 import { useWebSearchStore } from '@/store/webSearchStore';
+import { useNetworkPreferences } from '@/store/networkPreferences';
+import { webSearchForChat } from '@/lib/websearch/availability';
 
 /**
  * @mention 正则表达式
@@ -41,7 +43,7 @@ const TIME_RELATED_PATTERNS = [
 /**
  * 检测用户消息中的意图信号
  */
-export function detectIntentSignals(content: string, _conversationId?: string): InjectionSignals {
+export function detectIntentSignals(content: string, conversationId?: string): InjectionSignals {
   // 1. 检测显式 @mention
   const mentionedServers: string[] = [];
   const mentionMatches = content.matchAll(MENTION_PATTERN);
@@ -52,14 +54,11 @@ export function detectIntentSignals(content: string, _conversationId?: string): 
     }
   }
   
-  // 2. 检测网络搜索开关
-  let webSearchEnabled = false;
-  try {
-    webSearchEnabled = !!useWebSearchStore.getState().isWebSearchEnabled;
-  } catch {
-    // 忽略错误
-  }
-  
+  // Policy is checked again immediately before search or fetch, even for cached results.
+  const { enabled: webSearchEnabled, mode: webSearchMode } = webSearchForChat(
+    useWebSearchStore.getState(), useNetworkPreferences.getState(), conversationId,
+  );
+
   // 3. 检测工具关键词
   const hasToolKeywords = TOOL_KEYWORDS_PATTERN.test(content);
   
@@ -70,6 +69,7 @@ export function detectIntentSignals(content: string, _conversationId?: string): 
     hasExplicitMention: mentionedServers.length > 0,
     mentionedServers,
     webSearchEnabled,
+    webSearchMode,
     hasToolKeywords,
     hasPreviousToolUse: false, // 由调用方设置
     isTimeRelated

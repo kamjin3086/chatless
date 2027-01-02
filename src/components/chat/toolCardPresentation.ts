@@ -1,4 +1,5 @@
 import { dictionaries, translate } from '@/i18n';
+import { NOT_EXECUTED_MARKER } from '@/lib/chat/notExecutedCard';
 import type { Locale, TranslationKey } from '@/i18n/types';
 import { getExtensionRegistry } from '@/lib/extensions/assembly';
 import type { ExtensionToolPresentation } from '@/lib/extensions/contracts';
@@ -630,6 +631,34 @@ export function presentToolCard(locale: Locale, params: {
   };
 }
 
+
+/**
+ * Reads a not-executed card's stored message back into its raw text.
+ *
+ * New cards carry `NOT_EXECUTED_MARKER`; historical cards carry the pre-marker
+ * Chinese wording plus a trailing remedy, which is dropped here - the card
+ * renders a localized summary (chat.toolUnreadable) instead, so old cards
+ * stop advising a protocol switch and the raw text stays collapsed behind
+ * chat.protocolDetails. Ordinary errors return `null`.
+ */
+export function parseNotExecutedError(
+  errorMessage: string | undefined | null,
+): { rawText: string } | null {
+  const message = String(errorMessage || '');
+  if (message.startsWith(NOT_EXECUTED_MARKER)) {
+    return { rawText: message.slice(NOT_EXECUTED_MARKER.length).replace(/^\n+/, '').trim() };
+  }
+  const legacyPrefix = '未执行：模型把工具调用写成了文字，应用没有执行。';
+  if (!message.startsWith(legacyPrefix)) return null;
+  const paragraphs = message.slice(legacyPrefix.length).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (paragraphs.length === 0) return { rawText: '' };
+  // The remedy was always the last paragraph; drop it so it cannot resurface.
+  const last = paragraphs[paragraphs.length - 1];
+  if (paragraphs.length > 1 && (last.includes('原生API') || last.includes('换一个支持工具调用的模型'))) {
+    paragraphs.pop();
+  }
+  return { rawText: paragraphs.join('\n\n') };
+}
 
 /**
  * The localized duration for a tool row, such as `1.2s`.

@@ -190,17 +190,83 @@ describe('attachment sheet on Android', () => {
     expect(html).toContain(zh('androidDirectory.forget'));
   });
 
-  it('carries both privacy sentences and 48px rows in the sheet', () => {
+  it('carries both privacy sentences and 44px rows in the sheet', () => {
     const actions = render(AndroidAttachmentActions, {
       selections: selections(),
       onCapturePhoto: noop,
       onPickPhoto: noop,
       onAction: (action: () => void) => action(),
     });
-    expect(actions).toContain('min-h-12');
+    expect(actions).toContain('min-h-11');
     const disclosures = render(AndroidAttachmentDisclosures, {});
     expect(disclosures).toContain(zh('androidPhotos.disclosure'));
     expect(disclosures).toContain(zh('androidDirectory.disclosure'));
+  });
+});
+
+describe('compact sheet layout', () => {
+  function actions(overrides: Partial<AndroidAttachmentSelections> = {}) {
+    return render(AndroidAttachmentActions, {
+      selections: selections(overrides),
+      onCapturePhoto: noop,
+      onPickPhoto: noop,
+      onAction: (action: () => void) => action(),
+    });
+  }
+
+  it('puts the three photo actions side by side on 44px targets', () => {
+    const html = actions();
+    expect(html).toContain('grid grid-cols-3');
+    for (const key of [
+      'androidPhoto.capture',
+      'androidPhoto.pick',
+      'androidPhotos.batchPick',
+    ] as const) {
+      expect(buttonContaining(html, zh(key))).toContain('min-h-11');
+    }
+    expect(html).not.toContain('min-h-12');
+  });
+
+  it('keeps folder and forget rows on 44px wrapping targets', () => {
+    const html = actions({
+      photoBatch: { count: 2, working: false, failed: false },
+      directory: {
+        folderName: 'Camera',
+        working: false,
+        failed: false,
+        revoked: false,
+      },
+    });
+    expect(buttonContaining(html, zh('androidDirectory.choose'))).toContain(
+      'min-h-11',
+    );
+    expect(buttonContaining(html, zh('androidPhotos.forget'))).toContain(
+      'min-h-11',
+    );
+  });
+
+  it('shows the privacy summary in a native disclosure holding both full notes', () => {
+    const html = render(AndroidAttachmentDisclosures, {});
+    expect(html).toContain('<details');
+    expect(html).toContain('<summary');
+    expect(html).toContain(zh('androidAttachments.privacySummary'));
+    expect(html).toContain('min-h-11');
+    expect(html).toContain(zh('androidPhotos.disclosure'));
+    expect(html).toContain(zh('androidDirectory.disclosure'));
+  });
+
+  it('wraps authorized-folder controls instead of overflowing', () => {
+    const html = actions({
+      roots: [
+        {
+          uri: 'content://root',
+          name: 'Documents',
+          writable: false,
+          agentEnabled: true,
+        },
+      ],
+    });
+    expect(html).toContain('flex-wrap');
   });
 });
 
@@ -369,12 +435,13 @@ describe('the Android attachment sheet as one surface', () => {
     expect(html).not.toContain('知识库');
   });
 
-  it('gives every row 48dp and a divider between rows', () => {
+  it('gives every row 44px and puts the photo actions side by side', () => {
     const html = renderSheet();
     const rows = html.match(/<button/gu) ?? [];
     expect(rows).toHaveLength(5);
-    expect(html.match(/min-h-12/gu) ?? []).toHaveLength(rows.length);
-    expect(scrollArea(html)).toContain('divide-y');
+    // One extra min-h-11: the privacy disclosure summary.
+    expect(html.match(/min-h-11/gu) ?? []).toHaveLength(rows.length + 1);
+    expect(scrollArea(html)).toContain('grid-cols-3');
   });
 
   it('adds separated forget rows once a batch and a folder are picked', () => {
@@ -389,7 +456,8 @@ describe('the Android attachment sheet as one surface', () => {
     });
     const rows = html.match(/<button/gu) ?? [];
     expect(rows).toHaveLength(7);
-    expect(html.match(/min-h-12/gu) ?? []).toHaveLength(rows.length);
+    // One extra min-h-11: the privacy disclosure summary.
+    expect(html.match(/min-h-11/gu) ?? []).toHaveLength(rows.length + 1);
     expect(scrollArea(html)).toContain(zh('androidPhotos.forget'));
     expect(scrollArea(html)).toContain(zh('androidDirectory.forget'));
   });

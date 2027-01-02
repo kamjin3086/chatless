@@ -7,8 +7,8 @@
 
 ## 一句话
 
-Skills 是用户装在本机的 `SKILL.md` 资产。运行期只有一条接线：把这些资产的**索引**注入模型
-上下文，再用一组 `skill__*` 工具让模型自己去读。**没有第二个执行引擎**——技能不产生自己的
+Skills 是内置或用户安装的 `SKILL.md` 资产。模型通过索引和 `skill__*` 工具按需读取；
+只有随应用打包的内置指南可以由组装器直接提供。**没有第二个执行引擎**——技能不产生自己的
 运行、审批、事件或预算，全部复用 Agent Loop 与 ToolPolicy（
 [ADR-0001](adr/0001-tool-policy-is-pure-pipeline-owns-side-effects.md)、
 [ADR-0003](adr/0003-one-tool-risk-table-two-predicates.md)、
@@ -48,15 +48,35 @@ Skills 是用户装在本机的 `SKILL.md` 资产。运行期只有一条接线�
    里"，`skill__list_resources` / `skill__edit_resource` 说它没有自己的文件（正文由
    `skill__guide` 读）。界面上是一条只读说明加"内置"标记，不是灰掉的开关。
 3. **同名时内置赢**。被盖住的安装技能仍在磁盘上，但那个 id 在别处也指向内置记录，所以列表里
-   只留一条并打一行 warning；把名字占住是为了让模型在每台设备上读到同一份知识。
+   只留一条并打一行 warning。新安装在所有平台保留清单里的 id；但如果旧技能只和其他平台的
+   内置项同名，完成本机清单加载后仍可正常启停、卸载，显示的也是用户自己的名称和描述。
+4. **内置项不同步**。列表、单条查询和存在性检查都排除本机内置记录；同 id 的旧删除标记
+   保留但不发送。持久化时保留内置来源，避免重启后磁盘清单尚未加载就把它当成用户记录。
 
-清单里今天有三条，都只适用于 Android：`android-file-work`（附加的文件夹怎么读、怎么数、怎么写）、
+清单里有五条。Windows、macOS 和 Linux 共用两条：
+`chatless-desktop-git`（检查仓库、提交、认证和 PR）与 `chatless-desktop-shell`（解释器、引号和后台进程）。
+未知平台不加载这五条，用户安装的技能仍按原有规则提供。Android 有三条：`android-file-work`（附加的文件夹怎么读、怎么数、怎么写）、
 `android-organizing`（手机上下载的那堆东西怎么整理）和 `android-scripting`（`script__run`
 的计算、文件与可选网络宿主 API）。它们顶替的是原来每一轮都要注入的 Android 说明块——常驻部分从
 约 2400 字降到约 800 字，数字钉在
 `src/lib/android/__tests__/androidGuidanceBudget.test.ts`。正文用 `?raw` 打进 bundle：
 vitest 原生认这个后缀，webpack 靠 `next.config.ts` 里那条 `.md → asset/source` 规则，规则没了技能
 就悄悄解析不出内容。索引那一行是常驻成本，预算由 `builtinSkills.test.ts` 对着真实清单盯着。
+
+`src/lib/mcp/prompt/platformContext.ts` 按设备提供身份、执行限制和操作前就要知道的事实，
+例如 Windows 的解释器选择、桌面命令没有标准输入、手机的文件夹授权。共享组装器不维护 Git 或 Shell 教程。
+`src/lib/skills/builtin/guidance.ts` 把同一份可用索引与打包清单、平台和本轮工具交叉检查。
+Android 文件和脚本工具可用时，指南开头作为常驻摘要。用户点名或当前消息明确要求操作时，
+对应全文替换摘要；桌面端常驻的是平台约束，只按需补充 Git 和 Shell 指南。文字匹配不加载工具，
+也不会授权或执行。计划模式不额外提供这些操作指南。只读索引和手动读取途径仍然保留。
+
+脚本返回结构化 SYNTAX 或 RUNTIME 等已知失败时，下一步可补充尚未提供的完整指南。
+只用工具身份和错误码选择打包内容，不把异常文本、用户代码或外部返回值写进系统提示。
+这不增加重试次数，也不重放操作。列表与摘要各自计量，旧的 Android 固定说明预算不代表整个请求。
+列表过长时仍保留内置技能入口和用户技能搜索；
+索引读取失败或工具禁用时不提示调用不可用的指南。平台说明不能代替工具注册、授权和审批。
+桌面卡片与详情共用本地化文案，搜索同时匹配界面文案和原始元数据，不翻译模型索引。
+[平台组合测试](acceptance/desktop-skills.audit.test.ts)覆盖三种调用模式；请求长度只作观察，不决定功能取舍。
 
 给内置技能写 `SKILL.md` 有两个坑：解析器只认 YAML 块列表，`tags: [a, b]` 会被静悄悄丢掉；
 正文按 `docs/prompt-language.md` 用英文写，因为它读给模型，不是读给用户。

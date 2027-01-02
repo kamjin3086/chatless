@@ -45,6 +45,8 @@ export interface InjectionSignals {
   mentionedServers: string[];
   /** 是否启用网络搜索 */
   webSearchEnabled: boolean;
+  /** Effectively available web search mode; undefined when disabled, offline or unconfigured. */
+  webSearchMode?: 'smart' | 'prefer';
   /** 是否包含工具相关关键词 */
   hasToolKeywords: boolean;
   /** 是否有会话中的工具调用历史 */
@@ -64,6 +66,7 @@ export interface InjectionContext {
   /** 当前阶段 */
   phase: InjectionPhase;
   /** 强制注入工具（用于用户显式开启 Agent/Tools 模式） */
+  protocol?: import('../agentLoop/resolveAgentToolCapability').ProtocolDecision;
   forceInject?: boolean;
   /** 原始用户问题（追问阶段使用） */
   originalQuestion?: string;
@@ -106,6 +109,7 @@ export interface NativeToolDefinition {
 export interface InjectionResult {
   /** Prompt blocks; the agent envelope merges them into one system message. */
   systemMessages: PromptBlock[];
+  builtinGuides?: ReadonlyMap<string, PromptBlock>;
   /** 启用的服务器列表 */
   enabledServers: string[];
   /** 是否注入了工具信息 */

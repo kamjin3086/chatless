@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  parseNotExecutedError,
   presentToolCard,
   previewCommand,
   previewResult,
@@ -549,5 +550,30 @@ describe('Android tool cards', () => {
     });
     expect(card.titleLine).not.toContain('filesystem');
     expect(card.titleLine).not.toBe('读取附加文件夹');
+  });
+});
+
+describe('parseNotExecutedError', () => {
+  it('recovers the raw text from a new marked message', async () => {
+    const { notExecutedCardState } = await import('@/lib/chat/notExecutedCard');
+    const raw = '[[calling knowledge__search with query: 卡布奇诺]]';
+    expect(
+      parseNotExecutedError(notExecutedCardState(raw).errorMessage),
+    ).toEqual({ rawText: raw });
+  });
+
+  it('recovers the raw text from a historical message and drops its remedy', () => {
+    const message =
+      '未执行：模型把工具调用写成了文字，应用没有执行。\n\n[[calling knowledge__search]]\n\n' +
+      '开启该服务的「原生API」，或换一个支持工具调用的模型。';
+    expect(parseNotExecutedError(message)).toEqual({
+      rawText: '[[calling knowledge__search]]',
+    });
+  });
+
+  it('treats an ordinary error as an ordinary error', () => {
+    expect(parseNotExecutedError('request failed: timed out')).toBeNull();
+    expect(parseNotExecutedError(undefined)).toBeNull();
+    expect(parseNotExecutedError('')).toBeNull();
   });
 });

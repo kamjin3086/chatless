@@ -11,10 +11,13 @@ import { useAuthorizationStore } from '@/store/authorizationStore';
 
 import type { AgentLoopCancelParams, AgentLoopRunParams, RunInput } from './types';
 import { captureRunDraft } from './runDraft';
+import { projectRecoveryHistory } from './recoveryProjection';
+import { answerOnlyMessages, StepOutput } from './answerRecovery';
 import { getRunSettings } from './runSettings';
 import { clearRunProgress, isRetryableDisconnect, setRunPause, takeCompactRequest, waitForRetry } from './runProgress';
 import { AgentRunControlPlane } from './AgentRunControlPlane';
 import { AgentRunEventStore } from './AgentRunEventStore';
+import { failureGuide } from '@/lib/skills/builtin/guidance';
 import { buildAgentPromptEnvelope } from './buildAgentPromptEnvelope';
 import { logPromptComposition } from '@/lib/mcp/prompt/compositionLog';
 import { resolveAgentToolCapability } from './resolveAgentToolCapability';
@@ -233,7 +236,9 @@ export class AgentLoopRunner {
       const { buildMcpSystemInjections } = await import('@/lib/mcp/promptInjector');
       // Interface language and plan-only are prompt inputs, not run events: the
       // contract stays stable for the conversation while the mode is a turn block.
+      const capability = await resolveAgentToolCapability(provider, model, baseOptions);
       const promptOptions = {
+        protocol: capability,
         forceInject: true,
         locale: (await import('@/store/localeStore')).useLocaleStore.getState().locale,
         planOnly,
@@ -242,9 +247,12 @@ export class AgentLoopRunner {
       const injection = await buildMcpSystemInjections(originalUserContent || '', conversationId, provider, model, promptOptions);
       const envelope = buildAgentPromptEnvelope(injection);
       logPromptComposition(conversationId, envelope);
-      const capability = resolveAgentToolCapability(provider, model);
+
       // The current turn is always a durable run event. Remove its duplicate
       // from the caller-built history before projecting the event log.
+      let activeImage = !!(initialInput.images?.length || params.androidPhotoRecipient ||
+        (currentUserAlreadyInHistory && lastMessage.images?.length) ||
+        continuedEvents?.some(event => (event.type === 'user_message' || event.type === 'queued_user_input') && event.images?.length));
       const historyBeforeCurrentInput = currentUserAlreadyInHistory ? baseHistory.slice(0, -1) : baseHistory;
       // The composer is the only source of system text, so nothing has to be
       // de-duplicated from the caller-built history any more.
@@ -255,7 +263,7 @@ export class AgentLoopRunner {
       // Runtime-only options must not leak into provider request bodies.
       delete toolOptions.contextWindowTokens;
       delete toolOptions.planOnly;
-      if (!regenerate && capability.useNativeTools && injection.useNativeTools && envelope.tools.length > 0) {
+      if (!regenerate && capability.useNativeTools && envelope.tools.length > 0) {
         toolOptions.tools = envelope.tools.map((t) => ({
           name: t.name,
           description: t.description,
@@ -388,10 +396,20 @@ export class AgentLoopRunner {
           throw continuationError(error);
         }
       }
-      const refreshNativeToolOptions = async () => {
-        if (regenerate || !capability.useNativeTools) return;
+      const readGuides = new Set<string>();
+      const supplements = new Map<string, NonNullable<typeof injection.systemMessages>[number]>();
+      let catalog = injection.nativeTools;
+      const refreshToolCatalog = async () => {
+        if (regenerate || capability.track === 'disabled') return;
         const refreshed = await buildMcpSystemInjections(originalUserContent || '', conversationId, provider, model, promptOptions);
-        if (!refreshed.useNativeTools || !Array.isArray(refreshed.nativeTools)) return;
+        catalog = refreshed.nativeTools;
+        if (!capability.useNativeTools) return;
+        if (!refreshed.nativeTools?.length) {
+          delete toolOptions.tools;
+          toolOptions.toolChoice = 'none';
+          toolOptions.__useNativeTools = false;
+          return;
+        }
         toolOptions.tools = refreshed.nativeTools.map((t) => ({
           name: t.name,
           description: t.description,
@@ -406,6 +424,8 @@ export class AgentLoopRunner {
       const retryLimit = settings.retryEnabled ? settings.maxRetries : 0;
       let retries = 0;
       let toolRounds = 0;
+      let projected: LlmMessage[] | null = null;
+      let recovery: 'available' | 'pending' | 'used' = 'available';
       let round = 0;
       let knowledgeToolCalls = 0;
 
@@ -433,11 +453,14 @@ export class AgentLoopRunner {
         // This preserves native tool-call ordering.
         const queued = steeringInputs.get(assistantMessageId)?.splice(0) || [];
         for (const input of queued) {
+          activeImage ||= !!input.images?.length;
           await controlPlane.record({ type: 'user_message', inputId: input.inputId, content: input.text,
             images: input.images, attachmentDocumentIds: input.attachmentDocumentIds });
         }
         // After the last batch, still allow a final answer. Providers may ignore
         // toolChoice, so the commit boundary below enforces the same limit.
+        const recovering: boolean = recovery === 'pending' && queued.length === 0;
+        if (recovery === 'pending') recovery = 'used';
         const answerOnly = toolRounds >= settings.maxToolRounds;
         if (answerOnly) {
           delete toolOptions.tools;
@@ -450,8 +473,11 @@ export class AgentLoopRunner {
         await ensureAssistantLoading(assistantMessageId);
 
         let catalogChanged = false;
-        const messages = await controlPlane.assembleRoundMessages({
-          prefixMessages: envelope.prefixMessages,
+        // Reuse the checked snapshot: a second assembly could reintroduce media or compact history.
+        const messages: LlmMessage[] = recovering && projected ? projected : await controlPlane.assembleRoundMessages({
+          prefixMessages: !answerOnly && supplements.size ? buildAgentPromptEnvelope({
+            ...injection, systemMessages: [...injection.systemMessages.filter(block => !supplements.has(block.id)), ...supplements.values()],
+          }).prefixMessages : envelope.prefixMessages,
           baseHistory: conversationHistory,
           // Tool files of the history turns, aligned with conversationHistory;
           // compaction consumes only its covered prefix.
@@ -464,7 +490,7 @@ export class AgentLoopRunner {
           model,
           contextWindowTokens: typeof baseOptions.contextWindowTokens === 'number' ? baseOptions.contextWindowTokens : undefined,
           reserveOutputTokens: typeof baseOptions.maxTokens === 'number' ? baseOptions.maxTokens : undefined,
-          tools: toolOptions.tools,
+          tools: recovering ? undefined : toolOptions.tools,
         }, {
           signal: ctrl.signal,
           autoCompact: settings.autoCompact,
@@ -481,7 +507,10 @@ export class AgentLoopRunner {
         // Providers may deliver events before the response is complete. Collect
         // requests here; no tool side effect is permitted inside a stream callback.
         const requests = new Map<string, Parameters<OnToolCall>[0]>();
+        const callsAllowed = !regenerate && !recovering && !answerOnly && capability.track !== 'disabled' &&
+          (capability.track !== 'native' || !!toolOptions.tools?.length);
         const onToolCall: OnToolCall = (req) => {
+          if (!callsAllowed) return;
           const key = req.callId || req.cardId || req.lockKey;
           if (!requests.has(key)) requests.set(key, req);
         };
@@ -502,7 +531,26 @@ export class AgentLoopRunner {
           skipEmptyBubbleRollback: true,
         });
 
+        const output = new StepOutput();
         const callbacks = orchestrator.createCallbacks();
+        callbacks.assertToolRoute = capability.assertRoute;
+        let nativeDeltas = 0;
+        callbacks.onNativeDelta = () => { nativeDeltas++; };
+        callbacks.onToolWire = (count, choice) => {
+          const expected = callsAllowed && capability.useNativeTools ? toolOptions.tools?.length ?? 0 : 0;
+          const noop = !expected && count === 1 && choice === 'none';
+          const serialized = noop ? 0 : count;
+          console.debug('[AgentLoopRunner] tool wire', { round, adapter: capability.adapter,
+            requested: capability.requested, scope: capability.scope, track: capability.track, reason: capability.reason,
+            verification: capability.verification, preferencesReady:true, eligible:catalog?.length ?? 0, serialized, noop,
+            choice: choice === 'auto' || choice === 'none' ? choice : 'other' });
+          if (serialized !== expected || (expected && choice !== 'auto')) throw new Error('Tool schema mismatch before transport');
+        };
+        callbacks.onProviderContent = length => output.noteProviderContent(length);
+        callbacks.onFinishReason = reason => {
+          output.noteFinish(reason);
+          console.debug('[AgentLoopRunner] native stream', {round,nativeDeltas});
+        };
         let callbackQueue = Promise.resolve();
         let acceptingEvents = true;
         let resolveStream!: () => void;
@@ -530,9 +578,16 @@ export class AgentLoopRunner {
         // already consumes. Native and disabled runs pass through untouched, so a
         // call echoed in prose cannot execute twice (#164).
         const promptToolTrack = createPromptToolTrack({
-          track: capability.track,
+          // Detect even textual calls on the closing pass, but never forward
+          // them to the UI, coordinator or tool pipeline.
+          catalog,
+          onDuplicate: () => output.noteDuplicate(),
+          acceptsFinish: () => output.acceptsCalls(),
+          track: recovering || answerOnly ? 'prompt' : capability.track,
           allowTextCalls: !regenerate,
           dispatch: async (event) => {
+            output.parsed(event);
+            if (event.type === 'tool_call' && !callsAllowed) return;
             hooks?.onStreamEvent?.(event, { assistantMessageId, conversationId, round });
             await originalOnEvent?.(event);
           },
@@ -541,6 +596,7 @@ export class AgentLoopRunner {
           if (!acceptingEvents) return;
           callbackQueue = callbackQueue.then(async () => {
             if (ctrl.signal.aborted) return;
+            output.receive(event);
             await promptToolTrack.onEvent(event);
           }).catch((error) => {
             streamFailed = true;
@@ -580,7 +636,13 @@ export class AgentLoopRunner {
             try {
               await modelRequestScheduler.schedule(endpointKey, { signal: ctrl.signal }, async () => {
                 if (ctrl.signal.aborted) return;
-                void streamChat(provider, model, messages, callbacks, { ...toolOptions, __requestId: requestId, __schedulerLease: true }, params.androidPhotoRecipient).catch((error) => {
+                const options: Record<string, unknown> = { ...toolOptions, __requestId: requestId, __schedulerLease: true };
+                if (recovering) {
+                  delete options.tools;
+                  options.toolChoice = 'none';
+                  options.__useNativeTools = false;
+                }
+                void streamChat(provider, model, recovering ? answerOnlyMessages(messages) : messages, callbacks, options, params.androidPhotoRecipient).catch((error) => {
                   callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
                 });
                 await streamDone;
@@ -607,7 +669,7 @@ export class AgentLoopRunner {
         // whether to recover. Terminal hooks persist errors and must not run
         // on attempts we are about to discard.
         if (transportError) {
-          if (retries < retryLimit && isRetryableDisconnect(transportError)) {
+          if (!recovering && retries < retryLimit && isRetryableDisconnect(transportError)) {
             await retry();
             continue;
           }
@@ -616,8 +678,16 @@ export class AgentLoopRunner {
           try { originalOnError?.(transportError); } catch { /* best effort */ }
           break;
         }
-        const content = orchestrator.getContext().content;
-        if (answerOnly && (requests.size > 0 || !content?.trim())) {
+        const content = orchestrator.getContext().content || '';
+        const result = output.inspect(content, round, recovering, requests.size);
+        if (recovering && (requests.size || result.hasCall || !result.hasAnswer)) {
+          await restoreDraft();
+          emptyModelOutput = true;
+          await controlPlane.record({ type: 'context_change', kind: 'other',
+            content: `agent_run_empty_output: step=${round} recovery=failed` }).catch(() => {});
+          break;
+        }
+        if (answerOnly && (result.hasCall || !result.hasAnswer)) {
           await restoreDraft();
           setRunPause(assistantMessageId, 'rounds');
           terminalStatus = 'paused';
@@ -626,11 +696,26 @@ export class AgentLoopRunner {
         // A turn can produce a card without text: an unreadable call on the prompt
         // track is shown as a not-executed card (#166), which is output, not an
         // empty answer.
-        const producedVisibleContent = Boolean(content?.trim() || promptToolTrack.producedOutput());
+        const producedVisibleContent = result.hasAnswer || result.hasCall;
+        // Only a clean reasoning-only completion qualifies. No tool replay,
+        // regeneration, image resend, steering race or transport retry.
+        if (result.canRecover && recovery === 'available' && !regenerate && !requests.size &&
+            !steeringInputs.get(assistantMessageId)?.length && !activeImage) {
+          projected = projectRecoveryHistory(messages);
+        }
+        if (result.canRecover) console.debug('[AgentLoopRunner] recovery decision', {
+          reason: activeImage ? 'active_media' : regenerate ? 'regeneration' : recovery !== 'available' ? 'used'
+            : steeringInputs.get(assistantMessageId)?.length ? 'steering' : projected ? 'eligible' : 'unsafe_history',
+        });
+        if (result.canRecover && projected && recovery === 'available') {
+          await restoreDraft();
+          recovery = 'pending';
+          continue;
+        }
         // An empty but complete response is not a disconnect. Keep the
         // explicit empty-answer or round-limit handling below.
         const modelEvents: import('@/lib/mcp/pipeline/context/ConversationEventLog').ConversationEvent[] = [];
-        if (content?.trim()) modelEvents.push({ type: 'assistant_message', content });
+        if (result.hasAnswer) modelEvents.push({ type: 'assistant_message', content });
         for (const [key, req] of requests) {
           modelEvents.push({ type: 'tool_call_requested', callId: req.callId || key,
             cardId: req.cardId, server: req.server, tool: req.tool, args: req.args, providerData: req.providerData });
@@ -712,6 +797,15 @@ export class AgentLoopRunner {
             || (out as any)?.success === false
             || (out as any)?.isError === true
             || (out as any)?.resultStatus === 'failed';
+          if (executed && !toolFailed && req.server === 'skill' && req.tool === 'guide' && typeof req.args?.id === 'string') {
+            readGuides.add(req.args.id);
+            supplements.delete('builtin:' + req.args.id);
+          }
+          if (executed && toolFailed) {
+            const id = failureGuide(req.server, req.tool, out);
+            const guide = id && !readGuides.has(id) && injection.builtinGuides?.get(id);
+            if (guide && !injection.systemMessages.includes(guide)) supplements.set(guide.id, guide);
+          }
           let resultAttachmentId: string | undefined;
           const modelOutput = await externalizeLargeToolResult({
             conversationId, runId: assistantMessageId, callId, output: out,
@@ -738,7 +832,7 @@ export class AgentLoopRunner {
         // tools__load changes the session catalog. Apply it before the next
         // model step instead of waiting for another user message.
         if (catalogChanged) {
-          try { await refreshNativeToolOptions(); } catch { /* keep the prior catalog */ }
+          try { await refreshToolCatalog(); } catch { /* keep the prior catalog */ }
         }
 
       }

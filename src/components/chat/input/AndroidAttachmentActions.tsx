@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import {
+  ChevronDown,
   PenLine,
   Camera,
   FileText,
@@ -8,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ActionPanelItem } from '@/components/ui/action-panel';
 import { cn } from '@/lib/utils';
 import { translate } from '@/i18n';
 import type { TranslationKey } from '@/i18n/types';
@@ -18,14 +19,119 @@ import {
   type AndroidAttachmentSelections,
 } from './androidAttachmentSelection';
 
-/** 48px: these rows are the sheet's only actions on a phone. */
-const ROW = 'min-h-12 rounded-none';
-/** One line between rows: the sheet is a list of choices, not a run of text. */
-const ROW_GROUP = 'divide-y divide-slate-100 dark:divide-slate-700/50';
-/** 44px: the authorized-folder controls are real targets, not inline text. */
+/** 44px: every pick, forget and grant control in the sheet is a real touch target. */
+const TARGET = 'min-h-11';
+const FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70';
+/** The authorized-folder controls are real targets, not inline text. */
 const ROOT_BUTTON =
-  'min-h-11 shrink-0 rounded-lg border border-slate-200 px-2 text-xs text-slate-600 active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:text-slate-300';
+  'min-h-11 shrink-0 rounded-lg border border-slate-200 px-2 text-xs text-slate-600 active:scale-[0.98] disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 ' +
+  FOCUS;
 const ROOT_BUTTON_ON = 'border-amber-500/60 text-amber-600 dark:text-amber-400';
+
+/** One of the first photo actions: a compact tile in a side-by-side row. */
+function PhotoTile({
+  icon,
+  title,
+  description,
+  selected = false,
+  disabled = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  description?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        TARGET,
+        'flex flex-col items-center justify-center gap-1 rounded-lg border px-1 py-1.5 text-center transition-colors',
+        FOCUS,
+        selected
+          ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
+          : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-100/80 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700/50',
+        disabled && 'cursor-not-allowed opacity-50',
+      )}
+    >
+      <span
+        className={cn(
+          'flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-700',
+          selected && 'bg-blue-100 dark:bg-blue-800/50',
+        )}
+      >
+        {icon}
+      </span>
+      <span className="w-full min-w-0 text-xs font-medium leading-tight break-words">
+        {title}
+      </span>
+      {description && (
+        <span className="w-full min-w-0 text-[11px] leading-tight break-words text-slate-500 dark:text-slate-400">
+          {description}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** A folder/document/forget row: icon, wrapping label and subtitle on one 44px target. */
+function CompactRow({
+  icon,
+  title,
+  description,
+  selected = false,
+  disabled = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  description?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        TARGET,
+        'flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors',
+        FOCUS,
+        selected
+          ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+          : 'text-slate-800 hover:bg-slate-100/80 dark:text-slate-200 dark:hover:bg-slate-700/50',
+        disabled && 'cursor-not-allowed opacity-50',
+      )}
+    >
+      <span
+        className={cn(
+          'flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-700',
+          selected && 'bg-blue-100 dark:bg-blue-800/50',
+        )}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium leading-snug break-words">
+          {title}
+        </span>
+        {description && (
+          <span className="block text-[11px] leading-snug break-words text-slate-500 dark:text-slate-400">
+            {description}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
 
 /** The document picker, when this build has one, as the sheet's last picker row. */
 export interface AndroidDocumentRow {
@@ -69,25 +175,28 @@ export function AndroidAttachmentActions({
 
   return (
     <>
-      <div className={ROW_GROUP}>
+      <div
+        className={
+          onCapturePhoto
+            ? 'grid grid-cols-3 gap-1.5'
+            : 'grid grid-cols-2 gap-1.5'
+        }
+      >
         {onCapturePhoto && (
-          <ActionPanelItem
-            className={ROW}
+          <PhotoTile
             icon={<Camera className="size-4 text-pink-500" />}
             title={t('androidPhoto.capture')}
             disabled={photoBusy}
             onClick={() => onAction(onCapturePhoto)}
           />
         )}
-        <ActionPanelItem
-          className={ROW}
+        <PhotoTile
           icon={<Image className="size-4 text-pink-500" />}
           title={t('androidPhoto.pick')}
           disabled={photoBusy}
           onClick={() => onAction(onPickPhoto)}
         />
-        <ActionPanelItem
-          className={ROW}
+        <PhotoTile
           icon={<Images className="size-4 text-pink-500" />}
           title={t('androidPhotos.batchPick')}
           description={
@@ -99,8 +208,9 @@ export function AndroidAttachmentActions({
           disabled={photoBusy || !conversationReady}
           onClick={() => onAction(selections.pickPhotoBatch)}
         />
-        <ActionPanelItem
-          className={ROW}
+      </div>
+      <div className="mt-1.5 flex flex-col gap-1">
+        <CompactRow
           icon={<FolderOpen className="size-4 text-amber-500" />}
           title={t('androidDirectory.choose')}
           description={
@@ -112,8 +222,7 @@ export function AndroidAttachmentActions({
           onClick={() => onAction(selections.pickDirectory)}
         />
         {document && (
-          <ActionPanelItem
-            className={ROW}
+          <CompactRow
             icon={
               <FileText
                 className={cn(
@@ -138,13 +247,14 @@ export function AndroidAttachmentActions({
       {(photoCount !== null || folderHasSelection) && (
         <div
           className={cn(
-            'mt-2 border-t border-slate-100 pt-1 dark:border-slate-700/50',
-            ROW_GROUP,
+            'mt-2 border-t border-slate-100 pt-2 dark:border-slate-700/50',
+            photoCount !== null && folderHasSelection
+              ? 'grid grid-cols-2 gap-1.5'
+              : 'flex flex-col gap-1',
           )}
         >
           {photoCount !== null && (
-            <ActionPanelItem
-              className={ROW}
+            <CompactRow
               icon={<X className="size-4 text-slate-500 dark:text-slate-400" />}
               title={t('androidPhotos.forget')}
               disabled={photoBatch.working}
@@ -152,8 +262,7 @@ export function AndroidAttachmentActions({
             />
           )}
           {folderHasSelection && (
-            <ActionPanelItem
-              className={ROW}
+            <CompactRow
               icon={<X className="size-4 text-slate-500 dark:text-slate-400" />}
               title={t('androidDirectory.forget')}
               disabled={directory.working}
@@ -163,25 +272,20 @@ export function AndroidAttachmentActions({
         </div>
       )}
       {selections.roots.length > 0 && (
-        <div
-          className={cn(
-            'mt-2 border-t border-slate-100 pb-1 pt-1 dark:border-slate-700/50',
-            ROW_GROUP,
-          )}
-        >
+        <div className="mt-2 border-t border-slate-100 pb-1 pt-1 dark:border-slate-700/50">
           <h3 className="px-2 pt-2 text-xs font-medium text-muted-foreground">
             {t('androidDirectory.rootsTitle')}
           </h3>
           {selections.roots.map((root) => (
             <div
               key={root.uri}
-              className="flex min-h-12 items-center gap-2 px-2 py-1"
+              className="flex min-h-11 flex-wrap items-center gap-2 px-2 py-1.5"
             >
               <FolderOpen
                 aria-hidden="true"
                 className="size-4 shrink-0 text-amber-500"
               />
-              <span className="min-w-0 flex-1 break-words text-sm">
+              <span className="min-w-0 grow basis-20 break-words text-sm">
                 {root.name}
                 {!root.writable && (
                   <span className="ms-2 text-[11px] text-muted-foreground">
@@ -254,9 +358,22 @@ export function AndroidAttachmentDisclosures() {
   const locale = useLocaleStore((state) => state.locale);
   const t = (key: TranslationKey) => translate(locale, key);
   return (
-    <div className="mt-2 border-t border-slate-100 px-2 pt-2 text-[11px] leading-snug text-muted-foreground dark:border-slate-700/50">
-      <p>{t('androidPhotos.disclosure')}</p>
+    <details className="group mt-2 border-t border-slate-100 px-2 pt-1 text-[11px] leading-snug text-muted-foreground dark:border-slate-700/50">
+      <summary
+        className={cn(
+          TARGET,
+          'flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-slate-600 marker:hidden dark:text-slate-300',
+          FOCUS,
+        )}
+      >
+        {t('androidAttachments.privacySummary')}
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 shrink-0 group-open:rotate-180"
+        />
+      </summary>
+      <p className="mt-1">{t('androidPhotos.disclosure')}</p>
       <p className="mt-1">{t('androidDirectory.disclosure')}</p>
-    </div>
+    </details>
   );
 }

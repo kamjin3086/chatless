@@ -25,7 +25,8 @@ vi.mock('@/components/chat/MessageTextContent', () => ({
 // formatDuration stays real: the fold row's duration line goes through it.
 vi.mock('@/components/chat/ThinkingBar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/chat/ThinkingBar')>()),
-  ThinkingBar: () => null,
+  ThinkingBar: ({ durationSeconds }: { durationSeconds: number }) =>
+    createElement('div', { 'data-thinking-bar': String(durationSeconds) }),
 }));
 vi.mock('@/components/chat/ToolCallGroup', () => ({
   ToolCallGroup: ({ cards }: { cards: Array<{ id: string }> }) =>
@@ -324,5 +325,43 @@ describe('AIMessageBlock fold follows the authoritative run outcome', () => {
       runOutcome: 'success',
     });
     expect(html).toContain('data-tool-group="1"');
+  });
+
+  it.each(['error', 'success'] as const)(
+    'renders one thinking bar without a second duration on %s',
+    (runOutcome) => {
+      const thought = {
+        kind: 'think' as const,
+        text: 'reasoning',
+        duration: 1.9,
+      };
+      const html = renderBlock('zh', {
+        segments: [thought, { kind: 'text', text: 'answer' }],
+        runOutcome,
+      });
+      expect(html).not.toContain('data-turn-process');
+      expect(html.match(/data-thinking-bar=/g)).toHaveLength(1);
+      expect(html).toContain('data-thinking-bar="1.9"');
+    },
+  );
+
+  it('retains the summary for multiple thoughts or tools', () => {
+    const thought = {
+      kind: 'think' as const,
+      text: 'reasoning',
+      duration: 1.9,
+    };
+    const answer = { kind: 'text' as const, text: 'answer' };
+    for (const steps of [
+      [thought, answer, thought],
+      [thought, card('call-1')],
+    ]) {
+      const html = renderBlock('zh', {
+        segments: [...steps, answer],
+        runOutcome: 'success',
+      });
+      expect(html).toContain('data-turn-process');
+      expect(html).not.toContain('data-thinking-bar=');
+    }
   });
 });

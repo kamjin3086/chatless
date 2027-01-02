@@ -39,6 +39,24 @@ ls -t ~/Library/Logs/DiagnosticReports | grep -i chatless   # 不要写 Chatless
 一屏 `ProcessSuspension` 抓不到信号，要用的话加 `eventMessage contains` 收窄。
 关窗口时弹「意外退出」那一类见 `docs/macos-exit-crash.md`。
 
+## 只有思考，没有回答
+
+**先确认工具协议，再判断是不是模型漏掉了回答。** 在服务的高级设置中选择模型，比较服务默认值、模型覆盖和当前生效模式。模型列表的图标只是静态提示。遇到旧的共享设置时，先记录原有状态，再为当前服务重新选择一次策略；明确选择“自动”和“重置”不同，重置会移除本服务的选择。旧设置归属不能确认时暂时禁用工具，不把它复制给其他服务。
+
+- 搜索 `[ToolPreferences] save` 的 `acknowledged`，重启后核对 `[AgentLoopRunner] tool wire` 中的 `requested`、`scope`、`track`、`adapter`、`reason` 和 `verification`。这些信息只能证明本次决策，不能还原旧版本的选择。`eligible` 是目录大小，`serialized` 是发出的真实工具定义数；历史兼容占位符单列为 `noop`。再生成、只回答和工具轮次耗尽时不发真实工具。
+- OpenAI 兼容接口可查 `[AgentLoopRunner] native stream` 的 `nativeDeltas`：这是带调用的增量数，不是执行次数。正文为空但有原生调用可能是正常的。没有增量也不能单独证明接口不支持工具。显式原生模式不会失败后改用 XML 重发。
+- “测试原生调用”只在选择了适用的 OpenAI 兼容模型且工具未禁用时显示。确认目标后再点：最多两次可能计费的合成请求，不带聊天历史，不执行真实工具。完整通过或明确不支持的结论仅在本次进程内保留至多一小时。超时、鉴权失败、限流、只返回正文等不自动改变策略。排查时不要分享完整请求体、照片、服务地址或密钥。
+
+在桌面日志或 Android 导出日志中找 `[AgentLoopRunner] step output`。每个正常结束的模型步骤记录一次：
+
+- `finish` 是已识别的结束原因；`complete` 只表示收到完成回调，并不等于服务端明确发了 `stop`。
+- `providerChars` 是 OpenAI 兼容接口交给思考分离器之前的正文长度；其他接口未上报时不能当作零。`contentChars` 是分离后、文本工具解码前的正文长度；`thinkingChars` 包括识别到的内联思考，`answerChars` 是剩余回答的长度。单位为 JavaScript 字符串长度，不是 token 数，不能相加。
+- `parsedCalls` 含去重前的可读调用，`deduplicatedCalls` 是文本解码器抑制的重复数，`unreadableCalls` 是未执行卡片事件数。`dispatchedCalls` 是交给本轮运行器的请求数，不代表获得授权或执行成功。比如 `providerChars=103`、`contentChars=103`、`answerChars=0`、`dispatchedCalls=1` 表示正文交付了调用，不能按空回答处理。
+- 只有思考、没有回答或调用时，普通文本请求可以额外补答一次（`recovery: true`）。补答不执行工具，不重放先前的操作。当前轮带图、完全空白、断流、轮数耗尽和重新生成不补答。只有旧照片时使用独立的无图历史；不能安全投影时跳过。查看 `recovery decision` 的 `active_media`、`unsafe_history`、`steering` 等原因。
+- 搜索失败另查 `[tool] web__search FAILED` 的耗时、错误码和可用的 `category`、`provider`。只有明确的超时信号才归为 `timeout`，不能仅凭耗时判断。`unknown` 代表证据不足；成功返回空列表不等于调用失败。
+
+这条统计不记录消息原文、思考内容或工具参数。分享日志前仍要检查其他日志行是否包含敏感信息。
+
 ## 回复答非所问 / “你的消息好像没发完”
 
 先确认模型到底收到了什么，不要猜。

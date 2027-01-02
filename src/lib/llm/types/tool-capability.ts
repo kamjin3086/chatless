@@ -138,7 +138,7 @@ export function resolveToolTrack(providerName: string, modelName?: string): Tool
     const state = useToolCallPreferences.getState();
     if (state.initialized) {
       return trackFor(
-        state.getEffectiveStrategy(inferProviderId(providerName), modelName),
+        state.getEffectiveStrategy(providerName, modelName),
         capability
       );
     }
@@ -185,11 +185,12 @@ export function getToolCallStrategy(
   source?: 'user' | 'config' | 'default';
 } {
   const result = detectToolCallCapability(providerName, modelName);
-  const useNative = shouldUseNativeToolCalls(providerName, modelName);
+  const track = resolveToolTrack(providerName, modelName);
+  const useNative = track === 'native';
   
   return {
     useNative,
-    usePromptInjection: !useNative,
+    usePromptInjection: track === 'prompt',
     maxTools: result.maxTools ?? 0,
     parallelToolCalls: result.parallelToolCalls ?? false,
     streamingToolCalls: result.streamingToolCalls ?? false,
@@ -217,7 +218,7 @@ export function getCapabilityInfo(
   streamingToolCalls: boolean;
   note?: string;
 } {
-  const providerId = inferProviderId(providerName);
+  const providerId = providerName;
   const providerConfig = getProviderConfig(providerName);
   
   try {

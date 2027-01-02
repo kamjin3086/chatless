@@ -183,11 +183,12 @@ export class DeepSeekDsmlHandler implements FormatHandler {
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
       const named = splitToolName(match[1].trim());
-      if (!named) continue;
+      const args = parseParameters(match[2]);
+      if (!named || args === null) return [];
       results.push({
         server: named.server,
         tool: named.tool,
-        args: parseParameters(match[2]),
+        args,
         rawText: match[0],
         startIndex: match.index,
         endIndex: match.index + match[0].length,
@@ -245,12 +246,16 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
  * `string="true"` says the value is text; without it the value is JSON when it
  * parses and text otherwise, which is what the model meant for `1` or `true`.
  */
-function parseParameters(body: string): Record<string, unknown> | undefined {
+function parseParameters(body: string): Record<string, unknown> | undefined | null {
+  let offset = 0;
   const args: Record<string, unknown> = {};
   const pattern = new RegExp(DeepSeekDsmlHandler['parameterPattern'].source, 'gi');
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(body)) !== null) {
     const [, name, attributes, rawValue] = match;
+    if (body.slice(offset, match.index).trim() || rawValue.includes('<｜DSML｜') ||
+        Object.hasOwn(args, name) || ['__proto__', 'constructor', 'prototype'].includes(name)) return null;
+    offset = pattern.lastIndex;
     const value = rawValue.trim();
     const isString = /string=["']true["']/i.test(attributes);
     if (isString) {
@@ -263,5 +268,6 @@ function parseParameters(body: string): Record<string, unknown> | undefined {
       args[name] = value;
     }
   }
+  if (body.slice(offset).trim()) return null;
   return Object.keys(args).length > 0 ? args : undefined;
 }

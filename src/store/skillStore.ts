@@ -95,7 +95,7 @@ interface SkillState {
   ) => void;
   
   // Computed - 获取筛选后的技能列表
-  getFilteredSkills: () => Skill[];
+  getFilteredSkills: (display?: (skill: Skill) => { title: string; summary: string }) => Skill[];
   
   // 重置
   reset: () => void;
@@ -275,18 +275,18 @@ export const useSkillStore = create<SkillState>()(
         },
 
         // 获取筛选后的技能列表
-        getFilteredSkills: () => {
+        getFilteredSkills: (display) => {
           const { skills, filterOptions } = get();
           let filtered = [...skills];
 
           // 搜索过滤
           if (filterOptions.search) {
             const searchLower = filterOptions.search.toLowerCase();
-            filtered = filtered.filter(s => 
-              s.name.toLowerCase().includes(searchLower) ||
-              s.description.toLowerCase().includes(searchLower) ||
-              s.tags?.some(t => t.toLowerCase().includes(searchLower))
-            );
+            filtered = filtered.filter(s => {
+              const copy = display?.(s);
+              return [s.id, s.name, s.description, copy?.title, copy?.summary, ...(s.tags ?? [])]
+                .some(text => text?.toLowerCase().includes(searchLower));
+            });
           }
 
           // 来源过滤
@@ -325,6 +325,8 @@ export const useSkillStore = create<SkillState>()(
             id: s.id, 
             enabled: s.enabled,
             installedAt: s.installedAt,
+            // Sync can run after rehydration but before the inventory is rebuilt.
+            ...(s.source === 'builtin' ? { source: s.source } : {}),
           })),
           syncMeta: state.syncMeta,
           filterOptions: state.filterOptions,

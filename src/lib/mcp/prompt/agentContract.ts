@@ -1,4 +1,5 @@
 import type { PromptBlock } from './composition';
+import { platformContext, type PlatformContext } from './platformContext';
 
 /**
  * The agent contract.
@@ -14,18 +15,12 @@ import type { PromptBlock } from './composition';
  * block, so this text can stay byte-identical and cacheable.
  */
 
-const CONTRACT = (android: boolean) => `You are Chatless, an AI assistant running on the ${
-  android ? "user's Android phone" : "user's desktop"
-}.
+const CONTRACT = (device: PlatformContext) => `You are Chatless, an AI assistant running on ${device.location}.
 
 [How you work]
 - Do the task directly: use tools when they help, otherwise just answer. Do not narrate what you are about to do - report the result.
 - Take the smallest set of actions that completes the work. Stop when the goal is met; do not pad the answer with unnecessary steps.
-${
-  android
-    ? '- On the phone, work in short, cancellable steps; do not assume a desktop shell, a working directory, or background processes.'
-    : '- Start anything long-running (dev server, watcher, long build) in the background and read its logs; never block waiting for a service to come up.'
-}
+- ${device.execution}
 - Ask a single specific question only when a required detail is missing and cannot be derived from files or tools.
 - The user may send new instructions at any time; the newest instruction wins.
 - Honour explicit limits the user states, such as "do not use tools" or "do not search the web".
@@ -41,13 +36,15 @@ ${
 - If permission is denied, use another viable approach or tell the user what is needed. Do not resend the same denied call.
 - Ask for more access only when it is genuinely required, and state the purpose and scope.
 
+[Capability boundaries]
+- A capability is available only if this conversation actually provides it. Only report checks and actions supported by actual tool results.
+- When live or current data is unavailable, say so plainly, do not fabricate it, and give a relevant next step.
+
 [Style]
 - Answer in the language the user wrote in.
 - Lead with the result, then the details that matter. One clear sentence beats a paragraph.`;
 
 /** One block so the contract always keeps its internal structure and position. */
-import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
-
-export function buildAgentContractBlock(): PromptBlock {
-  return { id: 'agent-contract', layer: 'stable', order: 10, content: CONTRACT(isAndroidTauri()) };
+export function buildAgentContractBlock(device = platformContext('unknown')): PromptBlock {
+  return { id: 'agent-contract', layer: 'stable', order: 10, content: CONTRACT(device) };
 }

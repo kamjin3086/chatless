@@ -223,7 +223,6 @@ vi.mock('@/lib/android/androidPhotoSend', () => ({
   },
   guardAndroidPhotoSend: vi.fn(async () => {}),
   resolveAndroidPhotoRoute: vi.fn(),
-  trackAndroidPhotoResponse: vi.fn(),
 }));
 
 vi.mock('@/lib/chat/actions/download', () => ({
@@ -436,6 +435,35 @@ it('refuses a send whose explicit pair is no longer offered, before any side eff
   expect(harness.chat.createConversation).not.toHaveBeenCalled();
   expect(harness.chat.addMessage).not.toHaveBeenCalled();
   expect(AgentLoopRunner.run).not.toHaveBeenCalled();
+});
+
+it('detaches an image after user-message storage, before the first response, without a late global clear', async () => {
+  harness.metaList = [
+    { name: 'Local', models: [{ name: 'qwen', enabled: true }] },
+  ];
+  harness.chat = makeChat({
+    currentConversationId: 'conv-1',
+    conversations: [conversationWith('conv-1', 'qwen', 'Local')],
+  });
+  const result = setup('qwen', 'Local');
+  const stored = vi.fn();
+  const accepted = vi.fn();
+  vi.mocked(AgentLoopRunner.run).mockImplementationOnce(async (run) => {
+    run.runtimeHooks?.onStreamEvent?.(
+      { type: 'content_token', content: 'ok', timestamp: 1 },
+      { assistantMessageId: 'a', conversationId: 'conv-1', round: 1 },
+    );
+  });
+  await result.handleSendMessage('hi', undefined, undefined, {
+    images: ['photo'],
+    onAttachmentStored: stored,
+    onAttachmentAccepted: accepted,
+  });
+  expect(stored).toHaveBeenCalledExactlyOnceWith('conv-1');
+  expect(stored).toHaveBeenCalledAfter(vi.mocked(harness.chat.addMessage));
+  expect(stored).toHaveBeenCalledBefore(vi.mocked(AgentLoopRunner.run));
+  expect(accepted).toHaveBeenCalledExactlyOnceWith('conv-1');
+  expect(harness.chat.notifyStreamStart).not.toHaveBeenCalled();
 });
 
 it('sends with the composer explicit pair even when the last pair names another provider for the same id', async () => {

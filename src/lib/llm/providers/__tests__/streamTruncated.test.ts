@@ -61,6 +61,19 @@ async function runStream(
 
 describe('OpenAI-compatible premature stream end', () => {
   it.each(['application/x-ndjson', 'text/event-stream'])(
+    'reports the endpoint finish reason without the frame (%s)',
+    async (type) => {
+      const onFinishReason = vi.fn();
+      const frame = delta({ reasoning_content: 'private' }, 'stop');
+      await runStream(
+        type,
+        type === 'text/event-stream' ? sseBody([frame]) : frame + '\n',
+        { onFinishReason },
+      );
+      expect(onFinishReason).toHaveBeenCalledWith('stop');
+    },
+  );
+  it.each(['application/x-ndjson', 'text/event-stream'])(
     'fails a stream that ends after content with no completion marker (%s)',
     async (contentType) => {
       const frames = [delta({ content: 'part1' }), delta({ content: 'part2' })];

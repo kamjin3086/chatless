@@ -174,20 +174,7 @@ export class XMLHandler implements FormatHandler {
           confidence: 0.95,
         });
       } catch {
-        // 如果不是 JSON，尝试其他解析方式
-        // 可能是简单的 server.tool 格式
-        const parts = content.split(/[.\s]/);
-        if (parts.length >= 2) {
-          results.push({
-            server: parts[0],
-            tool: parts[1],
-            rawText: match[0],
-            startIndex: match.index,
-            endIndex: match.index + match[0].length,
-            format: 'xml_tool_call',
-            confidence: 0.7,
-          });
-        }
+        // Nested dialects require the prompt track's request-local catalog.
       }
     }
     
@@ -203,23 +190,15 @@ export class XMLHandler implements FormatHandler {
       const funcName = match[1].trim();
       const argsStr = match[2].trim();
       
-      // 解析函数名
-      let server = 'default';
-      let tool = funcName;
-      
-      if (funcName.includes('.')) {
-        const parts = funcName.split('.');
-        server = parts[0];
-        tool = parts.slice(1).join('.');
-      }
-      
-      let args: Record<string, unknown> | undefined;
-      if (argsStr) {
-        try {
-          args = JSON.parse(argsStr);
-        } catch { /* ignore */ }
-      }
-      
+      const [server, ...parts] = funcName.split('.');
+      const tool = parts.join('.');
+      if (!server || !tool) continue;
+      let args: Record<string, unknown>;
+      try {
+        args = JSON.parse(argsStr);
+        if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
+      } catch { continue; }
+
       results.push({
         server,
         tool,

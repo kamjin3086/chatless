@@ -96,6 +96,14 @@ export class ProviderRepository {
   async deleteByName(name: string): Promise<void> {
     const list = await this.getAll();
     const next = list.filter(p => p.name !== name);
+    if (next.length !== list.length) {
+      const { useToolCallPreferences } = await import('@/store/toolCallPreferences');
+      await useToolCallPreferences.getState().ensureReady();
+      if (useToolCallPreferences.getState().status !== 'ready' || !await useToolCallPreferences.getState().forgetProvider(name)) {
+        throw new Error('Cannot remove saved tool settings');
+      }
+      (await import('@/lib/llm/nativeProbe')).forgetProbe(name);
+    }
     await this.saveAll(next);
   }
 

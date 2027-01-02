@@ -33,6 +33,16 @@ import {
  * told to check their configuration for a request the server already rejected
  * with a specific reason.
  */
+// An omitted role continues the assistant stream. An explicit different role
+// must not turn a tool result or echoed user input into the next action.
+function assistantFrame(json: any, terminal: ReturnType<typeof createStreamTerminal>): boolean {
+  const choice = json?.choices?.[0];
+  const role = choice?.delta?.role ?? choice?.message?.role;
+  if (role == null || role === 'assistant') return true;
+  terminal.fail(new Error('Unexpected response role in assistant stream'));
+  return false;
+}
+
 function createStreamTerminal(cb: StreamCallbacks) {
   let settled = false;
   return {
@@ -71,6 +81,7 @@ function createProviderHttpError(status: number, statusText: string, detail: str
  * - ✅ 支持结构化事件输出（onEvent优先）
  */
 export class OpenAICompatibleProvider extends BaseProvider {
+  readonly toolAdapter = 'openai-compatible' as const;
   private sseClient: SSEClient;
   private aborted: boolean = false;
   private currentReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -221,6 +232,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       }
     }
 
+    cb.onToolWire?.(Array.isArray(body.tools) ? body.tools.length : 0, body.tool_choice);
     // DevTools / opt-in debug log：打印完整请求体
     if (process.env.NODE_ENV === 'development' || isLlmDebugEnabled()) {
       dumpLlmRequest({ provider: this.name, model, url, body });
@@ -256,6 +268,10 @@ export class OpenAICompatibleProvider extends BaseProvider {
         resp = null;
       }
 
+      if (!resp && cb.onProbeCall) {
+        terminal.fail(new Error('Probe transport failed'));
+        return;
+      }
       // 次选：浏览器 fetch
       if (!resp) {
         try {
@@ -305,7 +321,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       let rawLineCount = 0;
       let parsedOkCount = 0;
       let contentEmittedChars = 0;
-      const lastPayloadSamples: string[] = [];
+
       
       // 工具调用增量状态
       const toolCallState: Map<number, {
@@ -322,6 +338,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       const processDelta = (json: any) => {
         if (!json || terminal.settled) return;
         const finishReason = json?.choices?.[0]?.finish_reason;
+        if (finishReason && finishReason !== 'null') cb.onFinishReason?.(finishReason);
         if (finishReason === 'length' || finishReason === 'content_filter') {
           toolCallState.clear();
           terminal.fail(new IncompleteResponseError(finishReason));
@@ -329,6 +346,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
         }
         // 1) 先提取内容（包含最终 message.content），避免因 finish_reason 过早 return 丢失末帧内容
         const delta = json?.choices?.[0]?.delta ?? {};
+        if (!assistantFrame(json, terminal)) return;
         if (json?.usage) {
           recordPromptCacheUsage(parsePromptCacheUsage(json.usage, 'openai-compatible', json?.model));
           cb.onUsage?.(json.usage);
@@ -337,12 +355,13 @@ export class OpenAICompatibleProvider extends BaseProvider {
         
         // 处理工具调用增量
         if (delta?.tool_calls) {
+          if (delta.tool_calls.length) cb.onNativeDelta?.();
           for (const tc of delta.tool_calls) {
             const index = tc.index ?? 0;
             
             if (!toolCallState.has(index)) {
               toolCallState.set(index, {
-                id: tc.id || `call_${index}`,
+                id: tc.id || '',
                 name: tc.function?.name || '',
                 arguments: tc.function?.arguments || '',
               });
@@ -359,7 +378,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
         const reasoningPiece = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
         if (reasoningPiece) reasoningContent += reasoningPiece;
 
-        const token = this.toThinkingToken(delta, json);
+        const token = this.toThinkingToken(delta, json, cb);
         if (token) {
           modelOutputReceived = true;
           const result = this.thinkingStrategy.processToken(token);
@@ -386,7 +405,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
               rawLineCount,
               parsedOkCount,
               contentEmittedChars,
-              lastPayloadSamples,
+
               toolCallsEmitted: toolCallState.size,
             });
           } catch { /* noop */ }
@@ -444,9 +463,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
           }
           rawLineCount++;
           const payload = line.startsWith('data:') ? line.slice(5).trim() : line;
-          if (lastPayloadSamples.length < 6) {
-            lastPayloadSamples.push(payload.slice(0, 200));
-          }
+
           try { processDelta(JSON.parse(payload)); } catch (err) {
             // Only a malformed line is skipped. An error raised inside delta
             // processing is a real stream failure and must reach the caller,
@@ -492,11 +509,12 @@ export class OpenAICompatibleProvider extends BaseProvider {
     }
   }
 
-  private toThinkingToken(delta: any, json: any) {
+  private toThinkingToken(delta: any, json: any, cb: StreamCallbacks) {
     const reasoningPiece = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : undefined;
     const contentPiece: string | undefined =
       (typeof delta?.content === 'string' ? delta.content : undefined) ||
       (typeof json?.choices?.[0]?.message?.content === 'string' ? json.choices[0].message.content : undefined);
+    cb.onProviderContent?.(contentPiece?.length ?? 0);
     if (!reasoningPiece && !contentPiece) return null;
     return { reasoning_content: reasoningPiece, content: contentPiece };
   }
@@ -585,11 +603,13 @@ export class OpenAICompatibleProvider extends BaseProvider {
       try {
         const json = JSON.parse(payload);
         const delta = json?.choices?.[0]?.delta ?? {};
+        if (!assistantFrame(json, terminal)) return;
         if (json?.usage) {
           recordPromptCacheUsage(parsePromptCacheUsage(json.usage, 'openai-compatible', json?.model));
           cb.onUsage?.(json.usage);
         }
         const finishReason = json?.choices?.[0]?.finish_reason;
+        if (finishReason && finishReason !== 'null') cb.onFinishReason?.(finishReason);
         if (finishReason === 'length' || finishReason === 'content_filter') {
           toolCallState.clear();
           terminal.fail(new IncompleteResponseError(finishReason));
@@ -599,11 +619,12 @@ export class OpenAICompatibleProvider extends BaseProvider {
         
         // SSE：累积 tool_calls（LM Studio 文档 Streaming）
         if (delta?.tool_calls) {
+          if (delta.tool_calls.length) cb.onNativeDelta?.();
           for (const tc of delta.tool_calls) {
             const index = tc.index ?? 0;
             if (!toolCallState.has(index)) {
               toolCallState.set(index, {
-                id: tc.id || `call_${index}`,
+                id: tc.id || '',
                 name: tc.function?.name || '',
                 arguments: tc.function?.arguments || '',
               });
@@ -619,7 +640,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
         const reasoningPiece = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
         if (reasoningPiece) reasoningContent += reasoningPiece;
 
-        const token = this.toThinkingToken(delta, json);
+        const token = this.toThinkingToken(delta, json, cb);
         if (token) {
           modelOutputReceived = true;
           const result = this.thinkingStrategy.processToken(token);
@@ -730,7 +751,9 @@ export class OpenAICompatibleProvider extends BaseProvider {
             try {
               const json = JSON.parse(payload);
               const delta = json?.choices?.[0]?.delta ?? {};
+              if (!assistantFrame(json, terminal)) return;
               const finishReason = json?.choices?.[0]?.finish_reason;
+              if (finishReason && finishReason !== 'null') cb.onFinishReason?.(finishReason);
               if (finishReason === 'length' || finishReason === 'content_filter') {
                 toolCallState.clear();
                 terminal.fail(new IncompleteResponseError(finishReason));
@@ -740,11 +763,12 @@ export class OpenAICompatibleProvider extends BaseProvider {
 
               // SSE fallback：累积 tool_calls
               if (delta?.tool_calls) {
+                if (delta.tool_calls.length) cb.onNativeDelta?.();
                 for (const tc of delta.tool_calls) {
                   const index = tc.index ?? 0;
                   if (!toolCallState.has(index)) {
                     toolCallState.set(index, {
-                      id: tc.id || `call_${index}`,
+                      id: tc.id || '',
                       name: tc.function?.name || '',
                       arguments: tc.function?.arguments || '',
                     });
@@ -760,7 +784,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
               const reasoningPiece = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : undefined;
               if (reasoningPiece) reasoningContent += reasoningPiece;
 
-              const token = this.toThinkingToken(delta, json);
+              const token = this.toThinkingToken(delta, json, cb);
               if (token) {
                 const result = this.thinkingStrategy.processToken(token);
                 this.handleTurnBoundary(result, model);
@@ -809,7 +833,8 @@ export class OpenAICompatibleProvider extends BaseProvider {
   ): void {
     if (toolCallState.size === 0) return;
     
-    for (const [, tc] of toolCallState) {
+    for (const [index, tc] of toolCallState) {
+      cb.onProbeCall?.(tc.id,tc.name,tc.arguments);
       if (!tc.name) continue;
       
       // 解析服务器和工具名称（格式: server__tool 或 server.tool 或直接工具名）
@@ -821,7 +846,7 @@ export class OpenAICompatibleProvider extends BaseProvider {
       // 发送工具调用事件
       if (cb.onEvent) {
         const toolEvent = createStreamEvent.toolCall(
-          tc.id,
+          tc.id || `call_${index}`,
           {
             serverName,
             toolName,
