@@ -20,6 +20,10 @@ export interface Message {
 }
 
 export interface StreamCallbacks {
+  assertToolRoute?: (adapter: import('./providers/BaseProvider').BaseProvider, wireModel: string) => void;
+  onToolWire?: (count:number, choice:unknown) => void;
+  onNativeDelta?: () => void;
+  onProbeCall?: (id:string,name:string,args:string) => void;
   /**
    * 结构化事件回调（推荐）
    */
@@ -35,6 +39,10 @@ export interface StreamCallbacks {
    * differs per provider and `parseThinkingUsage` reads all three spellings in one place.
    */
   onUsage?: (usage: unknown) => void;
+  /** Optional endpoint termination metadata, independent of transport completion. */
+  onFinishReason?: (reason: string) => void;
+  /** Raw assistant content length before channel separation, never the payload. */
+  onProviderContent?: (length: number) => void;
   onComplete?: () => void;
   onError?: (error: Error) => void;
 }

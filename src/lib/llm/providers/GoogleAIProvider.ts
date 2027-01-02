@@ -44,12 +44,13 @@ export function buildGeminiGenerationConfig(
 }
 
 export class GoogleAIProvider extends BaseProvider {
+  readonly toolAdapter = 'gemini' as const;
   private sseClient: SSEClient;
   private processedPayloads: Set<string> = new Set(); // 防止重复处理（按原始payload去重）
   private thinkingStrategy: ThinkingModeStrategy;
 
-  constructor(baseUrl: string, apiKey?: string) {
-    super('Google AI', baseUrl, apiKey);
+  constructor(baseUrl: string, apiKey?: string, instanceName = 'Google AI') {
+    super(instanceName, baseUrl, apiKey);
     this.sseClient = new SSEClient('GoogleAIProvider');
     // Google AI使用标准thinking策略（新架构）
     this.thinkingStrategy = ThinkingStrategyFactory.createStandardStrategy();
@@ -206,6 +207,7 @@ export class GoogleAIProvider extends BaseProvider {
       ];
     }
 
+    cb.onToolWire?.(body.tools?.[0]?.functionDeclarations?.length ?? 0, body.tools ? 'auto' : undefined);
     // 避免把未知字段（如 mcpServers/extensions）透传给 Gemini，统一丢弃未知扩展
     // 如需支持额外字段，请在此按白名单加入
     // 目前仅保留下方的 safetySettings / tools 专项处理

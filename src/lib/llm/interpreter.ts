@@ -4,6 +4,8 @@ import { Message, StreamCallbacks, ChatOptions } from './types';
 import type { BaseProvider } from './providers/BaseProvider';
 // removed unused imports
 import { ProviderRegistry } from './index';
+import {configuredDelegate,usesRegisteredAdapter} from './toolRoute';
+import { OpenAIResponsesProvider } from './providers/OpenAIResponsesProvider';
 import { ParameterPolicyEngine } from './ParameterPolicy';
 import { resolveThinkingModelName } from './thinkingLevels';
 import { createThinkingTurnWatcher } from './thinkingTelemetry';
@@ -265,22 +267,14 @@ export class LLMInterpreter {
       | 'deepseek'
       | null = null;
     const checkPhotoRoute = (adapter: BaseProvider, wireModel: string) => {
+      if (adapter.toolAdapter !== 'multi') callbacks.assertToolRoute?.(adapter, wireModel);
       if (photoRecipient) {
         guardAndroidPhotoWireRoute(photoRecipient, useProvider, wireModel, adapter, effectiveStrategy);
       }
     };
     try {
       try {
-        const { specializedStorage } = await import('@/lib/storage');
-        const s =
-          (await specializedStorage.models.getModelStrategy(
-            useProvider,
-            model,
-          )) ||
-          (await specializedStorage.models.getProviderDefaultStrategy(
-            useProvider,
-          )) ||
-          null;
+        const s = await configuredDelegate(useProvider,model);
         if (s) {
           effectiveStrategy = s as any;
           policyProviderName = ((): string => {
@@ -326,6 +320,7 @@ export class LLMInterpreter {
         throw aliasError;
       }
 
+      const useRegistered = !effectiveStrategy || await usesRegisteredAdapter(useProvider);
       // Proxy compatibility: if history contains tool_calls / tool role but tools[] is missing,
       // some OpenAI-compatible backends will 400. Inject a safe no-op tool and force toolChoice='none'.
       try {
@@ -342,7 +337,8 @@ export class LLMInterpreter {
           });
         const toolDefs = (refined as any)?.tools;
         const hasTools = Array.isArray(toolDefs) && toolDefs.length > 0;
-        if (hasToolHistory && !hasTools) {
+        const adapterFamily = !useRegistered && effectiveStrategy ? effectiveStrategy : strategy.toolAdapter;
+        if (hasToolHistory && !hasTools && ['openai','openai-compatible','deepseek','multi'].includes(adapterFamily)) {
           const noop: ToolDefinition = {
             name: '_noop',
             description:
@@ -363,17 +359,7 @@ export class LLMInterpreter {
       if (effectiveStrategy) {
         // 免密的普通 Provider 直接用自己的实现，不必委派。聚合（multi）例外：逐模型委派
         // 就是它存在的意义，而自建端点现在也算免密，不能被这条短路绕过。
-        const { providerRepository } = await import(
-          '@/lib/provider/ProviderRepository'
-        );
-        const providers = await providerRepository.getAll();
-        const originalProvider = providers.find((p) => p.name === useProvider);
-
-        if (
-          originalProvider &&
-          !originalProvider.requiresKey &&
-          (originalProvider as any).strategy !== 'multi'
-        ) {
+        if (useRegistered) {
           // 如果原始Provider不需要API密钥，直接使用原始Provider，不进行委派
           checkPhotoRoute(strategy, requestModel);
           await this.runProviderStream(
@@ -425,17 +411,20 @@ export class LLMInterpreter {
             delegate = new OpenAIProvider(base, apiKey, display);
             (delegate as any).aliasProviderName = display;
             break;
+          case 'openai-responses':
+            delegate = new OpenAIResponsesProvider(base,apiKey,display);
+            break;
           case 'openai-compatible':
           default:
             delegate = new OpenAICompatibleProvider(base, apiKey, display);
             (delegate as any).aliasProviderName = display;
             break;
         }
-        checkPhotoRoute(delegate, model);
+        checkPhotoRoute(delegate, requestModel);
         await this.runProviderStream(
           requestId,
           delegate,
-          model,
+          requestModel,
           messages,
           callbacks,
           refined,
@@ -468,6 +457,7 @@ export class LLMInterpreter {
       try {
         const orig: any = e;
         if (orig && orig.code) Object.assign(err, { code: orig.code });
+        if (Number.isInteger(orig?.status)) Object.assign(err, { status: orig.status });
       } catch {
         /* noop */
       }

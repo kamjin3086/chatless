@@ -22,6 +22,10 @@ tool is available when script execution is enabled (on by default on Android);
 `fetch` exists only when the separate network grant is also enabled. Return a
 JSON-serializable value; `console.log` lines are captured as stdout.
 
+Pass the snippet in the required string field `source`. The last expression is the result. For the device time, use `{"source":"clock.now()"}`, not a network request. When the tool protocol separates server and tool, use server `script` and tool `run`.
+
+This is QuickJS, not Node.js or a browser. Do not use a top-level return, import a module or rely on DOM globals. For a multi-step calculation, finish with the value itself, e.g. `const squares = [1, 2, 3].map(x => x * x); squares`. Convert BigInt results to strings before returning them.
+
 ## What the script sees
 
 - `console.log/info/warn/error` — captured as stdout; do not print secrets or
@@ -70,17 +74,20 @@ writable attached root and should be part of the plan the user agreed to.
 ## Network requests
 
 Without the network grant there is no `fetch` global at all. When the grant is
-active, call:
+active and the user has authorized the destination, define the URL in the snippet and return a Promise as the last expression. Use this wrapper for asynchronous file operations too, instead of top-level await:
 
 ```js
-const response = await fetch(url, {
-  method: 'GET', // GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS
-  headers: { Accept: 'application/json' },
-  body: undefined, // string for a request body
-  timeoutMs: 10000, // optional; bounded by the script deadline
-});
-const data = await response.json();
-// response also has status, ok, headers, body, bodyTruncated and text()
+(async () => {
+  const response = await fetch(url, {
+    method: 'GET', // GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS
+    headers: { Accept: 'application/json' },
+    body: undefined, // string for a request body
+    timeoutMs: 10000, // optional; bounded by the script deadline
+  });
+  // Also available: headers, body, bodyTruncated and text().
+  if (!response.ok) return { status: response.status };
+  return await response.json();
+})()
 ```
 
 HTTP 4xx/5xx responses resolve with `ok: false` and their status/body; a

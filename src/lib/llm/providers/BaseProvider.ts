@@ -43,6 +43,14 @@ export interface SseRequestOptions {
  * 抽象基类：各 Provider 继承并实现具体行为
  */
 export abstract class BaseProvider {
+  readonly toolAdapter: import('../toolRoute').ToolAdapter = 'unknown';
+  destinationHost() {
+    try { return new URL(this.baseUrl).host; } catch { return ''; }
+  }
+  captureDestination() {
+    const destination = this.baseUrl;
+    return (other: BaseProvider) => other.baseUrl === destination;
+  }
   /** 存放取消 SSE 监听的函数数组，由派生类负责填充 */
   protected sseUnlisten: Array<() => void> | null = null;
   constructor(

@@ -13,6 +13,7 @@ import { SSEClient } from '@/lib/sse-client';
  * - 设计目标：支持 New API 这类每个模型对应不同协议的网关
  */
 export class MultiStrategyProvider extends BaseProvider {
+  readonly toolAdapter = 'multi' as const;
   private sseClient: SSEClient;
 
   constructor(displayName: string, baseUrl: string, apiKey?: string) {
@@ -76,6 +77,7 @@ export class MultiStrategyProvider extends BaseProvider {
     (delegate as any).baseUrl = this.baseUrl;
     (delegate as any).aliasProviderName = this.name;
 
+    callbacks.assertToolRoute?.(delegate,model);
     return delegate.chatStream(model, messages, callbacks, options);
   }
 
@@ -83,17 +85,10 @@ export class MultiStrategyProvider extends BaseProvider {
    * 获取模型级策略覆盖；若不存在则回退到 openai-compatible
    * 注意：聚合型提供商（如New API）应该为每个模型单独设置策略
    */
-  private async getModelStrategy(model: string): Promise<'openai' | 'openai-responses' | 'openai-compatible' | 'anthropic' | 'gemini' | 'deepseek'> {
-    try {
-      const { specializedStorage } = await import('@/lib/storage');
-      const override = await specializedStorage.models.getModelStrategy(this.name, model);
-      if (override && (['openai','openai-responses','openai-compatible','anthropic','gemini','deepseek'] as string[]).includes(override)) return override as any;
-      // 移除Provider默认策略的回退，因为聚合型提供商应该为每个模型单独设置策略
-      // const def = await specializedStorage.models.getProviderDefaultStrategy(this.name);
-      // if (def && (['openai','openai-responses','openai-compatible','anthropic','gemini','deepseek'] as string[]).includes(def)) return def as any;
-    } catch (_) {}
-    return 'openai-compatible';
-  }
+  private async getModelStrategy(model: string) {
+      const { multiDelegate } = await import('@/lib/llm/toolRoute');
+      return multiDelegate(this.name, model);
+    }
 
   private async createDelegate(strategy: string) {
     const key = await this.getApiKey();

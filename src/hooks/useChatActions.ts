@@ -43,8 +43,8 @@ import {
   AndroidPhotoSendRejection,
   guardAndroidPhotoSend,
   resolveAndroidPhotoRoute,
-  trackAndroidPhotoResponse,
 } from '@/lib/android/androidPhotoSend';
+import { trackAttachmentResponse } from '@/lib/chat/attachmentHandoff';
 // 动态导入 Title 相关函数，避免静态未用告警
 
 // type StoreMessage = any;
@@ -432,6 +432,9 @@ export const useChatActions = (
             attachmentDocumentIds,
           }))
         ) {
+          // A queued supplement is already durable; no new stream will start for it.
+          options?.onAttachmentStored?.(steeringConversationId);
+          options?.onAttachmentAccepted?.(steeringConversationId);
           toast.info(useLocaleStore.getState().t('chatUi.steeringQueued'), {
             description: useLocaleStore
               .getState()
@@ -601,6 +604,7 @@ export const useChatActions = (
         attachmentDocumentIds = [attached.documentId];
       }
       await addMessage(newMessage);
+      options?.onAttachmentStored?.(finalConversationId);
 
       // 标题生成改为在首次 AI 回复完成后触发，避免并发与限流压力。
 
@@ -640,7 +644,11 @@ export const useChatActions = (
           void deleteMessage(assistantMessageId);
           void deleteMessage(userMessageId);
           try {
-            if (finalConversationId)
+            if (
+              finalConversationId &&
+              !options?.onAttachmentStored &&
+              !useChatStore.getState().inputDrafts?.[finalConversationId]
+            )
               setInputDraft(finalConversationId, content);
           } catch {
             /* noop */
@@ -690,11 +698,13 @@ export const useChatActions = (
 
       let sendErrorNotified = false;
       let photoRejection: AndroidPhotoSendRejection | undefined;
-      const photoResponse = expectedPhoto
-        ? trackAndroidPhotoResponse(() =>
-            options?.onAndroidPhotoAccepted?.(finalConversationId),
-          )
-        : null;
+      const attachmentResponse =
+        expectedPhoto || options?.onAttachmentAccepted
+          ? trackAttachmentResponse(() => {
+              options?.onAndroidPhotoAccepted?.(finalConversationId);
+              options?.onAttachmentAccepted?.(finalConversationId);
+            })
+          : null;
 
       if (modelToUse) {
         // 参数优先级：会话参数（可覆盖/可显式禁用） > 模型级参数 > 系统默认
@@ -742,7 +752,8 @@ export const useChatActions = (
           );
 
           try {
-            if (!expectedPhoto) notifyStreamStart(finalConversationId);
+            if (!expectedPhoto && !options?.onAttachmentStored)
+              notifyStreamStart(finalConversationId);
           } catch {
             /* noop */
           }
@@ -787,7 +798,7 @@ export const useChatActions = (
                 stopGenerationIdleWatch();
               },
               onStreamEvent: (event: any) => {
-                photoResponse?.event(event);
+                attachmentResponse?.event(event);
                 lastActivityTimeRef.current = Date.now();
 
                 const t = String(event?.type || '');
@@ -814,14 +825,14 @@ export const useChatActions = (
               },
             },
           });
-          if (photoResponse && !photoResponse.accepted) {
+          if (attachmentResponse && !attachmentResponse.accepted) {
             const assistant = useChatStore
               .getState()
               .conversations.find(
                 (conversation) => conversation.id === finalConversationId,
               )
               ?.messages?.find((message) => message.id === assistantMessageId);
-            photoResponse.complete(assistant?.status);
+            attachmentResponse.complete(assistant?.status);
           }
         } catch (err) {
           if (!sendErrorNotified) {
@@ -833,7 +844,7 @@ export const useChatActions = (
             content: `发送失败：${msg}`,
           });
         }
-        if (photoResponse && !photoResponse.accepted) {
+        if (expectedPhoto && !attachmentResponse?.accepted) {
           throw photoRejection ?? new AndroidPhotoSendRejection('not_accepted');
         }
         return;

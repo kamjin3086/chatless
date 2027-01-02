@@ -17,9 +17,21 @@ vi.mock('@/store/conversationAttachmentStore', () => ({
     }),
   },
 }));
+vi.mock('@/store/networkPreferences', () => ({
+  useNetworkPreferences: {
+    getState: () => ({ initialized: true, offline: false }),
+  },
+}));
 vi.mock('@/store/webSearchStore', () => ({
   useWebSearchStore: {
-    getState: () => ({ isWebSearchEnabled: mount.web }),
+    getState: () => ({
+      isWebSearchEnabled: mount.web,
+      mode: mount.web ? 'smart' : 'off',
+      initialized: true,
+      provider: 'duckduckgo',
+      getConversationProvider: (id: string) =>
+        id === 'missing-key' ? 'bing' : 'duckduckgo',
+    }),
   },
 }));
 vi.mock('@/lib/database/services/DatabaseService', () => ({
@@ -105,6 +117,9 @@ describe('native tool assembly with the knowledge contribution (PR B)', () => {
       (await toolNames('c1')).filter((n) => n.startsWith('web__')),
     ).toHaveLength(0);
     mount.web = true;
+    expect(
+      (await toolNames('missing-key')).filter((n) => n.startsWith('web__')),
+    ).toEqual([]);
     expect(
       (await toolNames('c1')).filter((n) => n.startsWith('web__')),
     ).toHaveLength(3);

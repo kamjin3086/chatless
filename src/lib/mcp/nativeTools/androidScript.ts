@@ -2,6 +2,9 @@ import type { McpTool } from '@/lib/mcp/McpClient';
 
 export const SCRIPT_SERVER = 'script';
 export const SCRIPT_RUN_TOOL = 'run';
+/** Text-only endpoints do not receive the native input schema. */
+export const SCRIPT_CHANNEL_HINT =
+  'For script__run use <server_name>script</server_name><tool_name>run</tool_name> with a JavaScript string in source. For the current device time use {"source":"clock.now()"}; no network is needed.';
 /** Mirrors `engine::MAX_SOURCE_BYTES` in `src-tauri/src/script/engine.rs`. */
 export const SCRIPT_MAX_SOURCE_BYTES = 256 * 1024;
 /** Mirrors `engine::MAX_TIMEOUT_MS`; the engine clamps anything past it. */
@@ -35,7 +38,7 @@ export interface ScriptRunReceipt {
 export const SCRIPT_RUN_TOOL_DEFINITION: McpTool = {
   name: SCRIPT_RUN_TOOL,
   description:
-    'Run one JavaScript snippet in the embedded QuickJS runtime. Read the `android-scripting` skill with skill__guide first: it documents workspace, clock.now(), granted `files` operations, optional network `fetch`, limits and error handling. No shell; network access requires the separate grant. Return a JSON-serializable value; stdout is captured separately.',
+    'Run one JavaScript snippet in the embedded QuickJS runtime. Read the `android-scripting` skill with skill__guide first unless already supplied: it documents workspace, clock.now(), granted `files` operations, optional network `fetch`, limits and error handling. No shell; network access requires the separate grant. Return a JSON-serializable value; stdout is captured separately.',
   input_schema: {
     schema: {
       type: 'object',

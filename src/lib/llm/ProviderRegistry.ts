@@ -4,7 +4,7 @@ import { BaseProvider } from './providers/BaseProvider';
  * 简单注册表，用于运行时获取 Provider 实例
  */
 export class ProviderRegistry {
-  private static providers: Record<string, BaseProvider> = {};
+  private static providers: Record<string, BaseProvider> = Object.create(null);
   private static order: string[] = [];
 
   static register(provider: BaseProvider) {
@@ -57,7 +57,7 @@ export class ProviderRegistry {
    * 清除所有注册的providers
    */
   static clear(): void {
-    this.providers = {};
+    this.providers = Object.create(null);
     this.order = [];
   }
 }

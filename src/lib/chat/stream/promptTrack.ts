@@ -14,7 +14,7 @@
  * question. So the decision is the run's track, resolved once, not a heuristic.
  */
 
-import { ToolChannelParser, indexOfToolCallMarker } from '@/lib/llm/adapters/ToolChannelParser';
+import { ToolChannelParser } from '@/lib/llm/adapters/ToolChannelParser';
 import type { StreamEvent } from '@/lib/llm/types/stream-events';
 import { createStreamEvent } from '@/lib/llm/types/stream-events';
 import type { ToolTrack } from '@/lib/llm/types/tool-capability';
@@ -45,6 +45,9 @@ export function createPromptToolTrack(input: {
    * which is why the two tracks behave the same without it.
    */
   allowTextCalls?: boolean;
+  catalog?: import('@/lib/llm/adapters/decodeTextCall').ToolCatalog;
+  onDuplicate?: () => void;
+  acceptsFinish?: () => boolean;
   /** Where surviving events go: the orchestrator's event path, in order. */
   dispatch: (event: StreamEvent) => Promise<void> | void;
 }): PromptToolTrack {
@@ -62,49 +65,54 @@ export function createPromptToolTrack(input: {
     };
   }
 
-  const parser = new ToolChannelParser();
-  // The whole turn's visible text, for the one case the parser cannot resolve:
-  // markup it suppressed but could not read becomes a "not executed" card (#166).
-  let turnText = '';
-  let dispatchedToolCall = false;
-  let dispatchedNotExecuted = false;
-  let forwardedContent = false;
-
-  const forward = async (events: StreamEvent[], toolCallsOnly: boolean) => {
-    for (const event of events) {
-      if (toolCallsOnly && event.type !== 'tool_call') continue;
-      if (event.type === 'content_token') forwardedContent = true;
-      if (event.type === 'tool_call') {
-        if (event.notExecuted) dispatchedNotExecuted = true;
-        else dispatchedToolCall = true;
+  const parser = new ToolChannelParser(input.catalog);
+  // Only the transport's successful completion callback may release requests.
+  // A finish_reason can arrive after the final closing tag, in a separate delta.
+  const pending: Extract<StreamEvent,{type:'tool_call'}>[] = [];
+  let complete: StreamEvent | undefined;
+  let flushed = false;
+  let produced = false;
+  let unexpectedNative = false;
+  const forward = async (event: StreamEvent, synthetic = false) => {
+    const before = parser.duplicates;
+    const events = parser.rewriteEvents([event]);
+    for (let i = before; i < parser.duplicates; i++) input.onDuplicate?.();
+    for (const next of events) {
+      if (next.type === 'stream_complete') {
+        if (!synthetic) complete = next;
+      } else if (next.type === 'tool_call') {
+        pending.push(next);
+      } else {
+        if (next.type === 'content_token') produced = true;
+        await input.dispatch(next);
       }
-      await input.dispatch(event);
     }
   };
-
   return {
     async onEvent(event) {
-      if (event.type === 'content_token') turnText += event.content || '';
-      // The parser buffers content and suppresses it from the first look-alike
-      // marker on, so the markup never reaches the visible answer. Any
-      // `stream_complete` it sees flushes the buffer itself and resets.
-      await forward(parser.rewriteEvents([event]), false);
+      if (flushed) return;
+      // This request advertised no native tools. Never promote an unsolicited
+      // second representation, even when it precedes the text in the stream.
+      if (event.type === 'tool_call') unexpectedNative = true;
+      else await forward(event);
     },
     async flush() {
-      // Only the synthesised calls; the synthetic completion is not a provider
-      // event and must not reach the handlers.
-      const events = parser.rewriteEvents([createStreamEvent.streamComplete()]);
-      await forward(events, true);
-
-      if (dispatchedToolCall) return;
-      // A look-alike that nothing could read: say the model tried and the app
-      // did not act, instead of leaving the markup to vanish into nothing.
-      const marker = indexOfToolCallMarker(turnText);
-      if (marker < 0) return;
-      const rawText = turnText.slice(marker).trim();
-      if (!rawText) return;
-      await input.dispatch(createStreamEvent.toolCall(rawText, undefined, undefined, true));
+      if (flushed) return;
+      flushed = true;
+      await forward(createStreamEvent.streamComplete(), true);
+      if (unexpectedNative && !pending.length) pending.push(createStreamEvent.toolCall('', undefined, undefined, true));
+      const rejected = input.acceptsFinish?.() === false;
+      for (const event of pending) {
+        produced = true;
+        // The raw frame belongs only on a not-executed card. A compact JSON
+        // frame is not a provider call ID, even if it fits its length limit.
+        const card = rejected || event.notExecuted
+          ? createStreamEvent.toolCall(event.toolCall, undefined, undefined, true)
+          : { ...event, toolCall: '' };
+        await input.dispatch(card);
+      }
+      if (complete) await input.dispatch(complete);
     },
-    producedOutput: () => forwardedContent || dispatchedToolCall || dispatchedNotExecuted,
+    producedOutput: () => produced,
   };
 }

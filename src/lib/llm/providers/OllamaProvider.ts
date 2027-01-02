@@ -10,13 +10,14 @@ import {
 } from '../provider-field-support';
 
 export class OllamaProvider extends BaseProvider {
+  readonly toolAdapter = 'ollama' as const;
   private sseClient: SSEClient;
   private aborted: boolean = false;
   private currentReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private thinkingStrategy: ThinkingModeStrategy | null = null;
 
-  constructor(baseUrl: string) {
-    super('Ollama', baseUrl);
+  constructor(baseUrl: string, instanceName = 'Ollama') {
+    super(instanceName, baseUrl);
     this.sseClient = new SSEClient();
   }
 

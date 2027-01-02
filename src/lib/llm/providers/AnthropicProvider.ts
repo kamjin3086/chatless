@@ -78,11 +78,12 @@ export function buildAnthropicRequestOptions(
 }
 
 export class AnthropicProvider extends BaseProvider {
+  readonly toolAdapter = 'anthropic' as const;
   private sseClient: SSEClient;
   private thinkingStrategy: ThinkingModeStrategy;
 
-  constructor(baseUrl: string, apiKey?: string) {
-    super('Anthropic', baseUrl, apiKey);
+  constructor(baseUrl: string, apiKey?: string, instanceName = 'Anthropic') {
+    super(instanceName, baseUrl, apiKey);
     this.sseClient = new SSEClient('AnthropicProvider');
     // Claude使用标准thinking策略（新架构）
     this.thinkingStrategy = ThinkingStrategyFactory.createStandardStrategy();
@@ -233,6 +234,10 @@ export class AnthropicProvider extends BaseProvider {
       }
     }
 
+    callbacks.onToolWire?.(
+      Array.isArray(body.tools) ? body.tools.length : 0,
+      (body.tool_choice as { type?: string } | undefined)?.type,
+    );
     // 重置策略状态
     this.thinkingStrategy.reset();
 

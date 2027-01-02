@@ -23,6 +23,8 @@ import { markError, markPendingAuth, markSuccess } from './ToolCardUpdater';
 import type { ToolAdapter } from './ToolAdapter';
 import { ToolInvocation } from './ToolInvocation';
 import { appendWorkspaceToolStep } from '@/lib/agentWorkspace/manifestService';
+import { WEB_SEARCH_SERVER_NAME } from '@/lib/mcp/nativeTools/webSearch';
+import { WebSearchError } from '@/lib/websearch/searchError';
 import { buildFatalErrorHints, buildHelpfulNonOkMessage, detectFatalFailure, isNonFatalNonOkResult, markKnownFailure } from './toolResultDiagnostics';
 import { isDirectorySemanticFsTool, isFilesystemServer, isShellServer, normalizeServerName } from '@/lib/mcp/toolNaming';
 import { filesystemOp, isPlanOnlyAllowed, isReplayableRead } from './policy/toolRisk';
@@ -56,13 +58,18 @@ function isDirectoryScopedFilesystemTool(tool: string): boolean {
  *
  * 多工具顺序和下一模型步由 AgentLoopRunner 统一承担；Pipeline 只负责一次调用。
  */
+// Only local errors can provide diagnostics. A remote result with a coincidentally
+// named property must never be able to put its payload into the phone log.
+const diagnosticsKey = Symbol('tool diagnostics');
+type ToolLogDiagnostics = Pick<WebSearchError,'category'> & {provider?: string};
+
 /**
  * One line per tool call into the console, which is what the phone's log export carries.
  *
- * Before this, an exported log could say that a run happened but not which call failed or with
- * what answer, so a report from a phone that is not plugged in could not be read. Failures are
- * the interesting half, so they keep the code and the message the model was handed; successes
- * stay one short line each.
+ * Failures keep the code and, when the catch classified them, the safe
+ * category/provider facts; successes stay one short line each. Neither
+ * half ever carries a raw error message or call arguments, which can hold
+ * queries, URLs, or credentials.
  */
 function logToolCall(
   invocation: ToolInvocation,
@@ -71,31 +78,30 @@ function logToolCall(
 ): void {
   const name = `${invocation.server}__${invocation.tool}`;
   const record = result as
-    | { error?: { code?: string; message?: string }; skipped?: boolean; reason?: string }
+    | {
+        error?: string | { code?: string };
+        errorDetails?: { code?: string };
+        skipped?: boolean;
+        reason?: string;
+        [diagnosticsKey]?: ToolLogDiagnostics;
+      }
     | null;
   if (record?.error) {
-    console.warn(
-      `[tool] ${name} FAILED ${ms}ms ${record.error.code ?? 'ERROR'} :: ${clip(record.error.message ?? '', 300)}`,
-    );
+    const candidate = typeof record.error === 'string'
+      ? record.errorDetails?.code ?? record.error : record.error.code;
+    const code = typeof candidate === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(candidate) ? candidate : 'ERROR';
+    let line = `[tool] ${name} FAILED ${ms}ms ${code}`;
+    const diagnostics = record[diagnosticsKey];
+    if (diagnostics?.category) line += ` category=${diagnostics.category}`;
+    if (diagnostics?.provider) line += ` provider=${diagnostics.provider}`;
+    console.warn(line);
     return;
   }
   if (record?.skipped) {
-    console.info(`[tool] ${name} skipped ${ms}ms ${record.reason ?? ''}`.trim());
+    console.info(`[tool] ${name} skipped ${ms}ms`);
     return;
   }
-  console.info(`[tool] ${name} ok ${ms}ms args=${clip(safeArgs(invocation.args), 160)}`);
-}
-
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max)}…`;
-}
-
-function safeArgs(args: unknown): string {
-  try {
-    return JSON.stringify(args ?? {});
-  } catch {
-    return '{…}';
-  }
+  console.info(`[tool] ${name} ok ${ms}ms`);
 }
 
 export class ToolExecutionPipeline {
@@ -595,6 +601,12 @@ export class ToolExecutionPipeline {
       // A deadline hit on a call whose side effect is unknown must not read
       // as "retry this": the model is told to verify, never to replay.
       const timedOutUncertain = e instanceof ToolDeadlineError && !isReadOnly;
+      let diagnostics: ToolLogDiagnostics | undefined;
+      if (e instanceof WebSearchError) {
+        diagnostics = {category:e.category,provider:e.provider};
+      } else if (e instanceof ToolDeadlineError && server === WEB_SEARCH_SERVER_NAME && tool === 'search') {
+        diagnostics = {category:'timeout'};
+      }
       const hints = timedOutUncertain
         ? [
             `The call exceeded its ${e.deadlineMs}ms execution deadline and its side effect is unknown.`,
@@ -621,6 +633,7 @@ export class ToolExecutionPipeline {
         },
         resultStatus: isReadOnly ? 'failed' : 'unknown',
       };
+      if (diagnostics) Object.defineProperty(summary, diagnosticsKey, {value: diagnostics});
       markError({ assistantMessageId, server, tool, cardId }, lastErr);
       try {
         await appendWorkspaceToolStep({

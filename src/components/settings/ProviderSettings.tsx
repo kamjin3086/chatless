@@ -399,7 +399,7 @@ function ProviderSettingsImpl({
       <AdvancedSettingsDialog
         open={_advancedDialogOpen}
         onOpenChange={setAdvancedDialogOpen}
-        provider={provider}
+        provider={{...provider, models:modelsForDisplay}}
         onPreferenceChange={onPreferenceChange}
       />
     )}

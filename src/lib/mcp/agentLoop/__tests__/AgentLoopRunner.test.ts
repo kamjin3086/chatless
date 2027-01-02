@@ -3,13 +3,18 @@ import type { StreamCallbacks, Message } from '@/lib/llm/types';
 import type { Conversation, Message as ChatMessage } from '@/types/chat';
 import { AgentLoopRunner, EMPTY_MODEL_OUTPUT_NOTICE } from '../AgentLoopRunner';
 
+import { clockFrames } from '@/lib/llm/providers/__tests__/clockFrames';
+import {SKILL_USAGE_TOOLS} from '@/lib/mcp/nativeTools/skillUnifiedTools';
+import { SCRIPT_RUN_TOOL_DEFINITION } from '@/lib/mcp/nativeTools/androidScript';
+
 const mocks = vi.hoisted(() => {
   const conversations: Conversation[] = [];
-  return { stream: vi.fn(), execute: vi.fn(), append: vi.fn(), status: vi.fn(), cite: vi.fn(),
+  return { guidance: false, web: false, fetch: vi.fn(), stream: vi.fn(), execute: vi.fn(), append: vi.fn(), status: vi.fn(), cite: vi.fn(),
     loadEvents: vi.fn(), capability: vi.fn(), evidence: vi.fn(),
     store: { conversations, setAgentRunState: vi.fn(), updateMessage: vi.fn(), updateMessageContentInMemory: vi.fn(), dispatchMessageAction: vi.fn() },
   };
 });
+vi.mock('@/lib/request', () => ({ tauriFetch: mocks.fetch }));
 vi.mock('@/lib/llm', () => ({ streamChat: mocks.stream, cancelStream: vi.fn(), chat: vi.fn() }));
 vi.mock('@/lib/llm/ProviderRegistry', () => ({ ProviderRegistry: { get: () => ({ cancelStream: vi.fn() }) } }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
@@ -27,10 +32,13 @@ vi.mock('@/lib/rag/CitationService', () => ({ applyCitations: mocks.cite }));
 vi.mock('@/lib/rag/EvidenceRegistry', () => ({
   listEvidence: mocks.evidence, clearEvidenceRegistry: vi.fn(), restoreEvidence: vi.fn(),
 }));
-vi.mock('@/lib/mcp/promptInjector', () => ({ buildMcpSystemInjections: async () => ({ useNativeTools: true }) }));
-vi.mock('../buildAgentPromptEnvelope', () => ({
-  buildAgentPromptEnvelope: () => ({ prefixMessages: [], tools: [{ name: 'fs__write' }] }),
-}));
+vi.mock('@/lib/mcp/promptInjector', () => ({ buildMcpSystemInjections: async () => ({ useNativeTools: true,
+  systemMessages: mocks.guidance ? [{id:'builtin:android-scripting',layer:'conversation',order:75,content:'ESSENTIALS'}] : [],
+  builtinGuides: new Map([['android-scripting',{id:'builtin:android-scripting',layer:'turn',order:75,content:'FULL_WORKFLOW'}]]),
+  nativeTools: [...(mocks.web ? [{name:'web__search',parameters:{type:'object'}}] : []),
+    {name:'skill__guide',parameters:(SKILL_USAGE_TOOLS.find(t=>t.name==='guide')!.input_schema as {schema:unknown}).schema},
+    {name: 'script__run', parameters: (SCRIPT_RUN_TOOL_DEFINITION.input_schema as { schema: unknown }).schema}] }) }));
+
 vi.mock('../resolveAgentToolCapability', () => ({ resolveAgentToolCapability: mocks.capability }));
 vi.mock('../AgentRunEventStore', () => ({ AgentRunEventStore: {
   ensureRun: vi.fn(), loadEvents: mocks.loadEvents, appendEvent: mocks.append, setRunStatus: mocks.status,
@@ -41,16 +49,17 @@ vi.mock('@/lib/chat/stream/StreamOrchestrator', () => ({ StreamOrchestrator: cla
   getContext() { return { content: this.content }; }
   createCallbacks() {
     return {
+      onStart:(simulateBypass=false)=>simulateBypass && this.config.onToolCall({server:'script',tool:'run',args:{source:'1'},callId:'bypass',cardId:'bypass',lockKey:'bypass'}),
       onEvent: async (event: any) => {
         await Promise.resolve(); // Exercise providers that do not await callbacks.
-        if (event.type === 'tool_call') {
+        if (event.type === 'tool_call' && !event.notExecuted) {
           // A native event carries `request`; the prompt track's synthesised
           // event carries the parsed call and the handler mints the ids.
           await this.config.onToolCall(event.request ?? {
             server: event.parsed?.serverName,
             tool: event.parsed?.toolName,
             args: event.parsed?.arguments ? JSON.parse(event.parsed.arguments) : {},
-            callId: event.toolCall,
+            callId: event.toolCall || 'prompt-call',
             cardId: 'card',
             lockKey: event.toolCall,
           });
@@ -83,6 +92,8 @@ beforeEach(() => {
   // may fail at a durable boundary before consuming its prepared transport.
   vi.resetAllMocks();
   vi.mocked(getRunSettings).mockResolvedValue({ ...DEFAULT_RUN_SETTINGS, retryDelayMs: 0, retryEnabled: false });
+  mocks.guidance = false;
+  mocks.web = false;
   mocks.store.conversations = [];
   mocks.capability.mockReturnValue({ track: 'native', useNativeTools: true, renderMode: 'tool_role' });
   mocks.append.mockResolvedValue(undefined);
@@ -95,6 +106,41 @@ beforeEach(() => {
 });
 
 describe('AgentLoopRunner execution boundaries', () => {
+  it.each(['SYNTAX','RUNTIME','SCRIPT_GRANT_REQUIRED'])('adds guidance only after confirmed %s without replay',async code=>{
+    mocks.guidance = true;
+    mocks.execute.mockResolvedValue({ok:false,error:{code,message:'private exception'}});
+    mocks.stream.mockImplementationOnce(async (_p,_m,_history,cb)=>{
+      cb.onEvent({type:'tool_call', request:{server:'script',tool:'run',args:{source:'1'},callId:'one',cardId:'one',lockKey:'one'}});
+      finish(cb);
+    }).mockImplementationOnce(async (_p,_m,_history,cb)=>{
+      cb.onEvent({type:'content_token',content:'done'});
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    const systems=mocks.stream.mock.calls.map(([, ,messages])=>JSON.stringify(messages.filter((m:Message)=>m.role==='system')));
+    expect(systems[0]).toContain('ESSENTIALS');
+    expect(systems[1]).toContain(code==='SCRIPT_GRANT_REQUIRED'?'ESSENTIALS':'FULL_WORKFLOW');
+    expect(systems[1]).not.toContain('private exception');
+  });
+  it.each([true,false])('does not duplicate guides after repeated failures (read first: %s)',async readFirst=>{
+    mocks.guidance = true;
+    const sequence = readFirst ? ['skill','script','script'] : ['script','script'];
+    mocks.execute.mockImplementation(async ({server})=> server === 'skill' ? {ok:true} : {ok:false,error:{code:'RUNTIME'}});
+    let step=0;
+    mocks.stream.mockImplementation(async (_p,_m,_history,cb)=>{
+      const server=sequence[step++];
+      const callId=String(step);
+      if(server) cb.onEvent({type:'tool_call',request:{server,tool:server==='skill'?'guide':'run',args:server==='skill'?{id:'android-scripting'}:{source:callId},callId,cardId:callId,lockKey:callId}});
+      else cb.onEvent({type:'content_token',content:'done'});
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledTimes(sequence.length);
+    const prefix=mocks.stream.mock.calls.at(-1)![2].filter((m:Message)=>m.role==='system');
+    expect(JSON.stringify(prefix).match(/FULL_WORKFLOW/g)??[]).toHaveLength(readFirst?0:1);
+  });
   function configure(maxToolRounds = 50, retryDelayMs = 0) {
     vi.mocked(getRunSettings).mockResolvedValue({ ...DEFAULT_RUN_SETTINGS, maxToolRounds, retryDelayMs });
   }
@@ -170,6 +216,90 @@ describe('AgentLoopRunner execution boundaries', () => {
     expect(mocks.stream.mock.calls[2][2]).toEqual(mocks.stream.mock.calls[1][2]);
     expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
   });
+  async function thinkOnly(_p: unknown, _m: unknown, _h: unknown, cb: any) {
+    cb.onEvent({ type: 'thinking_token', content: 'private-reasoning' });
+    cb.onFinishReason?.('stop');
+    finish(cb);
+  }
+
+  it.each(['native', 'prompt'])('recovers a completed thinking-only %s turn once without tools', async (track) => {
+    mocks.capability.mockReturnValue({ track, useNativeTools: track === 'native', renderMode: 'tool_role' });
+    const log = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      mocks.stream.mockImplementationOnce(thinkOnly).mockImplementationOnce(async (_p, _m, _h, cb) => {
+        cb.onEvent({ type: 'content_token', content: 'No live data available.' });
+        finish(cb);
+      });
+      await AgentLoopRunner.run(params);
+      expect(mocks.stream).toHaveBeenCalledTimes(2);
+      const [, , messages, , options] = mocks.stream.mock.calls[1];
+      expect(options.tools).toBeUndefined();
+      expect(options.toolChoice).toBe('none');
+      expect(messages[0].role).toBe('system');
+      expect(messages[0].content).toContain('Do not call tools');
+      expect(JSON.stringify(messages)).not.toContain('private-reasoning');
+      expect(JSON.stringify(mocks.append.mock.calls)).not.toContain('Do not call tools');
+      expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+      const logs = JSON.stringify(log.mock.calls);
+      expect(logs).toContain('thinkingChars');
+      expect(logs).toContain('stop');
+      expect(logs).not.toContain('private-reasoning');
+      expect(logs).not.toContain('No live data available.');
+    } finally { log.mockRestore(); }
+  });
+
+  it.each(['native', 'markup', 'thinking', 'disconnect'])('never executes or retries a recovery returning %s', async (kind) => {
+    configure();
+    mocks.stream.mockImplementationOnce(thinkOnly).mockImplementationOnce(async (p, m, h, cb) => {
+      if (kind === 'disconnect') return cb.onError(new Error('connection lost'));
+      if (kind === 'thinking') return thinkOnly(p, m, h, cb);
+      if (kind === 'native') tool(cb, 'blocked');
+      else cb.onEvent({ type: 'content_token', content: '<tool_call>{"server":"fs","tool":"write","args":{}}</tool_call>' });
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.append.mock.calls.some(([p]) => p.event.type === 'tool_call_requested')).toBe(false);
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'failed');
+  });
+
+  it('does not rerun a tool before recovering the final answer', async () => {
+    mocks.stream.mockImplementationOnce(async (_p, _m, _h, cb) => { tool(cb, 'once'); finish(cb); })
+      .mockImplementationOnce(thinkOnly)
+      .mockImplementationOnce(async (_p, _m, _h, cb) => { cb.onEvent({ type: 'content_token', content: 'done' }); finish(cb); });
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).toHaveBeenCalledOnce();
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+  });
+
+  it.each(['regenerate', 'length', 'content_filter', 'tool_calls', 'unknown', 'limit', 'image'])('does not recover %s', async (kind) => {
+    if (kind === 'limit') configure(0);
+    mocks.stream.mockImplementationOnce(async (_p, _m, _h, cb) => {
+      cb.onEvent({ type: 'thinking_token', content: 'notes' });
+      cb.onFinishReason?.(['length', 'content_filter', 'tool_calls', 'unknown'].includes(kind) ? kind : 'stop');
+      finish(cb);
+    });
+    await AgentLoopRunner.run({ ...params, regenerate: kind === 'regenerate',
+      input: kind === 'image' ? { text: 'write', images: ['photo'] } : undefined });
+    expect(mocks.stream).toHaveBeenCalledOnce();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it('discards a thinking-only inline draft before a plain answer', async () => {
+    mocks.stream.mockImplementationOnce(async (_p, _m, _h, cb) => {
+      cb.onEvent({ type: 'content_token', content: '<think>private</think>  ' });
+      finish(cb);
+    }).mockImplementationOnce(async (_p, _m, _h, cb) => {
+      cb.onEvent({ type: 'content_token', content: 'done' });
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mocks.append.mock.calls)).not.toContain('private');
+    expect(mocks.status).toHaveBeenLastCalledWith('run', 'completed');
+  });
+
   it('does not treat a completed empty response as a disconnect', async () => {
     configure();
     await AgentLoopRunner.run(params);
@@ -520,6 +650,193 @@ describe('AgentLoopRunner execution boundaries', () => {
   // request carries no `tools`. The text must become a real tool call, and the
   // markup must never reach the answer that is shown and carried into round two.
   const TEXT_CALL = '<use_mcp_tool><server_name>mcp</server_name><tool_name>search</tool_name><arguments>{"q":"x"}</arguments></use_mcp_tool>';
+
+  it('guards the collection boundary even if a handler bypasses event dispatch',async()=>{
+    mocks.capability.mockReturnValue({track:'disabled',useNativeTools:false,renderMode:'text_wrapper'});
+    mocks.stream.mockImplementationOnce(async (_p,_m,_history,cb)=>{cb.onStart(true);finish(cb);});
+    await AgentLoopRunner.run(params);
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+  it.each(['native','prompt','disabled','regenerate'])('does not run both representations on %s', async mode => {
+    const track = mode === 'regenerate' ? 'native' : mode;
+    mocks.capability.mockReturnValue({track, useNativeTools:track === 'native',renderMode:'tool_role'});
+    mocks.stream.mockImplementationOnce(async (_p,_m,_history,cb) => {
+      cb.onEvent({type:'content_token',content:'<tool_call>{"server":"fs","tool":"write","args":{"path":"id"}}</tool_call>'});
+      tool(cb,'id');
+      finish(cb);
+    });
+    await AgentLoopRunner.run({...params, regenerate:mode === 'regenerate'});
+    expect(mocks.execute).toHaveBeenCalledTimes(mode === 'native' || mode === 'prompt' ? 1 : 0);
+  });
+
+  it.each(['length','content_filter','disconnect','malformed'])('does not dispatch or recover a %s text call', async mode => {
+    mocks.capability.mockReturnValue({track:'prompt',useNativeTools:false,renderMode:'text_wrapper'});
+    mocks.stream.mockImplementationOnce(async (_p,_m,_history,cb) => {
+      cb.onEvent({type:'thinking_token',content:'reasoning'});
+      cb.onEvent({type:'content_token',content:mode === 'malformed' ? '<tool_call>bad' : TEXT_CALL});
+      if (mode === 'disconnect') return cb.onError(new Error('connection lost'));
+      cb.onFinishReason(mode === 'malformed' ? 'stop' : mode);
+      finish(cb);
+    });
+    await AgentLoopRunner.run(params);
+    expect(mocks.stream).toHaveBeenCalledOnce();
+    expect(mocks.execute).not.toHaveBeenCalled();
+    if (mode === 'malformed') expect(mocks.status).toHaveBeenLastCalledWith('run','completed');
+  });
+
+  const photoHistory: Message[] = [
+    {role:'user', content:'previous photo', images:['https://example.test/private.jpg']},
+    {role:'assistant', content:'a keyboard'}, ...params.historyForLlm,
+  ];
+
+  it.each([true, false])(
+    'sends native guide and script schemas and preserves both result IDs (search %s)',
+    async (web) => {
+      mocks.web = web;
+      const { OpenAICompatibleProvider } = await import(
+        '@/lib/llm/providers/OpenAICompatibleProvider'
+      );
+      const provider = new OpenAICompatibleProvider(
+        'https://example.test/v1',
+        undefined,
+        'fixture',
+      );
+      vi.spyOn(provider as any, 'getApiKey').mockResolvedValue('fixture');
+      const response = (delta: unknown, finish: string) =>
+        new Response(
+          [
+            JSON.stringify({ choices: [{ delta }] }),
+            JSON.stringify({ choices: [{ delta: {}, finish_reason: finish }] }),
+            '[DONE]',
+          ]
+            .map((v) => 'data: ' + v + '\n\n')
+            .join(''),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      const call = (id: string, name: string, args: unknown) =>
+        response(
+          {
+            tool_calls: [
+              {
+                index: 0,
+                id,
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          },
+          'tool_calls',
+        );
+      mocks.fetch
+        .mockResolvedValueOnce(
+          call('guide_id', 'skill__guide', { id: 'android-scripting' }),
+        )
+        .mockResolvedValueOnce(
+          call('script_id', 'script__run', { source: '[0,1,1,2,3]' }),
+        )
+        .mockResolvedValueOnce(response({ content: '0,1,1,2,3' }, 'stop'));
+      mocks.stream.mockImplementation((_p, m, history, cb, opts) =>
+        provider.chatStream(m, history, cb, opts),
+      );
+      mocks.execute
+        .mockResolvedValueOnce({ ok: true, content: 'Use JavaScript.' })
+        .mockResolvedValueOnce({ ok: true, content: '0,1,1,2,3' });
+      await AgentLoopRunner.run({
+        ...params,
+        originalUserContent: 'Fibonacci',
+      });
+      expect(mocks.capability).toHaveBeenCalledOnce();
+      expect(mocks.fetch).toHaveBeenCalledTimes(3);
+      const bodies = mocks.fetch.mock.calls.map(([, options]) => options.body);
+      for (const body of bodies) {
+        expect(body.tool_choice).toBe('auto');
+        expect(body.tools.map((tool: any) => tool.function.name)).toEqual(
+          expect.arrayContaining(['skill__guide', 'script__run']),
+        );
+        expect(
+          body.tools.some((tool: any) => tool.function.name === 'web__search'),
+        ).toBe(web);
+        expect(JSON.stringify(body.messages)).not.toContain('<use_mcp_tool>');
+      }
+      expect(
+        bodies[2].messages
+          .filter((m: Message) => m.role === 'tool')
+          .map((m: Message) => m.tool_call_id),
+      ).toEqual(['guide_id', 'script_id']);
+      expect(mocks.execute).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([true,false])('delivers the captured clock SSE once (web search in catalog: %s)', async web => {
+    mocks.web = web;
+    const debug = vi.spyOn(console,'debug').mockImplementation(() => {});
+    const { OpenAICompatibleProvider } = await import('@/lib/llm/providers/OpenAICompatibleProvider');
+    const provider = new OpenAICompatibleProvider('https://example.test/v1', undefined, 'fixture');
+    vi.spyOn(provider as any, 'getApiKey').mockResolvedValue('fixture');
+    mocks.fetch.mockResolvedValue(new Response(clockFrames().map(frame => 'data: '+frame+'\n\n').join(''), {
+      headers: {'content-type':'text/event-stream'},
+    }));
+    mocks.capability.mockReturnValue({ track:'prompt', useNativeTools:false, renderMode:'text_wrapper' });
+    mocks.stream.mockImplementationOnce((_p,m,history,cb) => provider.chatStream(m,history,cb))
+      .mockImplementationOnce(async (_p,_m,_history,cb) => {
+        cb.onEvent({type:'content_token',content:'It is 10:15.'}); finish(cb);
+      });
+    mocks.execute.mockResolvedValue({ok:true, content:'10:15'});
+    await AgentLoopRunner.run({...params, historyForLlm:photoHistory});
+    const counters = debug.mock.calls.filter(([label]) => label === '[AgentLoopRunner] step output').map(([,data]) => data);
+    debug.mockRestore();
+    expect(counters).toMatchObject([
+      {providerChars:103,contentChars:103,thinkingChars:47,answerChars:0,parsedCalls:1,unreadableCalls:0,dispatchedCalls:1,recovery:false},
+      {parsedCalls:0,recovery:false},
+    ]);
+    expect(JSON.stringify(counters)).not.toContain('clock.now');
+    expect(mocks.append.mock.calls.filter(([p]) => p.event.type === 'tool_call_requested')).toHaveLength(1);
+    expect(mocks.append.mock.calls.filter(([p]) => p.event.type === 'tool_call_output')).toHaveLength(1);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
+    expect(mocks.execute.mock.calls[0][0]).toMatchObject({server:'script',tool:'run',args:{source:'clock.now()'}});
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mocks.stream.mock.calls[1][2])).toContain('10:15');
+    expect(mocks.status).toHaveBeenLastCalledWith('run','completed');
+  });
+
+  it('never replays the latest photo supplement even after the request is compacted', async () => {
+    mocks.stream.mockImplementationOnce(async (_p,_m,_history,cb) => {
+      await AgentLoopRunner.steer('run', {text:'look',images:['new-photo']});
+      requestCompact('conversation');
+      finish(cb);
+    }).mockImplementationOnce(thinkOnly);
+    await AgentLoopRunner.run({...params, historyForLlm:photoHistory});
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(mocks.stream.mock.calls[1][4].toolChoice).not.toBe('none');
+  });
+
+  it('does not recover a continuation with pending photo input', async () => {
+    mocks.loadEvents.mockResolvedValue([{type:'user_message',content:'first'},
+      {type:'queued_user_input',inputId:'new',content:'look',images:['new-photo']}]);
+    mocks.stream.mockImplementationOnce(thinkOnly);
+    await AgentLoopRunner.run({...params, continuationRunId:'previous',continuationPrompt:'continue'});
+    expect(mocks.stream).toHaveBeenCalledOnce();
+  });
+
+  it('omits historical photos on the text-only closing pass without changing history', async () => {
+    const { OpenAICompatibleProvider } = await import('@/lib/llm/providers/OpenAICompatibleProvider');
+    const provider = new OpenAICompatibleProvider('https://example.test/v1', undefined, 'fixture');
+    vi.spyOn(provider as any, 'getApiKey').mockResolvedValue('fixture');
+    for (const delta of [{reasoning_content:'thinking'}, {content:'I cannot check.'}]) {
+      const data = JSON.stringify({choices:[{delta,finish_reason:'stop'}]});
+      mocks.fetch.mockResolvedValueOnce(new Response('data: '+data+'\n\ndata: [DONE]\n\n', {headers:{'content-type':'text/event-stream'}}));
+    }
+    mocks.stream.mockImplementation((_p,m,history,cb,options) => provider.chatStream(m,history,cb,options));
+    await AgentLoopRunner.run({...params,historyForLlm:photoHistory});
+    expect(mocks.stream).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mocks.stream.mock.calls[0][2])).toContain('private.jpg');
+    const wire = JSON.stringify(mocks.fetch.mock.calls[1][1].body);
+    expect(wire).toContain('images are not available');
+    expect(wire).not.toMatch(/private\.jpg|image_url|data:image|clock.now|"tools"/);
+    expect(mocks.status).toHaveBeenLastCalledWith('run','completed');
+    expect(mocks.stream.mock.calls[1][4].toolChoice).toBe('none');
+    expect(photoHistory[0].images).toHaveLength(1);
+  });
 
   it('runs a text call on the prompt track and keeps its markup out of the answer', async () => {
     mocks.capability.mockReturnValueOnce({ track: 'prompt', useNativeTools: false, renderMode: 'text_wrapper' });

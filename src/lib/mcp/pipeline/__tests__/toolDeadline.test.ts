@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToolExecutionPipeline } from '../ToolExecutionPipeline';
 import { ToolInvocation } from '../ToolInvocation';
+import { WebSearchError } from '@/lib/websearch/searchError';
 
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
@@ -151,6 +152,7 @@ describe('tool execution deadline (design B)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('stops waiting for an unresponsive remote tool without declaring its effects safe', async () => {
@@ -272,6 +274,135 @@ describe('tool execution deadline (design B)', () => {
     await vi.advanceTimersByTimeAsync(2);
     const result = (await running) as any;
     expect(result.resultStatus).toBe('unknown');
+  });
+
+  it('logs a WebSearchError failure with only category, provider and elapsed ms', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const execute = vi.fn(async () => {
+      throw new WebSearchError('upstream_unavailable', 'brave', 42);
+    });
+    const pipeline = new ToolExecutionPipeline({
+      adapters: [{ server: 'web', canHandle: () => true, execute } as never],
+    });
+    const result = (await pipeline.run(
+      invocationFor('web', 'search', {
+        query: 'private-query-123',
+        apiKey: 'secret-token-456',
+      }),
+    )) as any;
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: false,
+      error: 'TOOL_EXEC_FAILED',
+      resultStatus: 'failed',
+      attempts: 1,
+      maxRetries: 0,
+    });
+    expect(result.errorDetails).toMatchObject({
+      code: 'TOOL_EXEC_FAILED',
+      server: 'web',
+      tool: 'search',
+    });
+    const line = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(line).toContain('web__search FAILED');
+    expect(line).toContain('TOOL_EXEC_FAILED');
+    expect(line).toContain('category=upstream_unavailable');
+    expect(line).toContain('provider=brave');
+    expect(line).toMatch(/\d+ms/);
+    expect(line).not.toContain('private-query-123');
+    expect(line).not.toContain('secret-token-456');
+    expect(line).not.toContain('args=');
+    expect(info).not.toHaveBeenCalledWith(
+      expect.stringContaining('private-query-123'),
+    );
+  });
+
+  it('logs a deadline hit for web__search as a scoped timeout without raw args', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const execute = neverSettling();
+    const pipeline = new ToolExecutionPipeline({
+      adapters: [{ server: 'web', canHandle: () => true, execute } as never],
+    });
+    const running = pipeline.run(
+      invocationFor('web', 'search', {
+        query: 'private-query-789',
+        url: 'https://private.example/?q=private-query-789',
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    const result = (await running) as any;
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: false, resultStatus: 'failed' });
+    const line = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(line).toContain('category=timeout');
+    expect(line).not.toContain('private-query-789');
+    expect(line).not.toContain('private.example');
+    expect(line).not.toContain('args=');
+  });
+
+  it('never logs an arbitrary exception message or success args', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const execute = vi.fn(async () => {
+      throw new Error(
+        'boom https://secret.example/?q=private-query-abc&key=secret-token-abc',
+      );
+    });
+    const pipeline = new ToolExecutionPipeline({
+      adapters: [
+        { server: 'knowledge', canHandle: () => true, execute } as never,
+      ],
+    });
+    const result = (await pipeline.run(
+      invocationFor('knowledge', 'search', { query: 'private-query-abc' }),
+    )) as any;
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      ok: false,
+      error: 'TOOL_EXEC_FAILED',
+      resultStatus: 'failed',
+      attempts: 1,
+      maxRetries: 0,
+    });
+    expect(result.errorDetails.code).toBe('TOOL_EXEC_FAILED');
+    const line = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(line).toContain('knowledge__search FAILED');
+    expect(line).toContain('TOOL_EXEC_FAILED');
+    expect(line).not.toContain('secret.example');
+    expect(line).not.toContain('private-query-abc');
+    expect(line).not.toContain('secret-token-abc');
+    expect(line).not.toContain('args=');
+
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const okExecute = vi.fn(async () => ({ ok: true }));
+    const okPipeline = new ToolExecutionPipeline({
+      adapters: [
+        {
+          server: 'knowledge',
+          canHandle: () => true,
+          execute: okExecute,
+        } as never,
+      ],
+    });
+    const okResult = (await okPipeline.run(
+      invocationFor('knowledge', 'search', {
+        query: 'private-query-ok',
+        token: 'secret-token-ok',
+      }),
+    )) as any;
+    expect(okResult).toEqual({ ok: true });
+    const okLine = info.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(okLine).toContain('knowledge__search ok');
+    expect(okLine).toMatch(/\d+ms/);
+    expect(okLine).not.toContain('private-query-ok');
+    expect(okLine).not.toContain('secret-token-ok');
+    expect(okLine).not.toContain('args=');
   });
 
   it('waits for the adapter native deadline plus grace instead of the run timeout', async () => {

@@ -8,7 +8,7 @@
  * insert/update functions the FSM uses.
  */
 import { describe, expect, it } from 'vitest';
-import { notExecutedCardState } from '../notExecutedCard';
+import { NOT_EXECUTED_MARKER, notExecutedCardState } from '../notExecutedCard';
 import {
   insertRunningCard,
   updateCardStatus,
@@ -41,7 +41,7 @@ function card(segments: MessageSegment[]): ToolCardSegment {
 describe('an unreadable look-alike call', () => {
   const rawText = '[[calling knowledge__search with query: 卡布奇诺 温度]]';
 
-  it('ends as an error card that names the call, the raw text and the remedy', () => {
+  it('ends as an error card that names the call and keeps the raw text, with no remedy', () => {
     const state = notExecutedCardState(rawText);
     const segment = card(notExecutedSegments(rawText));
 
@@ -51,22 +51,27 @@ describe('an unreadable look-alike call', () => {
     expect(segment.status).not.toBe('pending_auth');
     expect(segment.server).toBe('knowledge');
     expect(segment.tool).toBe('search');
-    expect(state.errorMessage.startsWith('未执行')).toBe(true);
+    expect(state.rawText).toBe(rawText);
     expect(state.errorMessage).toContain(rawText);
-    expect(state.errorMessage).toContain('原生API');
+    // No unconditional Native advice: the card localizes the summary at
+    // render time, so the stored message carries no remedy at all.
+    expect(state.errorMessage).not.toContain('原生API');
+    expect(state.errorMessage).not.toContain('开启该服务');
     expect(segment.errorMessage).toBe(state.errorMessage);
   });
 
-  it('shows the wording first, so the collapsed row is not the raw markup', () => {
+  it('marks the message so the card can tell it apart from an ordinary error', () => {
     const state = notExecutedCardState(rawText);
-    expect(state.errorMessage.split('\n')[0]).toBe('未执行：模型把工具调用写成了文字，应用没有执行。');
+    expect(state.errorMessage.split('\n')[0]).toBe(NOT_EXECUTED_MARKER);
   });
 
   it('falls back to neutral names when the markup names no tool', () => {
     const state = notExecutedCardState('<|tool_call>call:???');
     expect(state.server).toBe('未知服务');
     expect(state.tool).toBe('工具调用');
+    expect(state.rawText).toBe('<|tool_call>call:???');
     expect(state.errorMessage).toContain('<|tool_call>call:???');
+    expect(state.errorMessage).not.toContain("原生API");
   });
 });
 

@@ -16,6 +16,7 @@ import {
  * - 参考文档：`https://platform.openai.com/docs/api-reference/responses/create`
  */
 export class OpenAIResponsesProvider extends BaseProvider {
+  readonly toolAdapter = 'openai-responses' as const;
   private sseClient: SSEClient;
   private thinkingStrategy: ThinkingModeStrategy;
 

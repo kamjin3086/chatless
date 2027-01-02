@@ -27,6 +27,7 @@ import type { PromptBlock } from './prompt/composition';
 export interface InjectionResult {
   /** Prompt blocks; the agent envelope merges them into one system message. */
   systemMessages: PromptBlock[];
+  builtinGuides?: ReadonlyMap<string, PromptBlock>;
   /** 是否应该使用原生工具调用 API */
   useNativeTools?: boolean;
   /** 原生工具定义列表（当 useNativeTools=true 时使用） */
@@ -59,7 +60,7 @@ export async function buildMcpSystemInjections(
   currentConversationId?: string, 
   providerName?: string,
   modelName?: string,
-  options?: { forceInject?: boolean; locale?: string; planOnly?: boolean; explicitSkillIds?: string[] }
+  options?: { protocol?: import('./agentLoop/resolveAgentToolCapability').ProtocolDecision; forceInject?: boolean; locale?: string; planOnly?: boolean; explicitSkillIds?: string[] }
 ): Promise<InjectionResult> {
   const result = await InjectionManager.inject({
     userContent: content,
@@ -67,6 +68,7 @@ export async function buildMcpSystemInjections(
     phase: 'initial',
     providerName,
     modelName,
+    protocol: options?.protocol,
     forceInject: options?.forceInject,
     locale: options?.locale,
     planOnly: options?.planOnly,
@@ -75,6 +77,7 @@ export async function buildMcpSystemInjections(
   
   return {
     systemMessages: result.systemMessages,
+    builtinGuides: result.builtinGuides,
     useNativeTools: result.useNativeTools,
     nativeTools: result.nativeTools,
     enabledServers: result.enabledServers,

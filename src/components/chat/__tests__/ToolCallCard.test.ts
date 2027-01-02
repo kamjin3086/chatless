@@ -225,3 +225,47 @@ describe('ToolCallCard localization', () => {
     expect(en).not.toContain('{path}');
   });
 });
+
+describe('ToolCallCard not-executed', () => {
+  const raw = '[[calling knowledge__search with query: 卡布奇诺]]';
+  const legacy =
+    '未执行：模型把工具调用写成了文字，应用没有执行。\n\n' +
+    raw +
+    '\n\n开启该服务的「原生API」，或换一个支持工具调用的模型。';
+
+  it.each(['zh', 'en'] as const)(
+    'shows only the localized non-execution summary on the collapsed %s row',
+    (loc) => {
+      locale = loc;
+      const html = render({
+        server: 'knowledge',
+        tool: 'search',
+        status: 'error',
+        errorMessage: legacy,
+      });
+      const collapsedRow = html.slice(
+        0,
+        html.indexOf('overflow-hidden transition-all'),
+      );
+      expect(collapsedRow).toContain('data-tool-error');
+      expect(collapsedRow).not.toContain(raw);
+      expect(collapsedRow).not.toContain('原生API');
+      expect(collapsedRow).not.toContain('模型把工具调用写成了文字');
+    },
+  );
+
+  it('collapses the raw text behind protocol details and drops the legacy remedy', () => {
+    locale = 'en';
+    const html = render({
+      server: 'knowledge',
+      tool: 'search',
+      status: 'error',
+      errorMessage: legacy,
+    });
+    expect(html).toContain('<details');
+    expect(html).toContain('View protocol details');
+    expect(html).toContain(raw);
+    expect(html).not.toContain('原生API');
+    expect(html).not.toContain('换一个支持工具调用的模型');
+  });
+});

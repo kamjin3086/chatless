@@ -1,19 +1,9 @@
 /**
  * Web search as a contribution (third pilot, plan §10 phase 2 flow).
  *
- * Takes the three `web`-server tools out of the hand-written CORE group. The
- * difference from the two previous pilots is WHERE the user's choice lives:
- * web search has a real persisted setting (`isWebSearchEnabled` in the web
- * search store), and today it suppresses INJECTION only - a call that
- * arrives while the setting is off still reaches the adapter and answers
- * with the adapter's own error. That is preserved by modeling the toggle as
- * the availability predicate, NOT as extension enablement: injection follows
- * the toggle, execution routing deliberately ignores availability (A08), so
- * a late call behaves exactly as before.
- *
- * The predicate makes the group DETECTABLE, so injection keeps the core-group
- * semantics it had: toggle on = tools in every step, toggle off = gone from
- * the next step, no sticky residue (`stickyWhenLoaded: false`).
+ * Availability controls discovery, not permission. The adapter independently
+ * rechecks the current mode, offline policy and provider before search/fetch.
+ * Execution routing stays available for late calls and separate download policy.
  *
  * The store read arrives through assembly injection - this file stays free
  * of store imports (§4.2). `download` keeps its unregistered risk: it writes
@@ -27,7 +17,7 @@ import type { BuiltinExtension } from '../contracts';
 
 export interface WebSearchDeps {
   /** The persisted user setting; false hides the tools from the next step. */
-  isWebSearchEnabled(): boolean;
+  isWebSearchEnabled(conversationId?: string): boolean;
 }
 
 const READ_WEB_TOOLS = new Set(['search', 'fetch']);
@@ -59,7 +49,8 @@ export function createWebSearchExtension(
             ? ('read' as const)
             : ('unknown' as const),
         })),
-        availability: () => deps.isWebSearchEnabled(),
+        availability: ({ conversationId }) =>
+          deps.isWebSearchEnabled(conversationId),
         loadAdapter: async () => {
           // Executor stays a core pipeline adapter; the bridge INSTANTIATES
           // it on first execution (the module sits in the barrel already),

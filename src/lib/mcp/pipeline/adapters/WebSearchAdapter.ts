@@ -4,8 +4,17 @@ import { appDataDir, join, dirname } from '@tauri-apps/api/path';
 
 import { WEB_SEARCH_SERVER_NAME } from '@/lib/mcp/nativeTools/webSearch';
 import { mcpCallHistory } from '@/lib/mcp/callHistory';
-import { getProviderCredentials, isMissingRequiredCredentials } from '@/lib/websearch/registry';
+import { getProviderCredentials } from '@/lib/websearch/registry';
+import {
+  classifyWebSearchInvokeError,
+  classifyWebSearchResult,
+  elapsedSince,
+  webSearchCredentialsError,
+  webSearchInvalidInputError,
+} from '@/lib/websearch/searchError';
 import { useWebSearchStore } from '@/store/webSearchStore';
+import { useNetworkPreferences } from '@/store/networkPreferences';
+import { webSearchForChat } from '@/lib/websearch/availability';
 import type { ToolAdapter } from '../ToolAdapter';
 import type { ToolInvocation } from '../ToolInvocation';
 
@@ -20,8 +29,20 @@ export class WebSearchAdapter implements ToolAdapter {
   }
 
   async execute(invocation: ToolInvocation): Promise<unknown> {
+    const startedAt = Date.now();
     const tool = String(invocation.tool || '').trim();
     const args = invocation.args || {};
+
+    const cfg = useWebSearchStore.getState();
+    const availability = webSearchForChat(cfg, useNetworkPreferences.getState(), invocation.conversationId);
+    const providerToUse = availability.provider;
+    if (tool !== 'download' && !availability.enabled) {
+      if (availability.reason === 'unconfigured') {
+        if (tool === 'fetch') throw new Error('WEB_SEARCH_CREDENTIALS_MISSING');
+        throw webSearchCredentialsError(providerToUse, elapsedSince(startedAt));
+      }
+      throw new Error(availability.reason === 'offline' ? 'WEB_SEARCH_OFFLINE' : 'WEB_SEARCH_DISABLED');
+    }
 
     // Cache hit
     if (mcpCallHistory.isDuplicateCall(WEB_SEARCH_SERVER_NAME, tool, args)) {
@@ -38,32 +59,7 @@ export class WebSearchAdapter implements ToolAdapter {
       return result;
     }
 
-    const cfg = useWebSearchStore.getState();
-    const providerToUse = cfg.getConversationProvider(invocation.conversationId) || cfg.provider;
-
-    const missingKey = isMissingRequiredCredentials(providerToUse as any, {
-      apiKeyGoogle: cfg.apiKeyGoogle,
-      cseIdGoogle: cfg.cseIdGoogle,
-      apiKeyBing: cfg.apiKeyBing,
-      apiKeyOllama: (cfg as any).apiKeyOllama,
-      apiKeyTavily: cfg.apiKeyTavily,
-      apiKeyBrave: cfg.apiKeyBrave,
-      searxngBaseUrl: cfg.searxngBaseUrl,
-    });
-
-    if (missingKey) {
-      throw new Error('WEB_SEARCH_CREDENTIALS_MISSING');
-    }
-
-    const { apiKey, cseId } = getProviderCredentials(providerToUse as any, {
-      apiKeyGoogle: cfg.apiKeyGoogle,
-      cseIdGoogle: cfg.cseIdGoogle,
-      apiKeyBing: cfg.apiKeyBing,
-      apiKeyOllama: (cfg as any).apiKeyOllama,
-      apiKeyTavily: cfg.apiKeyTavily,
-      apiKeyBrave: cfg.apiKeyBrave,
-      searxngBaseUrl: cfg.searxngBaseUrl,
-    });
+    const { apiKey, cseId } = getProviderCredentials(providerToUse, cfg);
 
     if (tool === 'fetch') {
       const url = typeof (args as any).url === 'string' ? String((args as any).url) : '';
@@ -77,7 +73,9 @@ export class WebSearchAdapter implements ToolAdapter {
     } else {
       // 默认 search
       const query = typeof (args as any).query === 'string' ? String((args as any).query) : '';
-      if (!query.trim()) throw new Error('MISSING_REQUIRED_ARGUMENT: query');
+      if (!query.trim()) {
+        throw webSearchInvalidInputError('query', providerToUse, elapsedSince(startedAt));
+      }
       const request: any = { provider: providerToUse, query, apiKey, cseId };
 
       // 高级参数
@@ -112,7 +110,16 @@ export class WebSearchAdapter implements ToolAdapter {
         request.timeRange = cfg.searxngTimeRange;
       }
 
-      result = await invoke('native_web_search', { request });
+      try {
+        result = await invoke('native_web_search', { request });
+      } catch (error) {
+        throw classifyWebSearchInvokeError(error, providerToUse, elapsedSince(startedAt));
+      }
+      // Only search validates its native result: fetch/download keep their
+      // own behaviour. An empty array is a success, not a failure.
+      const shape = classifyWebSearchResult(result, providerToUse, elapsedSince(startedAt));
+      if (!shape.ok) throw shape.error;
+      result = shape.results;
     }
 
     mcpCallHistory.recordCall(WEB_SEARCH_SERVER_NAME, tool, args, true, result);

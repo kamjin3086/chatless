@@ -183,7 +183,7 @@ export function buildSkillIndex(
 
   const availabilityLines = [
     '[Skills]',
-    'Skills are installed on this device. Read one with skill__guide(id) before acting on it:',
+    'Skills are installed on this device. Read one with skill__guide(id) before acting on it unless the full guide is already supplied:',
     'a guide says how to combine the tools you already have, and it grants nothing - approval works as usual.',
   ];
   if (userOnlyIds.length > 0) {
@@ -310,7 +310,7 @@ export function skillIndexBlocks(view: SkillIndexView): PromptBlock[] {
       order: 15,
       content: [
         '[Skill the user named for this turn]',
-        'skill__guide(id) before acting on it:',
+        'skill__guide(id) before acting on it unless the full guide is already supplied:',
         ...view.requested.map(requestedLine),
       ].join('\n'),
     });

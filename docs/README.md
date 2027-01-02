@@ -59,6 +59,9 @@ work lands.
 
 - [`runtime-self-management.md`](runtime-self-management.md) - proposed built-in Chatless Skill, existing approval and settings flows, resource management and safety boundaries.
 
+- [Agent defaults: contextual built-ins and opt-in web search](superpowers/plans/2027-01-02-agent-defaults.md) - delivery boundaries and offline evaluation.
+- **P0 — [Native tool protocol investigation and design](superpowers/specs/2027-01-01-native-tool-protocol.md)** and [repair plan](superpowers/plans/2027-01-01-native-tool-protocol.md) - provider identity, preference durability, route-aware selection and final wire verification.
+- [Text-tool delivery and answer recovery design](superpowers/specs/2027-01-01-text-tool-delivery.md) and [implementation plan](superpowers/plans/2027-01-01-text-tool-delivery.md) - provider handoff, prompt-tool parsing, historical media and separate search diagnostics.
 - [Platform-selected built-in skills implementation plan](superpowers/plans/2026-12-31-platform-builtin-skills.md) and [platform composition tests](acceptance/desktop-skills.audit.test.ts) - platform facts, workflow discovery and fallback behavior.
 
 ## Frozen snapshots

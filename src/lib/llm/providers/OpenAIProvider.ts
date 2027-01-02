@@ -16,6 +16,7 @@ import {
 } from '../provider-field-support';
 
 export class OpenAIProvider extends BaseProvider {
+  readonly toolAdapter = 'openai' as const;
   private sseClient: SSEClient;
   private aborted: boolean = false;
   private thinkingStrategy: ThinkingModeStrategy;
@@ -105,6 +106,7 @@ export class OpenAIProvider extends BaseProvider {
       body.stream_options = { include_usage: true };
     }
 
+    cb.onToolWire?.(Array.isArray(body.tools) ? body.tools.length : 0, body.tool_choice);
     try {
       this.aborted = false;
       this.thinkingStrategy.reset(); // 重置策略状态

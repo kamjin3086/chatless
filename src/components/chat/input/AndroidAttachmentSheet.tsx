@@ -44,7 +44,7 @@ export function AndroidAttachmentSheetSurface({
       </div>
       <div
         data-slot="android-attachment-sheet-scroll"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         {children}
       </div>

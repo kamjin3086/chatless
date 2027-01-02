@@ -15,6 +15,8 @@ import { ANDROID_EXTENSION_ID } from './android/contribution';
 import { normalizeServerName } from '@/lib/mcp/toolNaming';
 import { isScriptExecutionEnabled } from '@/lib/mcp/scriptGrant';
 import { isAndroidTauri } from '@/lib/utils/runtimePlatform';
+import { webSearchForChat } from '@/lib/websearch/availability';
+import { useNetworkPreferences } from '@/store/networkPreferences';
 import { useWebSearchStore } from '@/store/webSearchStore';
 import type { ExtensionRegistry } from './registry';
 
@@ -80,14 +82,13 @@ async function hasConversationKnowledge(
   }
 }
 
-/**
- * The persisted user toggle, read synchronously from the settings store.
- * Same read intentDetector feeds into `shouldExposeWebSearch` - one setting,
- * one reader path; the store import lives here because capability files may
- * not touch stores themselves (§4.2).
- */
-function isWebSearchEnabled(): boolean {
-  return !!useWebSearchStore.getState().isWebSearchEnabled;
+/** Use the same conversation-specific policy for discovery, prompting and execution. */
+function isWebSearchEnabled(conversationId?: string): boolean {
+  return webSearchForChat(
+    useWebSearchStore.getState(),
+    useNetworkPreferences.getState(),
+    conversationId,
+  ).enabled;
 }
 
 /**

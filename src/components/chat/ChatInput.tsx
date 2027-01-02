@@ -23,6 +23,7 @@ import { AndroidDocumentAttachmentStatus, useAndroidDocumentAttachment } from '.
 import { useAndroidChatNavigation } from './androidChatNavigation';
 import { AndroidPhotoPreview } from './input/AndroidPhotoPreview';
 import { useAndroidPhotoDraft } from './input/useAndroidPhotoDraft';
+import { createAttachmentHandoff, sendFileDraft, type FileDraft, type FileHandoff, type AttachmentCallbacks } from '@/lib/chat/attachmentHandoff';
 import { useConversationDraft } from './useConversationDraft';
 import { useStreamStartDraftClear } from './useStreamStartDraftClear';
 import { AndroidAttachmentChips } from './input/AndroidAttachmentChips';
@@ -76,7 +77,11 @@ const useLayoutEffectOnClient = typeof window === "undefined" ? useEffect : useL
 
 // One line box for native editing and the paint-only mirror. In particular, do
 // not freeze a computed font size across the sm breakpoint or an orientation change.
-const composerTextLayout = 'pl-8 sm:pl-10 pr-28 sm:pr-24 pt-2.5 pb-9 text-sm sm:text-base tabular-nums whitespace-pre-wrap [overflow-wrap:break-word] [font-variant-ligatures:none] [font-kerning:none]';
+// Bottom padding is not part of the shared layout: Android controls are 44px
+// (globals.css touch-target floor) and sit at bottom-1, so they reach 48px up;
+// the desktop 36px `pb-9` would put a second line's text bottom inside them.
+// `pb-12` (48px) on Android only, applied identically to textarea and mirror.
+const composerTextLayout = 'pl-8 sm:pl-10 pr-28 sm:pr-24 pt-2.5 text-sm sm:text-base tabular-nums whitespace-pre-wrap [overflow-wrap:break-word] [font-variant-ligatures:none] [font-kerning:none]';
 
 interface EditingMessageData {
   content: string;
@@ -114,6 +119,7 @@ interface ChatInputProps {
     options?: Partial<AndroidPhotoSendOptions> & AndroidPhotoSendCallbacks & { planOnly?: boolean; explicitSkillIds?: string[] }
   ) => void | Promise<void>;
   androidPhotoHandoff?: AndroidPhotoDraftHandoff;
+  fileHandoff?: FileHandoff;
   onImageUpload?: (file: File) => void;
   onFileUpload?: (file: File) => void;
   isLoading?: boolean;
@@ -157,6 +163,7 @@ export function ChatInput({
   showStarterActions = false,
   starterSeed,
   androidPhotoHandoff,
+  fileHandoff,
 }: ChatInputProps) {
   const android = Boolean(useAndroidChatNavigation());
   const androidDocument = useAndroidDocumentAttachment(android ? conversationId : undefined);
@@ -164,14 +171,10 @@ export function ChatInput({
   // 直接应用提示词，无需弹窗
   const inlineVarsRef = useRef<Record<string,string>>({});
   const [isParsingDocument, setIsParsingDocument] = useState(false);
-  const [attachedDocument, setAttachedDocument] = useState<{
-    name: string;
-    content: string;
-    fullContent: string;
-    summary: string;
-    fileSize: number;
-    bytes: Uint8Array;
-  } | null>(null);
+  const [attachedDocument, setAttachedDocument] = useState<FileDraft['document']>(null);
+  const [attachedImages, setAttachedImages] = useState<FileDraft['images']>([]);
+  const [localFiles] = useState(() => createAttachmentHandoff<FileDraft>());
+  const files = fileHandoff ?? localFiles;
 
   // 知识库选择相关状态
   const [allKnowledgeBases, setAllKnowledgeBases] = useState<KnowledgeBase[]>([]);
@@ -310,13 +313,26 @@ export function ChatInput({
   const clearAndroidPhotoText = useCallback((id: string) => {
     setInputValue('');
     historyRef.current = composerHistory('');
-    clearInputDraft(id);
-  }, [clearInputDraft, setInputValue]);
+    if (currentConvId === id) clearInputDraft(id);
+  }, [clearInputDraft, currentConvId, setInputValue]);
   const androidPhoto = useAndroidPhotoDraft(
     currentConvId, inputValue, android ? providerName : undefined, modelId,
     android ? androidPhotoHandoff : undefined, setInputValue, clearAndroidPhotoText,
+    Boolean(attachedDocument || attachedImages.length || editingMessage || isParsingDocument),
   );
   const photoConflictsWithDraft = Boolean(attachedDocument || editingMessage || isParsingDocument);
+  const failedFiles = React.useSyncExternalStore(files.subscribe, () => files.read(currentConvId), () => null);
+  useLayoutEffectOnClient(() => {
+    if (!failedFiles || files.read(currentConvId) !== failedFiles) return;
+    files.remove(failedFiles);
+    if (inputValue || attachedImages.length || photoConflictsWithDraft || androidPhoto.snapshot || androidPhoto.acquiring) return;
+    setAttachedDocument(failedFiles.document);
+    setAttachedImages(failedFiles.images);
+    setInputValue(failedFiles.text);
+  }, [files, failedFiles, currentConvId, inputValue, attachedImages, photoConflictsWithDraft, androidPhoto.snapshot, androidPhoto.acquiring, setInputValue]);
+  const draftRevision = useMemo(() => ({}), [currentConvId, inputValue]);
+  const liveRevision = useRef(draftRevision);
+  useLayoutEffectOnClient(() => { liveRevision.current = draftRevision; }, [draftRevision]);
   const photoSendBlocked = androidPhoto.acquiring || androidPhoto.sending || Boolean(
     androidPhoto.snapshot && (!androidPhoto.recipient || effectiveLoading || photoConflictsWithDraft),
   );
@@ -710,9 +726,20 @@ export function ChatInput({
       return;
     }
 
+    const sendFiles = (send: (callbacks: AttachmentCallbacks) => void | Promise<void>) =>
+      sendFileDraft(files, { text: inputValue, images: attachedImages, document: attachedImages.length ? null : attachedDocument }, () => {
+        // Detach only the submitted items, never a newer draft or a different chat.
+        if (liveRevision.current === draftRevision) {
+          setInputValue('');
+          historyRef.current = composerHistory('');
+        }
+        if (attachedImages.length) setAttachedImages(current => current.filter(item => !attachedImages.includes(item)));
+        else setAttachedDocument(current => current === attachedDocument ? null : current);
+      }, send);
+    const sendingFiles = attachedImages.length > 0 || Boolean(attachedDocument && !editingMessage);
     if (attachedImages.length > 0) {
       const imagesData = attachedImages.map(img => img.dataUrl);
-      await onSendMessage(userMessage || '[图片]', undefined, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { images: imagesData, planOnly, explicitSkillIds });
+      await sendFiles(callbacks => onSendMessage(userMessage || '[图片]', undefined, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { ...callbacks, images: imagesData, planOnly, explicitSkillIds }));
     } else if (editingMessage) {
       // 编辑模式下，保留原引用信息
       const docRef = editingMessage.documentReference
@@ -740,7 +767,7 @@ export function ChatInput({
         }
       } catch { /* noop */ }
 
-      await onSendMessage(contentToSend, {
+      await sendFiles(callbacks => onSendMessage(contentToSend, {
         documentReference: {
           fileName: attachedDocument.name,
           fileType: attachedDocument.name.split('.').pop() || 'unknown',
@@ -750,7 +777,7 @@ export function ChatInput({
         contextData: attachedDocument.content,
         sourceContent: attachedDocument.fullContent,
         sourceBytes: attachedDocument.bytes,
-      }, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { planOnly, explicitSkillIds });
+      }, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { ...callbacks, planOnly, explicitSkillIds }));
     } else {
       // 普通消息，如果有选中的知识库则传递
       await onSendMessage(userMessage, undefined, selectedKnowledgeBase ? { id: selectedKnowledgeBase.id, name: selectedKnowledgeBase.name } : undefined, { planOnly, explicitSkillIds });
@@ -759,13 +786,10 @@ export function ChatInput({
     // onSendMessage only resolves after the supplement and its attachments are
     // durable, so every accepted input can now be cleared consistently.
     if (effectiveLoading) {
-      setInputValue('');
-      setAttachedDocument(null);
-      setAttachedImages([]);
-      // Clear the conversation this send started in: by the time the await
-      // resolves the user may have selected another chat, and its draft is
-      // not this send's to clear (#214).
-      if (currentConvId) clearInputDraft(currentConvId);
+      if (!sendingFiles && liveRevision.current === draftRevision) {
+        setInputValue('');
+        if (currentConvId) clearInputDraft(currentConvId);
+      }
     }
 
     // 不立即把高度重置为 auto，保持用户手动高度（或让 onStart 信号处理）
@@ -823,7 +847,6 @@ export function ChatInput({
     }
   };
 
-  const [attachedImages, setAttachedImages] = useState<{ name: string; dataUrl: string; fileSize: number }[]>([]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -1164,6 +1187,7 @@ export function ChatInput({
               ref={overlayRef}
               className={cn(
                 composerTextLayout,
+                android ? "pb-12" : "pb-9",
                 /\r?\n$/.test(inputValue) &&
                   "after:content-['\\A'] after:whitespace-pre",
               )}
@@ -1209,6 +1233,7 @@ export function ChatInput({
           placeholder={t(disabled ? 'chatComposer.chooseModelFirst' : 'chatComposer.sendMessage')}
           className={cn(
             composerTextLayout,
+            android ? "pb-12" : "pb-9",
             "relative z-[1] w-full resize-none rounded-lg border-0 bg-transparent focus:outline-none transition-colors duration-0 placeholder:text-[13px] placeholder:text-slate-400 dark:placeholder:text-slate-500",
             showOverlay ? "text-transparent caret-slate-900 dark:caret-slate-100 [&::selection]:bg-blue-200/30 dark:[&::selection]:bg-blue-800/30 [&::selection]:text-transparent" : "text-slate-900 dark:text-slate-100"
           )}
@@ -1240,7 +1265,7 @@ export function ChatInput({
           onClose={closeComposerPanel}
         />
         {/* 左下角工具栏：次要能力统一弱图标 */}
-        <div className="absolute left-2 sm:left-3 bottom-2.5 z-[2] flex items-center gap-0.5">
+        <div className={cn("absolute left-2 sm:left-3 z-[2] flex items-center gap-0.5", android ? "bottom-1" : "bottom-2.5")}>
           {/* 仅规划开关：运行期间锁定，避免同一回合改变执行语义 */}
           <Button
             variant="ghost"

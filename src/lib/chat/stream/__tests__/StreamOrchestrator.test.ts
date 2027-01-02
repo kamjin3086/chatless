@@ -23,7 +23,6 @@ vi.mock('@/store/chatStore', () => ({
 vi.mock('@/lib/chat/tool-call-cleanup', () => ({
   cleanToolCallInstructions: vi.fn((text: string) => text),
   cleanToolCallInstructionsForDisplay: vi.fn((text: string) => text),
-  extractToolCallFromText: vi.fn(() => null),
   createToolCardMarker: vi.fn(() => '{"__tool_call_card__":{}}'),
 }));
 

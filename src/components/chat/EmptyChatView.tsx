@@ -24,6 +24,7 @@ interface EmptyChatViewProps {
   sessionParameters?: ComponentProps<typeof ChatHeader>['sessionParameters'];
   onDraftChange?: ComponentProps<typeof ChatHeader>['onDraftChange'];
   androidPhotoHandoff?: ComponentProps<typeof ChatInput>['androidPhotoHandoff'];
+  fileHandoff?: ComponentProps<typeof ChatInput>['fileHandoff'];
   onStopGeneration: () => void;
   tokenCount?: number;
   selectedKnowledgeBaseId?: string;
@@ -44,6 +45,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
   sessionParameters,
   onDraftChange,
   androidPhotoHandoff,
+  fileHandoff,
   onStopGeneration,
   selectedKnowledgeBaseId,
   onImageUpload,
@@ -87,6 +89,7 @@ export const EmptyChatView: React.FC<EmptyChatViewProps> = ({
               providerName={providerName}
               modelId={selectedModelId || undefined}
               androidPhotoHandoff={androidPhotoHandoff}
+              fileHandoff={fileHandoff}
               onImageUpload={onImageUpload}
               onFileUpload={onFileUpload}
               isLoading={isLoading}

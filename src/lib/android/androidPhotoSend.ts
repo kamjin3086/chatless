@@ -1,9 +1,9 @@
+import type { AttachmentCallbacks } from '@/lib/chat/attachmentHandoff';
 import type { AndroidPhoto } from '@/lib/android/androidPhoto';
 import type { BaseProvider } from '@/lib/llm/providers/BaseProvider';
 import { GoogleAIProvider } from '@/lib/llm/providers/GoogleAIProvider';
 import { OllamaProvider } from '@/lib/llm/providers/OllamaProvider';
 import { OpenAICompatibleProvider } from '@/lib/llm/providers/OpenAICompatibleProvider';
-import type { StreamEvent } from '@/lib/llm/types/stream-events';
 
 type AndroidPhotoEncoding = 'data-url' | 'base64';
 type AndroidPhotoRoute = 'openai-compatible' | 'gemini' | 'ollama';
@@ -38,7 +38,7 @@ export interface AndroidPhotoSendOptions {
   expectedAndroidPhotoRecipient: AndroidPhotoRecipient;
 }
 
-export interface AndroidPhotoSendCallbacks {
+export interface AndroidPhotoSendCallbacks extends AttachmentCallbacks {
   onAndroidPhotoAccepted?: (conversationId: string) => void;
   onAndroidPhotoConversationCreated?: (conversationId: string) => void;
 }
@@ -64,32 +64,7 @@ export async function sendAndroidPhoto(
   return 'submitted';
 }
 
-export function trackAndroidPhotoResponse(onAccepted: () => void) {
-  let accepted = false;
-  const accept = () => {
-    if (accepted) return;
-    accepted = true;
-    onAccepted();
-  };
-  return {
-    get accepted() {
-      return accepted;
-    },
-    complete(assistantStatus: string | undefined) {
-      // Transport EOF alone is not a successful assistant result.
-      if (assistantStatus === 'sent') accept();
-    },
-    event(event: StreamEvent) {
-      if (
-        ((event.type === 'content_token' || event.type === 'thinking_token') &&
-          event.content.trim()) ||
-        (event.type === 'tool_call' && event.toolCall.trim())
-      ) {
-        accept();
-      }
-    },
-  };
-}
+export { trackAttachmentResponse as trackAndroidPhotoResponse } from '@/lib/chat/attachmentHandoff';
 
 export class AndroidPhotoSendRejection extends Error {
   constructor(readonly reason: 'recipient_changed' | 'busy' | 'not_accepted') {

@@ -12,7 +12,7 @@ import { toast } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
 import type { TranslationKey } from '@/i18n/types';
 import { useLocaleStore } from '@/store/localeStore';
-import { formatToolDuration, presentToolCard, previewResult } from './toolCardPresentation';
+import { formatToolDuration, parseNotExecutedError, presentToolCard, previewResult } from './toolCardPresentation';
 
 type ToolCallStatus = 'success' | 'error' | 'running' | 'pending_auth' | 'stopped';
 
@@ -212,7 +212,11 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
   // already carries real approval buttons (nested role=button is invalid).
   const expandableByKeyboard = hasDetails && !isPendingAuth;
   const resultUnknown = String(errorMessage || '').includes('EXECUTION_UNKNOWN');
+  // An unreadable call never ran: show only the localized non-execution
+  // summary, with the raw text collapsed in the detail section below.
+  const notExecuted = status === 'error' ? parseNotExecutedError(errorMessage) : null;
   const displayedError = React.useMemo(() => {
+    if (notExecuted) return t('chat.toolUnreadable');
     if (errorMessage === USER_REJECTED_MESSAGE) return t('toolCall.userRejected');
     if (errorMessage === DENIED_TOOL_CALL_MESSAGE) return t('toolCall.userDeniedToolCall');
     const deniedFs = errorMessage ? parseDeniedFilesystemOperation(errorMessage, server) : null;
@@ -223,7 +227,7 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
         .replace('{path}', () => deniedFs.path);
     }
     return errorMessage;
-  }, [errorMessage, server, t]);
+  }, [errorMessage, notExecuted, server, t]);
 
   return (
     <div className="text-xs">
@@ -292,7 +296,7 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
           {/* 折叠行只显示一个本地化的简短状态；完整错误仅在展开后可见 */}
           {status === 'error' && !expanded && (
             <span data-tool-error aria-hidden className="ml-1 shrink-0 text-slate-500 dark:text-slate-400 truncate">
-              {t('toolCall.status.error')}
+              {notExecuted ? t('chat.toolUnreadable') : t('toolCall.status.error')}
             </span>
           )}
         </div>
@@ -387,6 +391,12 @@ export function ToolCallCard({ server, tool, status, args, resultPreview, errorM
               <div className="text-slate-600 dark:text-slate-300 bg-slate-100/70 dark:bg-white/5 rounded-md p-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs leading-relaxed">
                 {displayedError || t('toolCall.unknownError')}
               </div>
+              {notExecuted && notExecuted.rawText && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-slate-500 dark:text-slate-400 text-[11px]">{t('chat.protocolDetails')}</summary>
+                  <pre className="mt-1 text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-800/30 rounded-md p-1.5 overflow-auto max-h-28 whitespace-pre-wrap break-all font-mono text-[10px]">{notExecuted.rawText}</pre>
+                </details>
+              )}
               {schemaHint && (
                 <div className="mt-1 text-slate-500 dark:text-slate-400 text-[10px]">
                   <span className="text-slate-400">{t('toolCall.hint')}{' '}</span>{schemaHint}

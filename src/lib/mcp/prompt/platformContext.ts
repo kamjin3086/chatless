@@ -12,6 +12,35 @@ export interface PlatformContext {
   toolNote?: string;
 }
 
+/** Use only this conversation's capability snapshot. Unknown is not a grant. */
+export function buildCapabilityBoundaryBlock(input: {
+  webSearchEnabled: boolean;
+  isAndroid: boolean;
+  scriptExecution?: boolean;
+  scriptNetwork?: boolean;
+}): PromptBlock {
+  const lines = [
+    '[Current capabilities]',
+    input.webSearchEnabled
+      ? 'Web search is available. Use it when needed for current facts; never invent live data.'
+      : 'Web search is not available. Do not claim to have searched or bypass the disabled search. If live data cannot be verified with an authorized source, say so plainly and give a relevant next step, such as enabling web search or providing a source.',
+  ];
+  if (input.isAndroid) {
+    const status = (grant?: boolean) =>
+      grant === undefined ? 'not confirmed' : grant ? 'enabled' : 'not enabled';
+    lines.push(
+      `Script execution is ${status(input.scriptExecution)}. Script network access is ${status(input.scriptNetwork)}.`,
+      'These are separate grants: fetch requires both. The network grant alone does not make fetch available. Never assume an unconfirmed grant or use scripts to bypass a restriction.',
+    );
+  }
+  return {
+    id: 'capability-boundaries',
+    layer: 'conversation',
+    order: 61,
+    content: lines.join('\n'),
+  };
+}
+
 /** Pass the same usable index snapshot as the composer, never a second inventory read. */
 export function platformContext(
   platform: RuntimePlatform,
@@ -37,7 +66,7 @@ export function platformContext(
         'Files are reachable only through the tools this chat gives you, and a folder is readable only after the user hands it over from the attachment menu.',
         ...(workflows.length
           ? [
-              'Use the built-in Android skills proactively: read the matching skill with skill__guide before acting on file, folder, photo, document, script or organizing tasks, and follow its workflow.' +
+              'Use the built-in Android skills proactively: before file, folder, photo, document, script or organizing tasks, read the matching skill with skill__guide unless its full guide is already supplied. Follow its workflow.' +
                 lookup,
             ]
           : []),
@@ -87,7 +116,7 @@ export function platformContext(
       'If authentication is required, stop and ask the user to sign in outside the tool. Do not repeat the failed call.',
       ...(workflows.length
         ? [
-            'Before acting on matching tasks, read the relevant built-in workflow with skill__guide(id): ' +
+            'Before acting on matching tasks, read the relevant built-in workflow with skill__guide(id) unless already supplied: ' +
               workflows
                 .map(({ name, id }) => name + ' (' + id + ')')
                 .join('; ') +

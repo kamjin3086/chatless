@@ -32,6 +32,66 @@ function visibleText(events: StreamEvent[]): string {
 }
 
 describe('createPromptToolTrack', () => {
+  test.each([
+    ['skill', 'skill__guide', 'guide'],
+    ['skill', 'skill__list', 'list'],
+    ['script', 'script__run', 'run'],
+    ['script', 'run', 'run'],
+    ['skill', 'script__run', 'script__run'],
+    ['other', 'other__run', 'other__run'],
+    ['script', 'script__script__run', 'script__script__run'],
+    ['script', 'tool', 'tool'],
+    ['skill', 'skill__uninstall', 'skill__uninstall'],
+  ])(
+    'routes split fields %s / %s as %s without guessing another server',
+    async (server, tool, expected) => {
+      const { seen, dispatch } = sink();
+      const track = createPromptToolTrack({ track: 'prompt', dispatch });
+      const args = { id: 'android-scripting' };
+      await track.onEvent(
+        createStreamEvent.contentToken(
+          `<use_mcp_tool><server_name>${server}</server_name><tool_name>${tool}</tool_name><arguments>${JSON.stringify(args)}</arguments></use_mcp_tool>`,
+        ),
+      );
+      await track.flush();
+      expect(seen.filter((e) => e.type === 'tool_call')).toMatchObject([
+        {
+          parsed: {
+            serverName: server,
+            toolName: expected,
+            arguments: JSON.stringify(args),
+          },
+        },
+      ]);
+    },
+  );
+
+  test('deduplicates the same script before dispatch and keeps code text intact', async () => {
+    const { seen, dispatch } = sink();
+    const track = createPromptToolTrack({ track: 'prompt', dispatch });
+    const source = 'const d = new Date(); JSON.stringify({iso: d.toISOString()})';
+    for (const [tool, args] of [
+      ['script__run', { code: source, timeoutMs: 1000 }],
+      ['run', { source, timeoutMs: 1000 }],
+    ]) {
+      await track.onEvent(
+        createStreamEvent.contentToken(
+          '<tool_call>' +
+            JSON.stringify({ server: 'script', tool, args }) +
+            '</tool_call>',
+        ),
+      );
+    }
+    await track.flush();
+    const calls = seen.filter((e) => e.type === 'tool_call');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].parsed?.toolName).toBe('run');
+    expect(JSON.parse(calls[0].parsed?.arguments ?? '{}')).toEqual({
+      source,
+      timeoutMs: 1000,
+    });
+  });
+
   test('a text call becomes one tool_call, and its markup never reaches the answer', async () => {
     const { seen, dispatch } = sink();
     const track = createPromptToolTrack({ track: 'prompt', dispatch });
